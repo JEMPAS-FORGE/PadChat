@@ -19,7 +19,8 @@ partial class VoicePTT {
  static long gameSettingsPollAt;
  static GameVoiceSettings pendingGameSettings;
  static readonly Dictionary<string,uint> padBits=new Dictionary<string,uint>{
-  {"NONE",0},{"SHARE",0x100},{"START",0x200},{"NORTH",8},{"LSTICK",0x400},{"RSTICK",0x800},
+  {"NONE",0},{"SHARE",0x100},{"START",0x200},{"NORTH",8},{"SOUTH",0x10000},{"EAST",2},{"WEST",0x20000},
+  {"UP",0x40000},{"DOWN",0x80000},{"LEFT",0x100000},{"RIGHT",0x200000},{"LSTICK",0x400},{"RSTICK",0x800},
   {"LSHOULDER",0x10},{"RSHOULDER",0x20},{"LTRIGGER",0x40},{"RTRIGGER",0x80}};
  static string GameSettingsPath(){return Path.Combine(dataRoot,"voice-game-settings.json");}
  static GameVoiceSettings ParseGameSettings(string wire){
@@ -74,6 +75,7 @@ partial class VoicePTT {
    StopMicrophoneEnumeration(true); // Every newer request revokes older device replies.
    if(phase!="idle")Cancel("Message cancelled while applying in-game voice settings");
    heldAt=0;pressSource="";keyboardHeld=false;latched=true;
+   if(settings.microphone==WindowsDefaultToken){ApplyGameSettings(settings,WindowsDefaultMicrophone());return;}
    if(settings.microphone.Length==0||!settings.enabled){ApplyGameSettings(settings,null);return;}
    pendingGameSettings=settings;
    StartMicrophoneEnumeration();
@@ -188,11 +190,17 @@ partial class VoicePTT {
  static bool ControllerVoiceChord(uint buttons){return voiceEnabled&&voicePad!="NONE"&&(buttons&padBits[voicePad])!=0&&(voicePadMod=="NONE"||(buttons&padBits[voicePadMod])!=0);}
  static string PadVoiceName(string key){
   switch(key){case "SHARE":return "Create / Share / Back";case "START":return "Options / Start";case "NORTH":return "Triangle / Y";
+   case "SOUTH":return "Cross / A";case "WEST":return "Square / X";case "EAST":return "Circle / B";
+   case "UP":return "D-pad Up";case "DOWN":return "D-pad Down";case "LEFT":return "D-pad Left";case "RIGHT":return "D-pad Right";
    case "LSTICK":return "L3";case "RSTICK":return "R3";case "LSHOULDER":return "L1 / LB";case "RSHOULDER":return "R1 / RB";
    case "LTRIGGER":return "L2 / LT";case "RTRIGGER":return "R2 / RT";default:return "None";}
  }
  static string ControllerVoiceName(){return voicePadMod=="NONE"?PadVoiceName(voicePad):PadVoiceName(voicePadMod)+" + "+PadVoiceName(voicePad);}
  static void TestGameVoiceSettings(){
+  foreach(var entry in new[]{new[]{"SOUTH","4096"},new[]{"EAST","8192"},new[]{"WEST","16384"},new[]{"UP","1"},new[]{"DOWN","2"},new[]{"LEFT","4"},new[]{"RIGHT","8"}}){
+   var custom=ParseGameSettings("PCV3;keyboard;121;0;%40windows-default;1;KEEP;"+entry[0]+";LTRIGGER;0;");
+   if(custom.microphone!=WindowsDefaultToken||NormalizeXInput(ushort.Parse(entry[1]))!=padBits[custom.pad])throw new Exception("Custom chord or default microphone failed");
+  }
   var s=ParseGameSettings("PCV1;mouse;6;0;Microphone%20%28USB%29;1;KEEP;SHARE;LTRIGGER");
   if(s.shortcut.key!=6||s.microphone!="Microphone (USB)"||s.padMod!="LTRIGGER")throw new Exception("In-game settings decode failed");
   foreach(string wire in new[]{"PCV2;keyboard;119;0;;1;KEEP;SHARE;NONE","PCV1;keyboard;119;3;;1;KEEP;SHARE;NONE","PCV1;mouse;1;0;;1;KEEP;SHARE;NONE","PCV1;keyboard;119;0;bad%0Aname;1;KEEP;SHARE;NONE","PCV1;keyboard;119;0;;1;KEEP;SHARE;SHARE"}){

@@ -49,13 +49,13 @@ run('shipping companion native input thread stall/restart',[APP/'PadChatVoice.ex
 
 run('shipping installer discovery',[OUT/'PadChat-Setup.exe','--discovery-test'])
 
-stage=ROOT/('InstallerTest-'+next(tempfile._get_candidate_names()))
+stage=Path(os.environ.get('PADCHAT_INSTALLER_TEST_PARENT',ROOT))/('InstallerTest-'+next(tempfile._get_candidate_names()))
 
 run('shipping installer full isolated install/update/rollback/uninstall',[OUT/'PadChat-Setup.exe','--self-test',stage,'embedded','embedded'])
 
 inputs=json.loads(run('clean microphone enumeration',[APP/'Backend/voice-backend.exe','--list-inputs']))
 
-assert inputs['selected'] is None and not (PROFILE/'voice-microphone.json').exists()
+assert inputs['selected'] == {'name':'Windows default microphone','hostapi':'WindowsDefault'} and not (PROFILE/'voice-microphone.json').exists()
 
 v=json.loads(run('frozen vocabulary custom hints',[APP/'Backend/voice-backend.exe','--check-vocabulary','Friend-Realm, Thunder Bluff']))
 
@@ -96,11 +96,11 @@ with zipfile.ZipFile(stage/'shipping-payload.zip') as z:
  assert z.read('App/PadChatVoice.exe')==(APP/'PadChatVoice.exe').read_bytes()
  assert z.read('App/PadChatLauncher.exe')==(APP/'PadChatLauncher.exe').read_bytes()
 
-with zipfile.ZipFile(OUT/'PadChat-Windows-Voice-0.2.2-preview.17.zip') as z:
+with zipfile.ZipFile(OUT/'PadChat-Windows-Voice-0.2.2-preview.18.zip') as z:
 
  assert hashlib.sha256(z.read('PadChat-Setup.exe')).hexdigest()==hashlib.file_digest((OUT/'PadChat-Setup.exe').open('rb'),'sha256').hexdigest()
 
-with zipfile.ZipFile(OUT/'PadChat-0.2.2-preview.17.zip') as addon,zipfile.ZipFile(OUT/'PadChat-source.zip') as source:
+with zipfile.ZipFile(OUT/'PadChat-0.2.2-preview.18.zip') as addon,zipfile.ZipFile(OUT/'PadChat-source.zip') as source:
 
  for name in addon.namelist():assert addon.read(name)==source.read(name),name
 
@@ -108,7 +108,7 @@ results.append({'name':'embedded payload/source/addon/installer bundle consisten
 
 # Exercise the Lua code actually shipped in the addon ZIP, not only its sources.
 shipping=ROOT/'ShippingAddonTest';shipping.mkdir(exist_ok=True)
-with zipfile.ZipFile(OUT/'PadChat-0.2.2-preview.17.zip') as archive:
+with zipfile.ZipFile(OUT/'PadChat-0.2.2-preview.18.zip') as archive:
  for name in archive.namelist():
   target=shipping/name;assert target.resolve().is_relative_to(shipping.resolve())
   target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(archive.read(name))
@@ -117,7 +117,15 @@ check=subprocess.run([sys.executable,str(ROOT/'Tests/test-probe-movement.py')],e
 results.append({'name':'shipping addon readiness while moving','passed':check.returncode==0,'output':check.stdout,'error':check.stderr})
 assert check.returncode==0,check.stdout+check.stderr
 
+# Run the new feature regressions against only the addon extracted above.
+import shutil
+shutil.copytree(ROOT/'Tests',shipping/'Tests',dirs_exist_ok=True,ignore=shutil.ignore_patterns('__pycache__','*.exe','*.json'))
+for suite in ('test-search-voice.py','test-bnet-whispers.py','test-invites.py','test-options.py','test-runtime.py','test-focused-field.py','test-direct-addon.py','test-r3-context.py'):
+ check=subprocess.run([sys.executable,str(shipping/'Tests'/suite)],env=lua_env,capture_output=True,text=True,timeout=90)
+ results.append({'name':'shipping addon '+suite,'passed':check.returncode==0,'output':check.stdout,'error':check.stderr})
+ assert check.returncode==0,check.stdout+check.stderr
 (ROOT/'PACKAGE-TEST-REPORT.json').write_text(json.dumps(results,indent=2))
 
 print('Package tests and consistency passed. No live game/profile touched.')
+
 

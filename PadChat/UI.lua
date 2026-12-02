@@ -1,6 +1,58 @@
 local _,P=...
 local actions={PADDLEFT='left',PADDRIGHT='right',PADDUP='up',PADDDOWN='down',PAD1='select',PAD2='close',PAD3='delete',PAD4='space',PADLSHOULDER='channel',PADRSHOULDER='suggest',PADLTRIGGER='shift',PADRTRIGGER='symbols'}
 local repeats={left=true,right=true,up=true,down=true,delete=true}
+local searchFields={
+ {'Auction House','AuctionHouseFrame','SearchBar','SearchBox'},
+ {'Bags','BagItemSearchBox'},
+ {'Professions','ProfessionsFrame','CraftingPage','RecipeList','SearchBox'},
+ {'Professions','ProfessionsFrame','CraftingPage','MinimizedSearchBox'},
+ {'Settings','SettingsPanel','SearchBox'},
+}
+local function searchText(box)
+ local text=box:GetText()
+ if issecretvalue and issecretvalue(text) then return nil end
+ if type(text)=='string' and not text:find('[%c]') then return text end
+end
+function P:FindSearchField(focus)
+ local field,label
+ for _,path in ipairs(searchFields) do
+  local box=_G
+  for i=2,#path do box=box and box[path[i]] end
+  if box and (not focus or focus==box)
+   and (not box.IsForbidden or not box:IsForbidden())
+   and not box:IsProtected() and box:IsObjectType('EditBox') and box:IsVisible()
+   and box:IsEnabled() and not box:IsPassword() and not box:IsNumeric()
+   and not box:IsMultiLine() and searchText(box)~=nil then
+   if field and field~=box then return nil end
+   field,label=box,path[1]
+  end
+ end
+ return field,label
+end
+function P:OpenSearch()
+ if self.open then return end
+ local box=self:FindSearchField(GetCurrentKeyBoardFocus())
+ if box then self:Open(box)
+ else self:Print('Select a supported search box first.') end
+end
+function P:SearchFieldReady()
+ local field=self.searchField
+ local focus=GetCurrentKeyBoardFocus()
+ return field and not InCombatLockdown() and (not focus or focus==self.pttBox)
+  and self:FindSearchField(field.box)==field.box and searchText(field.box)==field.original
+end
+function P:ApplySearchField()
+ if not self.open or not self.searchField or InCombatLockdown() or self.tvActionFailed then return end
+ if not self:SearchFieldReady() then self:Close();return end
+ local field,text=self.searchField,self:GetText()
+ if not self.model:Accepts(text) then return end
+ self:Close()
+ if not InCombatLockdown() and not GetCurrentKeyBoardFocus()
+  and self:FindSearchField(field.box)==field.box and searchText(field.box)==field.original then
+  field.box:SetText(text)
+  return true
+ end
+end
 local function label(parent,text,size)
  local f=parent:CreateFontString(nil,'OVERLAY');f:SetFont('Fonts\\FRIZQT__.TTF',size or 18,'OUTLINE');f:SetText(text);return f
 end
@@ -63,8 +115,11 @@ function P:BuildUI()
  self.sendButton:SetAttribute('useOnKeyDown',false)
  self.sendButton:SetSize(140,49);self.sendButton:SetFrameStrata('FULLSCREEN_DIALOG')
  self.sendButton:SetScript('PreClick',function() P:PrepareSend() end)
- self.sendButton:SetScript('PostClick',function() if P.justSent then P:SetText('');P:Close('sent') end end)
+ self.sendButton:SetScript('PostClick',function() if P.CommitBNetKeyboardSend then P:CommitBNetKeyboardSend() end;if P.justSent then P:SetText('');P:Close('sent') end end)
  self.sendButton:Hide()
+ self.applySearchButton=self.NewFrame('Button','PadChatApplySearch')
+ self.applySearchButton:RegisterForClicks('AnyUp')
+ self.applySearchButton:SetScript('OnClick',function() P:ApplySearchField() end)
  self.keyboardOwner=self.NewFrame('Frame',nil,nil,'SecureHandlerStateTemplate');self.buttons={}
  self.keyboardOwner:SetFrameRef('send',self.sendButton)
  self.keyboardOwner:SetAttribute('_onstate-combat',[[
@@ -102,6 +157,7 @@ function P:BuildUI()
  end
  f:SetScript('OnUpdate',function(_,dt)
   if not P.open then return end
+  if P.searchField and not P:SearchFieldReady() then P:Close();return end
   if P.repeatAction and GetTime()>=P.repeatAt then P:Act(P.repeatAction);P.repeatAt=GetTime()+.18 end
   P.pollAt=(P.pollAt or 0)+dt
   if not P.stickEvents and P.pollAt>=.03 and C_GamePad and C_GamePad.GetDeviceMappedState then
@@ -114,11 +170,20 @@ function P:BuildUI()
 end
 function P:Refresh()
  if not self.frame then return end
- local first,second=self:ControllerHelp();self.hint:SetText('D-pad / stick: move   '..first);self.hint2:SetText(second)
- self.db.draft=self:GetText();self.preview:SetText(self:GetText()=='' and 'Choose a letter or a ready word...' or self:GetText())
- self.keyboardHint:SetText('Keyboard / mouse: click keys   '..self.db.bindings.keyboard..': toggle   Esc or Close: close (keeps draft)')
- local _,destination=self:VoiceDestination();self.channel:SetText(destination or 'Unavailable channel')
- local rows=self.model:Rows(self.db.words)
+ local search=self.searchField
+ local first,second=self:ControllerHelp()
+ self.hint:SetText('D-pad / stick: move   '..first)
+ self.hint2:SetText(search and 'R1: words   L2: shift   R2: 123   Options / Start: apply   Circle / B: cancel' or second)
+ if not search then self.db.draft=self:GetText() end
+ self.preview:SetText(self:GetText()=='' and (search and 'Type or dictate your search' or 'Choose a letter or a ready word...') or self:GetText())
+ self.keyboardHint:SetText(search and 'Type and apply, or hold push-to-talk to fill this field. Use the game’s Search button to submit.'
+  or 'Keyboard / mouse: click keys   '..self.db.bindings.keyboard..': toggle   Esc or Close: close (keeps draft)')
+ if search then self.channel:SetText(search.label)
+ else
+  local _,destination=self:VoiceDestination()
+  self.channel:SetText(destination or 'Unavailable channel')
+ end
+ local rows=self.model:Rows(search and {} or self.db.words)
  for r=1,5 do for c=1,10 do
   local b=self.keys[r][c];local key=rows[r][c]
   if key then
@@ -141,16 +206,31 @@ function P:Refresh()
  else
   self.preview:SetHeight(44)
   local send=self.keys[5][5];self.sendButton:ClearAllPoints();self.sendButton:SetPoint('TOPLEFT',send,'TOPLEFT');self.sendButton:SetSize(send:GetSize())
-  if self.open then self.sendButton:Show() else self.sendButton:Hide() end
+  if self.open and not search then self.sendButton:Show() else self.sendButton:Hide() end
  end
  if not InCombatLockdown() then
-  local target=self.model.row==5 and self.model.col==5 and not self.invitePicking and self.sendButton:GetName() or self.buttons.PAD1:GetName()
+  local target=not search and self.model.row==5 and self.model.col==5 and not self.invitePicking and self.sendButton:GetName() or self.buttons.PAD1:GetName()
   if self.open then SetOverrideBindingClick(self.keyboardOwner,true,'PAD1',target,'LeftButton') end
  end
 end
-function P:Open()
+function P:Open(searchBox)
+ if self.open then return end
  if InCombatLockdown() or self.tvActionFailed then self:Print('Open the keyboard outside combat. Voice typing remains separate.');return end
- if GetCurrentKeyBoardFocus() then self:Print('Finish the current text box first.');return end
+ local focus=GetCurrentKeyBoardFocus()
+ local box,label
+ if searchBox or focus then box,label=self:FindSearchField(searchBox or focus) end
+ if (focus and focus~=box) or (searchBox and box~=searchBox) then self:Print('Finish the current text box first.');return end
+ if box then
+  local text=searchText(box)
+  if focus==box then box:ClearFocus() end
+  if GetCurrentKeyBoardFocus() or self:FindSearchField(box)~=box or searchText(box)~=text then return end
+  self.searchField={box=box,label=label,original=text,chatModel=self.model}
+  self.model=self:NewModel(text)
+  self.model.search=true
+  local bytes,letters=box:GetMaxBytes(),box:GetMaxLetters()
+  self.model.maxBytes=bytes>0 and bytes or nil
+  self.model.maxLetters=letters>0 and letters or nil
+ end
  self:BuildUI();self.open=true;self.model.stickBlocked=true;self.model.stickDir=nil;self.stickEvents=false
  self.frame:Show()
  local state
@@ -163,16 +243,19 @@ function P:Open()
   b.pressed=self:MappedButtonDown(state,key) or nil
   SetOverrideBindingClick(self.keyboardOwner,true,key,b:GetName(),'LeftButton')
  end
- SetOverrideBindingClick(self.keyboardOwner,true,'PADFORWARD',self.sendButton:GetName(),'LeftButton')
+ local confirm=box and self.applySearchButton or self.sendButton
+ SetOverrideBindingClick(self.keyboardOwner,true,'PADFORWARD',confirm:GetName(),'LeftButton')
  self:Refresh()
 end
 function P:Close()
  self.open=false;self.repeatAction=nil;self.invitePicking=nil;self.inviteBattleNet=nil
+ if self.searchField then self.model=self.searchField.chatModel;self.searchField=nil end
  if self.frame then self.frame:Hide() end
  if not InCombatLockdown() then ClearOverrideBindings(self.keyboardOwner);self.sendButton:Hide() else self.cleanupPending=true end
 end
 function P:Act(action)
  if not self.open or InCombatLockdown() then return end
+ if self.searchField and not self:SearchFieldReady() then self:Close();return end
  if self.invitePicking then
   if action=='close' then self.invitePicking=nil
   elseif action=='up' or action=='down' then self.inviteIndex=math.max(1,math.min(#self.inviteChoices,self.inviteIndex+(action=='up' and -1 or 1)))
@@ -185,6 +268,8 @@ function P:Act(action)
   elseif action=='select' then
    local picked=self.model:Select(GetTime())
    if picked=='invite' then self:ChooseInvite()
+   elseif picked=='apply' then self:ApplySearchField();return
+   elseif picked=='clear' then self:SetText('')
    elseif picked=='options' then self:ShowOptions();return
    elseif picked=='close' then self:Close();return end
   elseif action=='space' then self.model:Insert(' ')
@@ -192,22 +277,41 @@ function P:Act(action)
   elseif action=='shift' then self.model.shift=not self.model.shift
   elseif action=='symbols' then self.model.numbers=not self.model.numbers
   elseif action=='suggest' then self.model.row=1;self.model.col=1
-  elseif action=='channel' then self:CycleVoiceChannel()
+  elseif action=='channel' and not self.searchField then self:CycleVoiceChannel()
   elseif action=='close' then self:Close();return end
  end
  self:Refresh()
 end
 function P:BuildMacroText()
- if self.invitePicking then return nil end
+ if self.invitePicking or self.searchField then return nil end
  if self.inviteBattleNet and self:GetText()==self.inviteBattleNet.draft then return '/ck invitekey '..self.inviteBattleNet.key end
  if self.inviteReady and self:GetText():match('^/invite ') then return self:GetText() end
  local prefix=self:VoiceDestination();local text=self:GetText():gsub('[\r\n|]',' ')
- if prefix and text:match('%S') then return prefix..' '..text end
+ if prefix and not prefix:match('^/bnw ') and text:match('%S') then return prefix..' '..text end
 end
 function P:PrepareSend()
- self.justSent=false
- if not self.open or InCombatLockdown() then return end
- self.sendButton:SetAttribute('macrotext',self:BuildMacroText() or '')
+ self.justSent=false;self.bnKeyboardSend=nil
+ if InCombatLockdown() then return end
+ local draft=self:GetText()
+ if self.open and not self.searchField and not self.invitePicking and draft:match('^%s*/') then
+  self.sendButton:SetAttribute('macrotext','')
+  if draft:find('[%c|]') then self:Print('Enter one emote on a single line.');return end
+  -- Explicit selections from the Invite menu use the regular invite handler.
+  if not (self.inviteReady and draft:match('^/invite ')) then
+   local command,target=draft:match('^%s*(/%S*)%s*(.-)%s*$')
+   local key=string.upper(command)
+   local token=hash_EmoteTokenList and hash_EmoteTokenList[key]
+   if not token and (key=='/LOL' or key=='/LAUGH') then token='LAUGH' end
+   if not token then self:Print('Unknown keyboard emote. Try /lol, /wave or /dance.');return end
+   -- Same return convention as the Forever chat editor: true means restricted.
+   local ok,restricted=pcall(C_ChatInfo and C_ChatInfo.PerformEmote,token,target)
+   self.justSent=ok and not restricted
+   if not self.justSent then self:Print('WoW could not perform that emote. Your draft was kept.') end
+   return
+  end
+ end
+ if not self.searchField and self:PrepareBNetKeyboardSend() then self.sendButton:SetAttribute('macrotext','');return end
+ self.sendButton:SetAttribute('macrotext',self.open and self:BuildMacroText() or '')
 end
 function P:ChooseInvite()
  self.invitePicking=true;self.inviteChoices=self:QueryInviteNames('');self.inviteIndex=1

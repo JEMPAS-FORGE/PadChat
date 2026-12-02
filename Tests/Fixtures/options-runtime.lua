@@ -18,7 +18,7 @@ function hooksecurefunc(name,fn) hooks[name]=fn end
 function RegisterStateDriver(frame,state,condition) frame.driver={state,condition} end
 local Frame={}
 Frame.__index=Frame
-for _,method in ipairs({'SetParent','ClearAllPoints','SetPoint','SetFont','SetFontObject','SetAllPoints','SetFrameStrata','EnableMouse','SetJustifyH','SetHeight','SetWidth','SetTexture','SetAutoFocus','SetMaxLetters','SetAlpha','RegisterForClicks','HighlightText','RegisterEvent','SetColorTexture','EnableGamePadStick','SetTextColor','EnableKeyboard','RegisterForDrag'}) do Frame[method]=function() end end
+for _,method in ipairs({'SetParent','ClearAllPoints','SetPoint','SetFont','SetFontObject','SetAllPoints','SetFrameStrata','EnableMouse','EnableMouseWheel','SetJustifyH','SetHeight','SetWidth','SetTexture','SetAutoFocus','SetMaxLetters','SetAlpha','RegisterForClicks','HighlightText','RegisterEvent','SetColorTexture','EnableGamePadStick','SetTextColor','EnableKeyboard','RegisterForDrag'}) do Frame[method]=function() end end
 function Frame:SetScript(key,fn) self.scripts[key]=fn end
 function Frame:GetScript(key) return self.scripts[key] end
 function Frame:SetPoint(...) self.point={...} end

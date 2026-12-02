@@ -31,7 +31,11 @@ function P:InitDB()
 end
 function P:IsOpen() return self.open end
 function P:GetText() return self.model and self.model.text or '' end
-function P:SetText(text) self.model.text=text;self.db.draft=text;self:Refresh() end
+function P:SetText(text)
+ self.model.text=text
+ if not self.searchField then self.db.draft=text end
+ self:Refresh()
+end
 function P:GetChatAttr(key)
  local v=self.voiceLastChannel or {chatType='SAY'}
  if key=='chatType' then return v.chatType end
@@ -39,7 +43,7 @@ function P:GetChatAttr(key)
 end
 function P:KnownNames()
  local names={}
- for _,v in ipairs(self.voiceRecentWhispers or {}) do names[#names+1]=v.name end
+ for _,v in ipairs(self.voiceRecentWhispers or {}) do if v.kind~='BN_WHISPER' then names[#names+1]=v.name end end
  return names
 end
 function P:Learn(text)

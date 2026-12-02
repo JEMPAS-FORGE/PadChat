@@ -42,7 +42,7 @@ partial class VoicePTT {
  static void Run(string destination,string phrase,int problem=0,bool controllerUI=false,string original="original clipboard"){
   stage=sends=opens=enters=toggles=0;sid=7;Now=deadline=0;phase="result";text=phrase;
   ready=destination;released=sameGame=true;focused=false;body=null;bad=problem==1;apiError=problem==3;dropAck=problem==4;modifiers=problem==5?1:0;ui=controllerUI;
-  Clipboard.value=original;BeginDelivery();
+  recordingCommand=destination.Split(';')[1];Clipboard.value=original;BeginDelivery();
   for(Now=20;Now<5000&&phase!="idle";Now+=20){
    // Production Lua freezes READY/ACK markers against held WASD input.
    if(focused&&!edit.StartsWith("PCVD_ACK"))edit=ready;
@@ -59,6 +59,8 @@ partial class VoicePTT {
   TestDirectVoiceWire();
   foreach(string command in new[]{"/s","/y","/p","/ra","/g","/o","/i","/rw","/e","/4","/w Friend-Realm"})
    foreach(bool ui in new[]{false,true})Run("CKPTT_READY3:1.2;"+command+";Destination","Hello caf\u00e9; turn right",0,ui);
+  Run("CKPTT_READY3:1.2;/search 5;Auction House search","invite my friend");
+  Run("CKPTT_READY3:1.2;/bnw 31.2;Friend","Hi there");
   for(int p=1;p<=5;p++)Run("CKPTT_READY3:1.2;/p;Party","Movement test",p);
   Run("CKPTT_READY3:1.2;/s;Say","Empty clipboard",0,false,"");
   oldClip="before";directVoiceToken="1.2";directVoiceId="7";directVoicePacket="owned";Clipboard.value="new user clipboard";

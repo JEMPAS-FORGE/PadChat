@@ -1,8 +1,17 @@
 local name,P=...
 BINDING_HEADER_PADCHAT='PadChat'
+BINDING_NAME_PADCHAT_REPLY='Voice reply to latest whisper'
+BINDING_NAME_PADCHAT_CHANNEL='Cycle chat channel'
+function PadChat_CycleChannel()
+ if P.db and not P.conflictingAddon then P:CycleVoiceChannel() end
+end
 BINDING_NAME_PADCHAT_TOGGLE='Open / close controller keyboard'
 local owner=P.NewFrame('Frame')
-local toggle=P.NewFrame('Button','PadChatToggle');toggle:RegisterForClicks('AnyUp');toggle:SetScript('OnClick',PadChat_Toggle)
+local toggle=P.NewFrame('Button','PadChatToggle');toggle:RegisterForClicks('AnyUp')
+toggle:SetScript('OnClick',function()
+ if P.searchField and GetTime()<(P.searchToggleUntil or 0) then return end
+ PadChat_Toggle()
+end)
 local noop=P.NewFrame('Button','PadChatShare');noop:RegisterForClicks('AnyDown','AnyUp')
 function P:ControllerBindingMode()
  if not C_GamePad or not C_GamePad.GetAllDeviceIDs or not C_GamePad.GetDeviceRawState then return nil end
@@ -22,23 +31,31 @@ function P:ApplyOpenBindings()
  if InCombatLockdown() or P.tvActionFailed then return end
  ClearOverrideBindings(owner)
  if not P.db then return end
- SetOverrideBindingClick(owner,true,P.db.bindings.keyboard,toggle:GetName(),'LeftButton')
+ if P.db.bindings.keyboard~='NONE' then SetOverrideBindingClick(owner,true,P.db.bindings.keyboard,toggle:GetName(),'LeftButton') end
+ local key=P.db.bindings.channelKey
+ if key and key~='NONE' then SetOverrideBinding(owner,true,key,'PADCHAT_CHANNEL') end
  SetOverrideBindingClick(owner,true,'CTRL-SHIFT-F12',toggle:GetName(),'LeftButton')
  -- Raw hardware IDs distinguish touchpad from Xbox Back, even when glyphs
- -- are overridden. Xbox Back remains exclusively Share push-to-talk.
+ -- are overridden. In separate channel mode, the native tap stays available.
  local mode=P:ControllerBindingMode()
  local button,modifier=P:ControllerOpenBinding()
- if button then SetOverrideBindingClick(owner,true,button,(modifier and noop or toggle):GetName(),'LeftButton') end
+ local openKey=self:ControllerBindingKey(button,modifier)
+ if openKey then SetOverrideBindingClick(owner,true,openKey,(modifier and noop or toggle):GetName(),'LeftButton') end
+ local channelKey=P:ChannelBinding(P.db.bindings)
+ if channelKey then SetOverrideBinding(owner,true,channelKey,'PADCHAT_CHANNEL') end
+ if P.db.bindings.separateChannel then return end -- A tap on unmodified Share / Back belongs to WoW.
  local voice=P.db.voiceOptions
- if mode=='sony' and (not voice or voice.enabled and voice.pad=='SHARE') then
+ if mode=='sony' and voice and voice.enabled and voice.pad=='SHARE' and voice.padMod=='NONE' then
   -- Native PlayStation Share is Social; the companion reads the physical
   -- button separately. Consume WoW's action without changing saved bindings.
   if button~='PADSOCIAL' then SetOverrideBindingClick(owner,true,'PADSOCIAL',noop:GetName(),'LeftButton') end
- elseif mode=='xbox' and button~='PADBACK' and (not voice or voice.enabled and voice.pad=='SHARE') then SetOverrideBindingClick(owner,true,'PADBACK',noop:GetName(),'LeftButton') end
+ elseif mode=='xbox' and button~='PADBACK' and voice and voice.enabled and voice.pad=='SHARE' and voice.padMod=='NONE' then SetOverrideBindingClick(owner,true,'PADBACK',noop:GetName(),'LeftButton') end
 end
 local function bindOpen() P:ApplyOpenBindings();if P.ApplyVoiceBindings then P:ApplyVoiceBindings() end end
 P.openBindingOwner=owner
 owner:SetScript('OnUpdate',function(_,dt) if P.db and not P.conflictingAddon then P:PollOpeningChord(dt) end
+ -- Release the hidden edit box if its companion disappears mid-handoff.
+ if P.directVoiceDeadline and GetTime()>P.directVoiceDeadline then P:AbortDirectVoice() end
  if P.voiceProbeDeadline and GetTime()>P.voiceProbeDeadline then P.voiceProbeDeadline=nil;P:PTTReleaseFocus() end
   if P.voiceCheckDeadline and GetTime()>P.voiceCheckDeadline then P.voiceCheckDeadline=nil;if P.voiceInfo then P.voiceInfo:SetText('No companion acknowledgement. Mic audio has not been tested. Start PadChat Voice; close its Windows microphone/binding windows and return to WoW. '..P:VoiceTestInstructions()) end end end)
 local function sent(text,kind,language,target)
@@ -51,9 +68,17 @@ SlashCmdList.PADCHAT=function(text)
  C_Timer.After(0,function()
   if text=='voice' then P:ShowVoiceOptions()
   elseif text=='options' or text=='settings' then P:ShowOptions()
+  elseif text=='search' then P:OpenSearch()
   elseif text=='bindings' then
    P:Print('Controller: %s. Back: %s. Share/Social: %s.',P:ControllerBindingMode() or 'unknown',GetBindingAction('PADBACK',true) or '',GetBindingAction('PADSOCIAL',true) or '')
+   local ctx=Enum and Enum.BindingContext and Enum.BindingContext.GamepadModeInGameCore
+   if ctx then
+    local key=P:ControllerBindingKey('PADRSTICK','PADLTRIGGER')
+    P:Print('R3: %s. L2 + R3 (%s): %s. With overrides: %s. Last PadChat R3 edge: %s.',GetBindingAction('PADRSTICK',false,ctx) or '',key or 'unmapped',key and GetBindingAction(key,false,ctx) or 'unavailable',key and GetBindingAction(key,true,ctx) or 'unavailable',P.lastVoiceR3Edge or 'none')
+   end
+   if P.lastBlockedFunction then P:Print('Last blocked function: %s.',P.lastBlockedFunction) end
   elseif text=='clear' then P:SetText('')
+  elseif text=='reply' then P:SelectLastVoiceWhisper()
   elseif text=='channel' then P:CycleVoiceChannel()
   else PadChat_Toggle() end
  end)
@@ -69,7 +94,7 @@ SlashCmdList.PADCHATVOICE=function(text)
  else P:Print('Open: /padchat. Voice binding and microphone: /padchat voice.') end
 end
 for _,event in ipairs({'ADDON_LOADED','PLAYER_LOGIN','PLAYER_LOGOUT','PLAYER_REGEN_DISABLED','PLAYER_REGEN_ENABLED','PLAYER_ENTERING_WORLD','GAME_PAD_ACTIVE_CHANGED','GAME_PAD_CONNECTED','GAME_PAD_DISCONNECTED','GROUP_ROSTER_UPDATE','DISPLAY_SIZE_CHANGED','UI_SCALE_CHANGED','ADDON_ACTION_BLOCKED','ADDON_ACTION_FORBIDDEN'}) do owner:RegisterEvent(event) end
-owner:SetScript('OnEvent',function(_,event,addon)
+owner:SetScript('OnEvent',function(_,event,addon,blockedFunction)
  if P.conflictingAddon then return end
  if event=='ADDON_LOADED' and addon==name then P:InitDB()
  elseif event=='PLAYER_LOGIN' then
@@ -94,7 +119,11 @@ owner:SetScript('OnEvent',function(_,event,addon)
   bindOpen()
  elseif event=='PLAYER_ENTERING_WORLD' or event=='GAME_PAD_ACTIVE_CHANGED' or event=='GAME_PAD_CONNECTED' or event=='GAME_PAD_DISCONNECTED' or event=='GROUP_ROSTER_UPDATE' then C_Timer.After(.15,function() bindOpen();if P.db then P:InitMinimapButton();P:ControllerOnboarding() end end)
  elseif (event=='ADDON_ACTION_BLOCKED' or event=='ADDON_ACTION_FORBIDDEN') and addon==name then
+  P.lastBlockedFunction=blockedFunction
+  if P.r3Writing and type(blockedFunction)=='string' and blockedFunction:find('SetBinding',1,true) then
+   P.r3ContextBlocked=true;P:Print('WoW declined the L2 + R3 binding. Voice remains available.');return
+  end
   P.tvActionFailed=true;P:Print('Keyboard paused after a blocked game action. Reload to retry.')
   C_Timer.After(0,function() if not InCombatLockdown() then P:Close() end end)
- elseif event=='PLAYER_LOGOUT' then P.db.draft=P:GetText() end
+ elseif event=='PLAYER_LOGOUT' and not P.searchField then P.db.draft=P:GetText() end
 end)

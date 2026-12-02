@@ -20,11 +20,16 @@ DEFAULT_CHAT_FRAME={AddMessage=function() end}
 function ClearOverrideBindings(owner) for key,value in pairs(bindings) do if value.owner==owner then bindings[key]=nil end end end
 function SetOverrideBindingClick(owner,priority,key,name,button) assert(not combat);bindings[key]={name=name,owner=owner} end
 function SetOverrideBinding(owner,priority,key,name) assert(not combat);bindings[key]={name=name,owner=owner} end
-function hooksecurefunc(name,fn) hooks[name]=fn end
+function hooksecurefunc(object,name,fn)
+ if type(object)~='table' then hooks[object]=name;return end
+ local original=object[name]
+ object[name]=function(...) original(...);fn(...) end
+end
 function RegisterStateDriver(frame,state,condition) frame.driver={state,condition} end
 local Frame={}
 Frame.__index=Frame
 for _,method in ipairs({'SetParent','ClearAllPoints','SetPoint','SetFont','SetFontObject','SetAllPoints','SetFrameStrata','EnableMouse','SetJustifyH','SetHeight','SetWidth','SetTexture','SetAutoFocus','SetMaxLetters','SetAlpha','RegisterForClicks','HighlightText','RegisterEvent','SetColorTexture','EnableGamePadStick','SetTextColor','EnableKeyboard','RegisterForDrag'}) do Frame[method]=function() end end
+function Frame:RegisterEvent(event) self.events=self.events or {};self.events[event]=true end
 function Frame:SetScript(key,fn) self.scripts[key]=fn end
 function Frame:GetScript(key) return self.scripts[key] end
 function Frame:SetPoint(...) self.point={...} end
@@ -52,8 +57,15 @@ function Frame:CreateFontString() return setmetatable({},Frame) end
 function CreateFrame(kind,name,parent,template)
  local f=setmetatable({name=name,scripts={},attrs={}},Frame);widgets[name or (#widgets+1)]=f;return f
 end
+SLASH_WHISPER1='/w'
+ChatFrameUtil={
+ GetActiveWindow=function() return nativeChat end,
+ SendTell=function(name)
+  if nativeChat and not nativeChat.skipFocus then nativeChat:SetFocus() end
+ end,
+}
 ''')
-for name in ['Core','Model','Options','VoiceOptions','VoiceSetup','Minimap','Layout','UI','VoicePTT','Invites','Events']:
+for name in ['Core','Model','Options','VoiceOptions','VoiceSetup','Minimap','Layout','UI','BNetWhispers','VoicePTT','Invites','Events']:
  l.execute((root/'PadChat'/f'{name}.lua').read_text(encoding='utf-8-sig'),'PadChat',l.globals().P)
 l.execute('''
 P:InitDB();P.openBindingOwner.scripts.OnEvent(P.openBindingOwner,'PLAYER_LOGIN');P:Open();assert(P.open)
@@ -147,6 +159,17 @@ local event=P.openBindingOwner.scripts.OnEvent
 event(P.openBindingOwner,'GAME_PAD_CONNECTED')
 assert(bindings.PADBACK.name=='PadChatToggle' and bindings.PADSOCIAL.name=='PadChatShare')
 assert(widgets.PadChatShare.scripts.OnClick==nil)
+-- The native loot/focus prompt can take PADBACK after login even if the
+-- global binding lookup was empty at login.
+local oldEnum,oldCVar=Enum,GetCVar
+Enum={BindingContext={GamepadModeInGameCore=1}}
+GetCVar=function(key) return key=='GamePadEmulateShift' and 'PADLTRIGGER' or 'NONE' end
+P:ApplyOpenBindings()
+assert(not bindings.PADBACK and bindings['SHIFT-PADBACK'].name=='PadChatShare')
+GetCVar=function() return 'NONE' end
+P:ApplyOpenBindings()
+assert(not bindings.PADBACK and not bindings['SHIFT-PADBACK'])
+Enum,GetCVar=oldEnum,oldCVar
 devices={{vendorID=1118,productID=654,labelStyle='Shapes'}}
 event(P.openBindingOwner,'GAME_PAD_ACTIVE_CHANGED')
 assert(bindings.PADBACK.name=='PadChatShare' and not bindings.PADSOCIAL)
@@ -162,3 +185,166 @@ assert(bindings.PADSOCIAL.name=='PadChatShare')
 print('Passed full addon startup, controller bindings, draft persistence, send preparation/cleanup, voice compatibility, whisper addresses, channel guards and combat refusal.')
 
 l.execute("if P.optionsFrame then P.optionsFrame:Hide() end; P:Close();focus=nil;combat=false")
+
+l.execute('''
+local function searchBox(text, bytes, letters)
+ local box=CreateFrame('EditBox')
+ box.text=text
+ box:SetScript('OnEnterPressed',function() error('Search must be submitted by the player') end)
+ function box:IsObjectType(kind) return kind=='EditBox' end
+ function box:IsVisible() return not self.hidden end
+ function box:IsEnabled() return not self.disabled end
+ function box:IsProtected() return self.protected end
+ function box:IsPassword() return self.password end
+ function box:IsNumeric() return self.numeric end
+ function box:IsMultiLine() return self.multiline end
+ function box:GetMaxBytes() return bytes end
+ function box:GetMaxLetters() return letters end
+ return box
+end
+local auction=searchBox('old',7,0)
+local bag=searchBox('café',0,5)
+local recipe=searchBox('flask',12,0)
+local settings=searchBox('audio',12,0)
+AuctionHouseFrame={SearchBar={SearchBox=auction}}
+BagItemSearchBox=bag
+ProfessionsFrame={CraftingPage={RecipeList={SearchBox=recipe}}}
+SettingsPanel={SearchBox=settings}
+local normal=searchBox('unrelated',20,0)
+P:SetText('Keep this chat draft');P:RememberVoiceChannel('SAY')
+local chatModel=P.model
+normal:SetFocus();PadChat_Toggle();assert(not P.open and focus==normal)
+normal:ClearFocus()
+-- The selected search field owns a separate model and has no secure Send button.
+auction:SetFocus();widgets.PadChatToggle.scripts.OnClick()
+assert(P.open and P.searchField.box==auction and P:GetText()=='old' and not focus)
+assert(bindings.PADFORWARD.name=='PadChatApplySearch' and not P.sendButton.shown)
+assert(P.keys[5][5].text.text=='Apply' and P.channel.text=='Auction House')
+P:Act('channel');P:CycleVoiceChannel();P:PreparePTT()
+assert(P:VoiceDestination()=='/s' and not focus and not P.pttBox.shown)
+P:PrepareSend();assert(P.sendButton.attrs.macrotext=='')
+P.model.row=5;P.model.col=4;P:Act('select');assert(P:GetText()=='' and auction:GetText()=='old')
+assert(P.model:Insert('copper') and not P.model:Insert('xx'))
+P:Refresh()
+P.openBindingOwner.scripts.OnEvent(P.openBindingOwner,'PLAYER_LOGOUT')
+assert(P.db.draft=='Keep this chat draft')
+widgets.PadChatApplySearch.scripts.OnClick()
+assert(auction:GetText()=='copper' and not P.open and not bindings.PADFORWARD)
+assert(P.model==chatModel and P.db.draft=='Keep this chat draft')
+assert(P:GetText()=='Keep this chat draft' and bag:GetText()=='café')
+
+-- Verify both mouse and select paths, Unicode field limits, and cancelling edits.
+bag:SetFocus();P:Open();assert(P.searchField.label=='Bags')
+assert(P.model:Insert('s') and not P.model:Insert('x'))
+P.keys[5][5].scripts.OnClick()
+assert(not P.open and bag:GetText()=='cafés')
+recipe:SetFocus();P:Open();P:SetText('leave original');P.frame:Hide()
+assert(recipe:GetText()=='flask' and P.model==chatModel and not bindings.PAD1)
+settings:SetFocus();P:Open();P:SetText('different')
+settings:SetText('edited elsewhere');P:ApplySearchField()
+assert(not P.open and settings:GetText()=='edited elsewhere')
+auction:SetFocus();P:Open();P:SetText('iron')
+normal:SetFocus();P:ApplySearchField()
+assert(not P.open and focus==normal and auction:GetText()=='copper')
+normal:ClearFocus()
+auction:SetFocus();P:Open();auction.hidden=true;P.frame.scripts.OnUpdate(nil,.04)
+assert(not P.open and auction:GetText()=='copper')
+auction.hidden=false
+for _,property in ipairs({'disabled','protected','password','numeric','multiline'}) do
+ auction[property]=true;auction:SetFocus();P:Open();assert(not P.open and focus==auction)
+ auction:ClearFocus();auction[property]=false
+end
+auction:SetFocus();combat=true;P:Open();assert(not P.open and focus==auction)
+combat=false;auction:ClearFocus()
+-- The explicit command needs one visible search field if there is no focus.
+SlashCmdList.PADCHAT('search');assert(not P.open)
+bag.hidden=true;recipe.hidden=true;settings.hidden=true
+SlashCmdList.PADCHAT('search');assert(P.searchField.box==auction);P:Close()
+-- A controller opening chord works even if WoW consumes native edit-box bindings.
+C_GamePad.GetActiveDeviceID=function() return 1 end
+local mapped={buttons={false,false}}
+C_GamePad.GetDeviceMappedState=function() return mapped end
+C_GamePad.ButtonBindingToIndex=function(key) return ({PADBACK=0,PADLTRIGGER=1})[key] end
+P.db.bindings.button='PADBACK';P.db.bindings.modifier='PADLTRIGGER'
+auction:SetFocus();P:PollOpeningChord(.04);mapped.buttons={true,true};P:PollOpeningChord(.04)
+assert(P.open and P.searchField.box==auction);P:Close()
+assert(P:SaveOpeningBindings(P.db.bindings.keyboard,'PADBACK','NONE'))
+mapped.buttons={false,false}
+auction:SetFocus();P:PollOpeningChord(.04)
+mapped.buttons={true,false};P:PollOpeningChord(.04);assert(not P.open)
+mapped.buttons={false,false};P:PollOpeningChord(.04)
+assert(P.open and P.searchField.box==auction)
+widgets.PadChatToggle.scripts.OnClick()
+assert(P.open);P:Close()
+P:Open();assert(not P.searchField and P.model==chatModel and bindings.PADFORWARD.name=='PadChatSend')
+P:PrepareSend();assert(P.sendButton.attrs.macrotext=='/s Keep this chat draft')
+P:Close()
+''')
+print('Passed Auction House, bag, profession and settings search entry, controller opening, edit limits, focus/cancel safety and chat isolation.')
+
+l.execute('''
+local box=CreateFrame('EditBox','ChatFrame1EditBox')
+function box:GetChatType() return self.kind end
+function box:GetTellTarget() return self.target end
+nativeChat=box
+box.kind='WHISPER';box.target='Group-Leader'
+box:SetText('')
+local sentBefore=#sent
+ChatFrameUtil.SendTell('Group Leader')
+assert(P:VoiceDestination()=='/w Group-Leader')
+assert(focus==box and box:GetText()=='' and #sent==sentBefore)
+assert(P.pttNotice.text.text:find('Whisper to Group Leader',1,true))
+P:PrepareVoiceProbe();assert(focus==box and not P.voiceProbeToken)
+box:ClearFocus()
+P:RememberIncomingVoiceWhisper('Someone-Else')
+P:PrepareVoiceProbe()
+assert(P.voiceProbeMarker:find(';NORMAL;%2Fw Group-Leader;',1,true))
+P:PTTReleaseFocus()
+P:PreparePTT()
+assert(P.pttBox:GetText():find(';/w Group-Leader;Whisper Group Leader',1,true))
+P:PTTReleaseFocus()
+
+P:RememberVoiceChannel('SAY');box:SetText('typed draft');ChatFrameUtil.SendTell('Group Leader')
+assert(P:VoiceDestination()=='/s' and box:GetText()=='typed draft')
+box:SetText('');box.target='Different-Leader';ChatFrameUtil.SendTell('Group Leader')
+assert(P:VoiceDestination()=='/s')
+box.target='Group-Leader';box.kind='BN_WHISPER';ChatFrameUtil.SendTell('Group Leader')
+assert(P:VoiceDestination()=='/s')
+box.kind='SAY';box:SetText('/w Group Leader ');ChatFrameUtil.SendTell('Group Leader')
+assert(P:VoiceDestination()=='/w Group-Leader' and box:GetText()=='/w Group Leader ')
+P:RememberVoiceChannel('SAY');ChatFrameUtil.SendTell('Bad|name')
+assert(P:VoiceDestination()=='/s')
+box:ClearFocus();box.skipFocus=true
+ChatFrameUtil.SendTell('Group Leader');assert(P:VoiceDestination()=='/s' and not focus)
+nativeChat=nil
+''')
+print('Passed native Send Message selection, whisper probe/delivery routing and refusal to touch ordinary drafts or Battle.net chat.')
+
+l.execute('''
+local calls={}
+hash_EmoteTokenList={['/LOL']='LAUGH',['/LAUGH']='LAUGH',['/WAVE']='WAVE'}
+C_ChatInfo=C_ChatInfo or {}
+C_ChatInfo.PerformEmote=function(token,target)
+ table.insert(calls,{token,target});return token=='WAVE' and target=='Blocked'
+end
+local function sendDraft(draft)
+ if not P.open then P:Open() end
+ P:SetText(draft)
+ P.sendButton.scripts.PreClick()
+ assert(P.sendButton.attrs.macrotext=='' and not P.bnKeyboardSend)
+ P.sendButton.scripts.PostClick()
+end
+P:RememberVoiceChannel('SAY')
+sendDraft('/lol');assert(#calls==1 and calls[1][1]=='LAUGH' and not P.open and P:GetText()=='')
+local normalDestination=P.VoiceDestination
+P.VoiceDestination=function() return '/bnw 31','Battle.net whisper' end
+sendDraft(' /WaVe Friend ');assert(#calls==2 and calls[2][2]=='Friend' and not P.open)
+sendDraft('/wave Blocked');assert(#calls==3 and P.open and P:GetText()=='/wave Blocked')
+sendDraft('/loll');assert(#calls==3 and P:GetText()=='/loll' and P.open)
+sendDraft('/run example()');assert(#calls==3 and P.open)
+sendDraft('/lol'..string.char(10)..'/wave');assert(#calls==3 and P.open)
+P.VoiceDestination=normalDestination
+P:SetText('lol');P:PrepareSend();assert(P.sendButton.attrs.macrotext=='/s lol')
+P:Close()
+''')
+print('Passed controller Send emotes, whisper isolation, invalid and restricted commands, and plain chat.')

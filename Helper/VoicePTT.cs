@@ -69,7 +69,7 @@ partial class VoicePTT {
  static void WriteWorker(string cmd){if(worker!=null&&!worker.HasExited){worker.StandardInput.WriteLine(json.Serialize(new {cmd=cmd,id=sid}));worker.StandardInput.Flush();}}
  static bool SameGame(){return target==GetForegroundWindow()&&IsGame(target);}
  static string Clip(){return Clipboard.ContainsText()?Clipboard.GetText():"";}
- static bool ValidPrefix(string value){return Regex.IsMatch(value,@"^/(?:s|y|p|ra|g|o|i|rw|e|invite|ck voiceinvite|[1-9][0-9]?|w [^\s/|;\p{Cc}]{1,100})$");}
+ static bool ValidPrefix(string value){return Regex.IsMatch(value,@"\A/(?:s|y|p|ra|g|o|i|rw|e|invite|ck voiceinvite|[1-9][0-9]?|search [1-9][0-9]{0,9}|bnw [1-9][0-9]{0,9}\.[1-9][0-9]{0,9}|w [^\s/|;\p{Cc}]{1,100})\z");}
  static bool IsCharacterName(string value){return Regex.IsMatch(value??"",@"\A\p{L}[\p{L}'-]{0,59}\z");}
  static string SpokenInvite(string value){
   var match=Regex.Match(value??"",@"\Ainvite\s+(.+?)\s*[.!?]*\z",RegexOptions.IgnoreCase);
@@ -84,6 +84,7 @@ partial class VoicePTT {
   if(!v2&&!value.StartsWith("CKPTT_READY:"))return false;
   string[] fields=value.Split(v2?';':'|');
   if(fields.Length!=3||!ValidPrefix(fields[1])||fields[2].Length==0)return false;
+  if((fields[1].StartsWith("/bnw ")||fields[1].StartsWith("/search "))&&!value.StartsWith("CKPTT_READY3:"))return false;
   destination=fields[1];destinationLabel=fields[2];return true;
  }
  static string Clean(string value,int maxBytes){value=Regex.Replace(value??"",@"[\p{Cc}\s|]+"," ").Trim();
@@ -101,7 +102,8 @@ partial class VoicePTT {
  }
  [DllImport("winmm.dll",CharSet=CharSet.Unicode)] static extern uint joyGetDevCapsW(UIntPtr id,out JoyCaps caps,uint size);
  static bool SupportedNativeController(uint id){JoyCaps caps;return joyGetDevCapsW(new UIntPtr(id),out caps,(uint)Marshal.SizeOf(typeof(JoyCaps)))==0&&caps.manufacturer==0x054c;}
- static uint NormalizeXInput(ushort buttons){return ((buttons&0x2000)!=0?2u:0u)|((buttons&0x0020)!=0?0x100u:0u)|((buttons&0x0010)!=0?0x200u:0u)|((buttons&0x8000)!=0?0x8u:0u)|((buttons&0x0100)!=0?0x10u:0u)|((buttons&0x0200)!=0?0x20u:0u)|((buttons&0x0040)!=0?0x400u:0u)|((buttons&0x0080)!=0?0x800u:0u);}
+ static uint NormalizeXInput(ushort buttons){return ((buttons&0x1000)!=0?0x10000u:0u)|((buttons&0x4000)!=0?0x20000u:0u)
+   |((uint)(buttons&15)<<18)|((buttons&0x2000)!=0?2u:0u)|((buttons&0x0020)!=0?0x100u:0u)|((buttons&0x0010)!=0?0x200u:0u)|((buttons&0x8000)!=0?0x8u:0u)|((buttons&0x0100)!=0?0x10u:0u)|((buttons&0x0200)!=0?0x20u:0u)|((buttons&0x0040)!=0?0x400u:0u)|((buttons&0x0080)!=0?0x800u:0u);}
  static void ReleaseOwnedVoiceTransport(){
   if(!SameGame())return;
   // The owned hidden EditBox handles F11 itself while focused. F5 alone is
@@ -128,7 +130,7 @@ partial class VoicePTT {
  static void Stop(){if(phase!="recording")return;if(!overlayMicReady){Cancel("Released before the microphone was ready; nothing sent.");return;}released=true;phase="processing";speechDeadlines.Processing(Now);WriteWorker("stop");
   Status("Finishing your message locally... Escape cancels."+(preview.Length>0?"\n"+PreviewTail():""),0);}
  static void BeginDelivery(){if(!SameGame()||!released){Cancel("Message cancelled: WoW lost focus");return;}
-  inviteName=SpokenInvite(text);
+  inviteName=recordingCommand!=null && recordingCommand.StartsWith("/search ") ? null : SpokenInvite(text);
   if(inviteName==""){Cancel("Say invite followed by a friend or character name");return;}
   characterInvite=inviteName!=null&&IsCharacterName(inviteName);
   oldClip=Clip();Bridge(inviteName==null?(ushort)0x79:characterInvite?(ushort)0x72:(ushort)0x73);stage=1;deadline=Now+160;phase="delivery";}
@@ -170,6 +172,17 @@ partial class VoicePTT {
   if(stage==10){Bridge(0x75);stage=11;deadline=Now+100;return;}
   if(stage==11){if(Clip().StartsWith("CKPTT_EXIT")){if(oldClip.Length>0)Clipboard.SetText(oldClip);else Clipboard.Clear();}stage=0;phase="idle";released=false;}
  }
+ // Legacy Sony HID reports Square, Cross and Circle in bits 0, 1 and 2.
+ static uint NormalizeLegacySony(JoyState s){
+  uint result=(s.buttons&0xff8u)|((s.buttons&1)!=0?0x20000u:0u)|((s.buttons&2)!=0?0x10000u:0u)|((s.buttons&4)!=0?2u:0u);
+  if(s.pov<36000){
+   if(s.pov>=31500||s.pov<=4500)result|=0x40000;
+   if(s.pov>=13500&&s.pov<=22500)result|=0x80000;
+   if(s.pov>=22500&&s.pov<=31500)result|=0x100000;
+   if(s.pov>=4500&&s.pov<=13500)result|=0x200000;
+  }
+  return result;
+ }
  static uint ReadButtons(out bool connected){
   XState xs;uint xbuttons=0,xindex=0;int xcount=0;
   for(uint i=0;i<4;i++)if(XInputGetState(i,out xs)==0){xcount++;xindex=i;xbuttons=NormalizeXInput(xs.gamepad.buttons)|(xs.gamepad.leftTrigger>128?0x40u:0u)|(xs.gamepad.rightTrigger>128?0x80u:0u);}
@@ -178,10 +191,10 @@ partial class VoicePTT {
   if(xcount>1){inputSource="ambiguous";connected=false;return 0;}
   uint nativeButtons;if(ReadNativeSony(out connected,out nativeButtons))return nativeButtons;
   JoyState state=new JoyState{size=(uint)Marshal.SizeOf(typeof(JoyState)),flags=0xFF};
-  if(joystick!=uint.MaxValue&&SupportedNativeController(joystick)&&joyGetPosEx(joystick,ref state)==0){inputSource="WinMM:"+joystick;connected=true;return state.buttons;}
+  if(joystick!=uint.MaxValue&&SupportedNativeController(joystick)&&joyGetPosEx(joystick,ref state)==0){inputSource="WinMM:"+joystick;connected=true;return NormalizeLegacySony(state);}
   joystick=uint.MaxValue;uint candidate=0;int count=0;
   for(uint i=0;i<joyGetNumDevs();i++)if(SupportedNativeController(i)&&joyGetPosEx(i,ref state)==0){candidate=i;count++;}
-  if(count==1){joystick=candidate;joyGetPosEx(joystick,ref state);inputSource="WinMM:"+joystick;connected=true;return state.buttons;}
+  if(count==1){joystick=candidate;joyGetPosEx(joystick,ref state);inputSource="WinMM:"+joystick;connected=true;return NormalizeLegacySony(state);}
   inputSource="none";connected=false;return 0;
  }
  static void Tick(object sender,EventArgs args){
@@ -223,7 +236,7 @@ partial class VoicePTT {
    PollGameSettings();
    if(voiceEnabled)MaintainWorker();
    PollKeyboardToggle(connected,buttons,previousSource==inputSource);
-   if(phase=="review"&&connected&&(buttons&2)!=0){Cancel("Review cancelled; nothing sent");return;}
+   if(phase=="review"&&connected&&(buttons&2)!=0&&!ControllerVoiceChord(buttons)){Cancel("Review cancelled; nothing sent");return;}
    if(!voiceEnabled){heldAt=0;latched=true;return;}
    bool keyboardChord=voiceEnabled&&keyboardHeld;
    bool chord=pressSource=="keyboard"?keyboardChord:pressSource=="controller"?controllerChord:keyboardChord||controllerChord;
@@ -283,6 +296,10 @@ partial class VoicePTT {
     ||TryDestination("CKPTT_READY:1|/w First-Lasteply to First Last",out testDestination,out testLabel)
     ||TryDestination("CKPTT_READY2:1;/run;Reply",out testDestination,out testLabel)
     ||TryDestination("CKPTT_READY2:1;/w First-Last;Reply;extra",out testDestination,out testLabel))throw new Exception("PTT destination handshake test failed");
+   if(!TryDestination("CKPTT_READY3:1;/search 4;Auction House",out testDestination,out testLabel)
+    ||TryDestination("CKPTT_READY2:1;/search 4;Auction House",out testDestination,out testLabel)
+    ||TryDestination("CKPTT_READY2:1;/bnw 2.1;Friend",out testDestination,out testLabel)
+    ||ValidPrefix("/search 4;extra"))throw new Exception("Private destination validation failed");
    Console.WriteLine("PTT chord, channel whitelist and single-line tests passed.");return;
   }
   Directory.CreateDirectory(dataRoot);

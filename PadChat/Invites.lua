@@ -73,7 +73,7 @@ function CK:InviteRoster()
         end
     end
     for _,name in ipairs(self:KnownNames()) do character(name) end
-    for _,entry in ipairs(self.voiceRecentWhispers or {}) do character(entry.name) end
+    for _,entry in ipairs(self.voiceRecentWhispers or {}) do if entry.kind~='BN_WHISPER' then character(entry.name) end end
     if C_BattleNet and C_BattleNet.GetFriendAccountInfo and BNGetNumFriends then
         for i=1,BNGetNumFriends() do
             local account=C_BattleNet.GetFriendAccountInfo(i)

@@ -54,7 +54,9 @@ partial class VoicePTT {
    var match=Regex.Match(ack,@"\A"+Regex.Escape(DirectVoiceAck())+@"(ISSUED|ERROR|REFUSED);([01])\z");
    directVoiceUIFocus=match.Success&&match.Groups[2].Value=="1";directVoiceCopiedAck=match.Success?ack:null;
    if(match.Success&&match.Groups[1].Value=="ISSUED"){
-    directVoiceResult="direct-send-issued";recognizedForRecovery="";Status("Send requested to "+label+": "+text,4500);
+    directVoiceResult="direct-send-issued";recognizedForRecovery="";bool field=command!=null&&command.StartsWith("/search ",StringComparison.Ordinal);
+    bool whisper=label=="Battle.net whisper"||label=="Character whisper";
+    Status(field?(whisper?"Whisper submitted: ":"Text entered: ")+text:"Send requested to "+label+": "+text,4500);
    }else{
     directVoiceResult=match.Success&&match.Groups[1].Value=="ERROR"?"direct-api-rejected":match.Success&&match.Groups[1].Value=="REFUSED"?"direct-send-refused":"direct-ack-missing";
     RetainUnsent(!match.Success||match.Groups[1].Value!="REFUSED");recognizedForRecovery="";

@@ -1,24 +1,112 @@
 local _,P=...
 local keys={'F9','F6','F7','F12','CTRL-F9','SHIFT-F9','ALT-F9'}
-local buttons={'AUTO','NONE','PADBACK','PADLSTICK','PADRSTICK','PADSOCIAL','PADFORWARD'}
+local channelButtons={'NONE','PADBACK','PADSOCIAL','PADFORWARD','PADLSTICK','PADRSTICK','PAD1','PAD2','PAD3','PAD4','PADDUP','PADDDOWN','PADDLEFT','PADDRIGHT'}
+local buttons={'AUTO'}
+for _,key in ipairs(channelButtons) do buttons[#buttons+1]=key end
+P.openButtonChoices=buttons
+P.channelButtonChoices=channelButtons
 local modifiers={'NONE','PADLTRIGGER','PADRTRIGGER','PADLSHOULDER','PADRSHOULDER'}
 local names={AUTO='Automatic',NONE='None',PADBACK='Touchpad / Back',PADSOCIAL='Share / Create',
  PADFORWARD='Options / Start',PADLSTICK='L3 / left stick',PADRSTICK='R3 / right stick',
  PADLTRIGGER='L2 / LT',PADRTRIGGER='R2 / RT',PADLSHOULDER='L1 / LB',PADRSHOULDER='R1 / RB'}
+for key,name in pairs({PAD1='Cross / A',PAD2='Circle / B',PAD3='Square / X',PAD4='Triangle / Y',PADDUP='D-pad Up',PADDDOWN='D-pad Down',PADDLEFT='D-pad Left',PADDRIGHT='D-pad Right'}) do names[key]=name end
+
+-- Keep a single spelling for each chord so collision checks also work after login.
+function P:ValidActionKey(key)
+ if key=='NONE' then return true end
+ if type(key)~='string' or #key>40 then return false end
+ local base=key
+ for _,prefix in ipairs({'CTRL-','SHIFT-','ALT-'}) do
+  if base:sub(1,#prefix)==prefix then base=base:sub(#prefix+1) end
+ end
+ local fn=tonumber(base:match('^F(%d+)$'))
+ if key:find('CTRL-SHIFT-',1,true) and fn and fn<=12 then return false end
+ if key:find('ALT-',1,true) and (base=='F4' or base=='TAB' or base=='SPACE') then return false end
+ if base:match('^[A-Z0-9]$') or (#base==1 and base:match('%p')) then return true end
+ if fn then return fn>=1 and fn<=24 end
+ if base:match('^BUTTON[3-5]$') or base:match('^NUMPAD%d$') then return true end
+ return ({HOME=true,END=true,INSERT=true,DELETE=true,PAGEUP=true,PAGEDOWN=true,LEFT=true,RIGHT=true,UP=true,DOWN=true,TAB=true,SPACE=true,ENTER=true,NUMPADPLUS=true,NUMPADMINUS=true,NUMPADMULTIPLY=true,NUMPADDIVIDE=true,NUMPADDECIMAL=true,MOUSEWHEELUP=true,MOUSEWHEELDOWN=true})[base]==true
+end
 local function contains(list,value) for _,v in ipairs(list) do if v==value then return true end end end
 local function nextChoice(list,value) for i,v in ipairs(list) do if v==value then return list[i%#list+1] end end;return list[1] end
 function P:InitOptions()
  local s=type(self.db.bindings)=='table' and self.db.bindings or {};self.db.bindings=s
- if not contains(keys,s.keyboard) then s.keyboard='F9' end
+ if not self:ValidActionKey(s.channelKey) then s.channelKey='NONE' end
+ if not self:ValidActionKey(s.keyboard) then s.keyboard='F9' end
  if not contains(buttons,s.button) then s.button='AUTO' end
  if not contains(modifiers,s.modifier) then s.modifier='NONE' end
  if s.button=='AUTO' or s.button=='NONE' then s.modifier='NONE' end
+ if not contains(channelButtons,s.channelButton) then s.channelButton='NONE' end
+ if not contains(modifiers,s.channelModifier) or s.channelButton=='NONE' then s.channelModifier='NONE' end
+ s.separateChannel=s.separateChannel==true
  if self.InitVoiceOptions then self:InitVoiceOptions() end
 end
 function P:ControllerOpenBinding(candidate)
  local s=candidate or self.db.bindings
- if s.button=='AUTO' then return self:ControllerBindingMode()=='sony' and 'PADBACK' or nil end
+ if s.button=='AUTO' then
+  if self:ControllerBindingMode()~='sony' then return end
+  -- Forever assigns the plain touchpad to native panels as they appear,
+  -- even when the global binding table is empty at login.
+  if Enum and Enum.BindingContext and Enum.BindingContext.GamepadModeInGameCore then
+   if self:ControllerBindingKey('PADBACK','PADLTRIGGER') then return 'PADBACK','PADLTRIGGER' end
+   return
+  end
+  if GetBindingAction then
+   local ok,action=pcall(GetBindingAction,'PADBACK',false)
+   if not ok then return end
+   if action and action~='' then
+    if self:ControllerBindingKey('PADBACK','PADLTRIGGER') then return 'PADBACK','PADLTRIGGER' end
+    return
+   end
+  end
+  return 'PADBACK'
+ end
  if s.button~='NONE' then return s.button,s.modifier~='NONE' and s.modifier or nil end
+end
+function P:ControllerBindingKey(button,modifier)
+ if not button then return end
+ if not modifier or modifier=='NONE' then return button end
+ local parts={}
+ -- Forever's native trigger actions are separate from legacy emulation CVars.
+ -- Resolve the actual bound trigger only while its native context is active;
+ -- do not assume that every L2 is Shift or alter the player's global bindings.
+ local context=Enum and Enum.BindingContext and Enum.BindingContext.GamepadModeInGameCore
+ local active=false
+ if context and C_KeyBindings and C_KeyBindings.IsBindingContextActive then
+  local ok,value=pcall(C_KeyBindings.IsBindingContextActive,context);active=ok and value==true
+ end
+ if active and GetBindingKey then
+  local found={}
+  for _,entry in ipairs({{GAMEPAD_MOD_LEFT,'GAMEPADLEFTMOD'},{GAMEPAD_MOD_RIGHT,'GAMEPADRIGHTMOD'}}) do
+   local name=entry[1]
+   if name=='ALT' or name=='CTRL' or name=='SHIFT' then
+    local values={pcall(GetBindingKey,entry[2],nil,context)}
+    if not values[1] or not values[2] then values={pcall(GetBindingKey,entry[2],1)} end
+    if values[1] then
+     for i=2,#values do
+      if type(values[i])=='string' and values[i]:upper()==modifier then found[name]=true end
+     end
+    end
+   end
+  end
+  for _,name in ipairs({'ALT','CTRL','SHIFT'}) do if found[name] then parts[#parts+1]=name end end
+ end
+ -- Retain legacy/custom gamepad emulation when no active native action owns it.
+ if #parts==0 then
+  local read=C_CVar and C_CVar.GetCVar or GetCVar
+  for _,entry in ipairs({{'ALT','GamePadEmulateAlt'},{'CTRL','GamePadEmulateCtrl'},{'SHIFT','GamePadEmulateShift'}}) do
+   local ok,value=false,nil
+   if read then ok,value=pcall(read,entry[2]) end
+   if ok and type(value)=='string' and value:upper()==modifier then parts[#parts+1]=entry[1] end
+  end
+ end
+ if #parts==0 then return nil,'WoW is not exposing '..(names[modifier] or modifier)..' as a binding modifier. Your current controls are kept; choose another held modifier in Custom controls.' end
+ return table.concat(parts,'-')..'-'..button
+end
+function P:ChannelBinding(settings)
+ if settings.channelButton and settings.channelButton~='NONE' then
+  return self:ControllerBindingKey(settings.channelButton,settings.channelModifier)
+ end
 end
 function P:BindingDescription()
  local button,modifier=self:ControllerOpenBinding()
@@ -29,10 +117,11 @@ function P:BindingWarning()
  if button=='PADSOCIAL' or button=='PADBACK' and self:ControllerBindingMode()=='xbox' then
   warnings[#warnings+1]='Share / Back is also used by the optional voice companion. Do not use both shortcuts together.'
  end
- if modifier then warnings[#warnings+1]='Hold '..names[modifier]..' first, then press '..names[button]..'. The chosen opening button is reserved while PadChat is enabled.' end
+ if modifier and not self:ControllerBindingKey(button,modifier) then warnings[#warnings+1]='WoW exposes no binding for that modifier. The physical shortcut may also trigger a native action.' end
+ if modifier then warnings[#warnings+1]='Hold '..names[modifier]..' first, then press '..names[button]..'. The button alone keeps its WoW action.' end
  if GetBindingAction then
-  for _,key in ipairs({s.keyboard,button}) do
-   local action=GetBindingAction(key,false)
+  for _,key in pairs({s.keyboard,(self:ControllerBindingKey(button,modifier)),(self:ChannelBinding(s)),s.channelKey}) do
+   local action=key~='NONE' and GetBindingAction(key,false)
    if action and action~='' and action~='PADCHAT_TOGGLE' and not action:find('PadChat',1,true) then
     warnings[#warnings+1]=key..' is already assigned to '..action..'. PadChat will override it while enabled.'
    end
@@ -43,9 +132,9 @@ function P:BindingWarning()
 end
 function P:SaveOpeningBindings(key,button,modifier)
  if InCombatLockdown() then return false,'Change bindings outside combat.' end
- if not contains(keys,key) or not contains(buttons,button) or not contains(modifiers,modifier) then return false,'Unsupported binding.' end
+ if not self:ValidActionKey(key) or not contains(buttons,button) or not contains(modifiers,modifier) then return false,'Unsupported binding.' end
  if button=='AUTO' or button=='NONE' then modifier='NONE' end
- local candidate={keyboard=key,button=button,modifier=modifier}
+ local candidate={keyboard=key,button=button,modifier=modifier,separateChannel=self.db.bindings.separateChannel,channelButton=self.db.bindings.channelButton,channelModifier=self.db.bindings.channelModifier,channelKey=self.db.bindings.channelKey}
  if self.VoiceShortcutProblem then
   local problem=self:VoiceShortcutProblem(self.db.voiceOptions,candidate)
   if problem then return false,problem end
@@ -65,19 +154,34 @@ function P:MappedButtonDown(state,binding)
 end
 function P:PollOpeningChord(dt)
  local button,modifier=self:ControllerOpenBinding()
- if not modifier then self.openPrimaryDown=nil;self.openPoll=0;return end
  self.openPoll=(self.openPoll or 0)+dt;if self.openPoll<.03 then return end;self.openPoll=0
+ local focus=GetCurrentKeyBoardFocus()
+ local search=focus and self:FindSearchField(focus)
+ if self.WatchVoiceSearchBox and (search or self.CanDictateToField and self:CanDictateToField(focus)) then self:WatchVoiceSearchBox(focus) end
+ if not button or not modifier and not search then
+  self.openPrimaryDown=nil;self.openDevice=nil;self.openSearchBox=nil;self.openPoll=0;return
+ end
  if not C_GamePad or not C_GamePad.GetDeviceMappedState or not C_GamePad.GetActiveDeviceID then return end
  local id=C_GamePad.GetActiveDeviceID()
  local ok,state=pcall(C_GamePad.GetDeviceMappedState,id)
  if not ok or not state then self.openPrimaryDown=true;self.openDevice=nil;return end
  local down=self:MappedButtonDown(state,button)
  -- Reconnects/device changes cannot turn an already held button into a click.
- if self.openDevice~=id then self.openDevice=id;self.openPrimaryDown=down;return end
- local pressed=down and not self.openPrimaryDown;self.openPrimaryDown=down
- if pressed and self:MappedButtonDown(state,modifier) and not InCombatLockdown()
+ if self.openDevice~=id or self.openSearchBox~=search then
+  self.openDevice=id;self.openSearchBox=search;self.openPrimaryDown=down;return
+ end
+ local wasDown=self.openPrimaryDown;self.openPrimaryDown=down
+ local activate=modifier and down and not wasDown and self:MappedButtonDown(state,modifier)
+  or not modifier and not down and wasDown
+ if activate and (not focus or search) and not InCombatLockdown()
   and not self.conflictingAddon and not self.tvActionFailed
-  and not (self.optionsFrame and self.optionsFrame:IsShown()) and not (self.voiceOptionsFrame and self.voiceOptionsFrame:IsShown()) and not GetCurrentKeyBoardFocus() then self.openingRelease=modifier;PadChat_Toggle() end
+  and not (self.optionsFrame and self.optionsFrame:IsShown()) and not (self.voiceOptionsFrame and self.voiceOptionsFrame:IsShown()) then
+  self.openingRelease=modifier
+  -- Release polling covers EditBoxes that suppress the controller binding.
+  -- Ignore a duplicate toggle if WoW dispatches that same release later.
+  if search and not modifier then self.searchToggleUntil=GetTime()+.2 end
+  PadChat_Toggle()
+ end
 end
 -- Navigate by the same logical rectangles used to place the buttons. Retain
 -- the horizontal position when crossing a full-width row; never wrap at edges.

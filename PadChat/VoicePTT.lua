@@ -6,10 +6,15 @@ local prefix = {SAY='/s', YELL='/y', PARTY='/p', RAID='/ra', GUILD='/g',
 
 function CK:RememberVoiceChannel(kind, target, replyType)
     if not kind then return end
+    local bn
+    if kind=='BN_WHISPER' or kind=='REPLY' and replyType=='BN_WHISPER' then
+        bn=self:FindBNetRecipient(target);if not bn then return end
+        target=bn.id
+    end
     local previous=self.voiceLastChannel
     -- Keep the selected Reply destination after our own successful whisper.
-    if previous and previous.chatType=='REPLY' and previous.target==target and previous.replyType==kind then return end
-    self.voiceLastChannel = {chatType=kind, target=target, replyType=replyType}
+    if previous and previous.chatType=='REPLY' and previous.target==target and previous.replyType==kind and (not bn or previous.bnGeneration==bn.generation) then return end
+    self.voiceLastChannel = {chatType=kind, target=target, replyType=replyType, bnGeneration=bn and bn.generation}
     -- Preserve Trade's identity if its numeric slot is later reused.
     if kind=='CHANNEL' then
         local entry=self:VoiceChannelEntry(target)
@@ -22,8 +27,9 @@ function CK:VoiceReplyTarget()
     if ChatFrameUtil and ChatFrameUtil.GetLastTellTarget then name,kind=ChatFrameUtil.GetLastTellTarget()
     elseif ChatEdit_GetLastTellTarget then name,kind=ChatEdit_GetLastTellTarget() end
     kind=kind or 'WHISPER'
+    if issecretvalue and issecretvalue(name) then return end
     if type(name)~='string' or name=='' or #name>100 or name:find('[%c/|;]') then return end
-    if kind~='WHISPER' then return end
+    if kind~='WHISPER' and kind~='BN_WHISPER' then return end
     return name,kind
 end
 
@@ -31,6 +37,7 @@ local function whisperAddress(name)
     -- Forever accepts First-Last as the unambiguous full character name.
     -- Use an explicit recipient, never /r, which could switch recipients if
     -- another whisper arrives between the handshake and native text entry.
+    if issecretvalue and issecretvalue(name) then return end
     if type(name)~='string' or name=='' or #name>100 or name:find('[%c/|;]') then return end
     if name:find('%s') then
         if not (RegionalUniqueNamesEnabled and RegionalUniqueNamesEnabled()) or not name:match('^[^%s]+ [^%s]+$') then return end
@@ -39,9 +46,39 @@ local function whisperAddress(name)
     return name
 end
 
+function CK:SelectNativeVoiceWhisper(name)
+    local address=whisperAddress(name)
+    if not address or not self.db or self.conflictingAddon or self.tvActionFailed then return end
+    -- The user chose Send Message. Keep the native editor and its focus intact.
+    -- Only adopt a native empty whisper or the exact prefix WoW opened for it.
+    local box=ChatFrameUtil.GetActiveWindow()
+    if not box or GetCurrentKeyBoardFocus()~=box then return end
+    local draft=box:GetText()
+    if issecretvalue and issecretvalue(draft) then return end
+    if type(draft)~='string' then return end
+    local kind=box:GetChatType()
+    if issecretvalue and issecretvalue(kind) then return end
+    if kind=='BN_WHISPER' then return end
+    if draft:match('^%s*$') then
+        local selected=whisperAddress(box:GetTellTarget())
+        if kind~='WHISPER' or not selected or selected:lower()~=address:lower() then return end
+    elseif not SLASH_WHISPER1 or draft~=SLASH_WHISPER1..' '..name..' ' then return end
+    self:RememberVoiceChannel('WHISPER',name)
+    self:VoiceChannelNotice('Whisper to '..name..'\nHold push-to-talk to dictate into the reply.')
+end
+
 function CK:VoiceReplyChoices()
     local choices,seen={},{}
     local function add(name,kind)
+        if kind=='BN_WHISPER' then
+            local entry=self:FindBNetRecipient(name)
+            if not entry or seen['bn:'..entry.id] then return false end
+            local command,label=self:BNetVoiceRoute(entry.id,entry.generation)
+            if not command then return false end
+            seen['bn:'..entry.id]=true
+            choices[#choices+1]={chatType='REPLY',target=entry.id,replyType='BN_WHISPER',label=label}
+            return true
+        end
         if kind~='WHISPER' then return false end
         local address=whisperAddress(name)
         if not address or seen[address:lower()] then return false end
@@ -53,6 +90,7 @@ function CK:VoiceReplyChoices()
     local nextTell=ChatFrameUtil and ChatFrameUtil.GetNextTellTarget or ChatEdit_GetNextTellTarget
     local visited={}
     for i=1,20 do
+        if issecretvalue and (issecretvalue(name) or issecretvalue(kind)) then break end
         if type(name)~='string' or name=='' then break end
         local key=tostring(kind)..':'..name:lower()
         if visited[key] then break end
@@ -62,29 +100,50 @@ function CK:VoiceReplyChoices()
     end
     -- Preserve senders already seen this session, even if the native recent
     -- list is displaced by more whispers. Names only; no messages are stored.
-    for _,entry in ipairs(self.voiceRecentWhispers or {}) do add(entry.name,entry.kind) end
+    for _,entry in ipairs(self.voiceRecentWhispers or {}) do
+        if entry.kind~='BN_WHISPER' or self:BNetVoiceRoute(entry.id,entry.generation) then add(entry.id or entry.name,entry.kind) end
+    end
     local selected=self.voiceLastChannel
-    if selected and selected.chatType=='REPLY' then add(selected.target,selected.replyType) end
+    if selected and selected.chatType=='REPLY' and (selected.replyType~='BN_WHISPER' or self:BNetVoiceRoute(selected.target,selected.bnGeneration)) then add(selected.target,selected.replyType) end
     return choices
 end
 
-function CK:RememberIncomingVoiceWhisper(name)
+function CK:RememberIncomingVoiceWhisper(name,kind,id)
+    if kind=='BN_WHISPER' then
+        local entry=self:RememberBNetRecipient(id);if not entry then return end
+        local recent=self.voiceRecentWhispers or {}
+        for i=#recent,1,-1 do if recent[i].kind=='BN_WHISPER' and recent[i].id==id then table.remove(recent,i) end end
+        table.insert(recent,1,{name=entry.tag,kind='BN_WHISPER',id=id,generation=entry.generation})
+        while #recent>12 do table.remove(recent) end
+        self.voiceRecentWhispers=recent;return
+    end
     local address=whisperAddress(name)
     if not address then return end
     local recent=self.voiceRecentWhispers or {}
     for i=#recent,1,-1 do
-        if whisperAddress(recent[i].name):lower()==address:lower() then table.remove(recent,i) end
+        if recent[i].kind=='WHISPER' and whisperAddress(recent[i].name):lower()==address:lower() then table.remove(recent,i) end
     end
     table.insert(recent,1,{name=name,kind='WHISPER'})
     while #recent>12 do table.remove(recent) end
     self.voiceRecentWhispers=recent
 end
 
+function CK:SelectLastVoiceWhisper()
+    if self.tvActionFailed or self:IsOpen() or GetCurrentKeyBoardFocus() or self.voiceCapture then return end
+    local recent=self.voiceRecentWhispers and self.voiceRecentWhispers[1]
+    if not recent then self:VoiceChannelNotice('No whisper received yet');return end
+    if recent.kind~='BN_WHISPER' then return self:SelectVoiceReply(recent.name) end
+    local cmd,label=self:BNetVoiceRoute(recent.id,recent.generation)
+    if not cmd then self:VoiceChannelNotice(label);return end
+    self:RememberVoiceChannel('REPLY',recent.id,'BN_WHISPER')
+    self:VoiceChannelNotice(label)
+end
+
 function CK:SelectVoiceReply(name)
     if not whisperAddress(name) then self:VoiceChannelNotice('Choose a full in-game character name');return false end
     self:RememberIncomingVoiceWhisper(name)
     self:RememberVoiceChannel('REPLY',name,'WHISPER')
-    self:VoiceChannelNotice('Voice chat: Reply to '..name..'\nHold Share to speak; release to send')
+    self:VoiceChannelNotice('Voice chat: Reply to '..name..'\nUse your push-to-talk shortcut to speak')
     return true
 end
 
@@ -135,7 +194,7 @@ end
 
 function CK:CycleVoiceChannel()
     if self.voiceOptionsFrame and self.voiceOptionsFrame:IsShown() or self.optionsFrame and self.optionsFrame:IsShown() then return end
-    if self.tvActionFailed or (GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()) then return end
+    if self.searchField or self.tvActionFailed or (GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()) then return end
     local current=self.voiceLastChannel or {chatType='SAY'}
     local general=self:QuickGeneralChannel()
     local choices={{chatType='SAY',label='Say'},{chatType='YELL',label='Yell'}}
@@ -156,12 +215,16 @@ function CK:CycleVoiceChannel()
     self:RememberVoiceChannel(nextChannel.chatType,nextChannel.target,nextChannel.replyType)
     local label=nextChannel.label
     if current.chatType=='YELL' and not general then label=label..' - General unavailable here' end
-    self:VoiceChannelNotice('Chat: '..label..'\nTap your voice shortcut: channel | Hold: talk')
+    local hint=self.db.bindings.separateChannel and 'Use your channel shortcut to cycle' or 'Tap your voice shortcut to cycle'
+    self:VoiceChannelNotice('Chat: '..label..'\n'..hint)
 end
 
 function CK:VoiceDestination()
     local v = self.voiceLastChannel or {chatType='SAY'}
     local kind, target = v.chatType, v.target
+    if kind=='BN_WHISPER' or kind=='REPLY' and v.replyType=='BN_WHISPER' then
+        return self:BNetVoiceRoute(target,v.bnGeneration)
+    end
     if kind=='REPLY' then
         if v.replyType~='WHISPER' then return nil,'Choose an in-game whisper recipient first' end
         local address=whisperAddress(target)
@@ -202,7 +265,17 @@ function CK:PTTReleaseFocus()
     if self.pttBox then self.pttBox:ClearFocus(); self.pttBox:Hide() end
 end
 
+function CK:ShouldLeaveVoiceUIFocus()
+    local manager=GamepadMode and GamepadMode.FrameControlsManager
+    if not manager or not manager.isUIFocused then return false end
+    if manager.GetShownFrameCount and manager:GetShownFrameCount()>0 then return false end
+    local popups=GamepadMode.PopupHandler
+    if popups and popups.visiblePopups and #popups.visiblePopups>0 then return false end
+    return true
+end
+
 function CK:ReturnPTTToGame()
+    if self.searchField then return end
     -- Read navigation state; the companion invokes the native TOGGLEUIFOCUS
     -- binding only when necessary. Never call protected navigation from Lua.
     local focus=GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
@@ -210,14 +283,34 @@ function CK:ReturnPTTToGame()
         local name=focus.GetName and focus:GetName()
         if not name or not name:match('^ChatFrame%d+EditBox$') or focus:GetText()~='' then return end
     end
-    local manager=GamepadMode and GamepadMode.FrameControlsManager
-    local active=manager and manager.isUIFocused
+    local active=self:ShouldLeaveVoiceUIFocus()
     self.pttBox:SetText('CKPTT_EXIT:'..tostring(GetTime())..'|'..(active and '1' or '0'))
     self.pttBox:Show();self.pttBox:SetFocus();self.pttBox:HighlightText()
 end
 
+function CK:VoiceTransportDestination()
+    if self.voiceField then
+        if self:VoiceFieldValid() then
+            local kind=self.voiceField.whisperKind
+            local label=kind=='BN_WHISPER' and 'Battle.net whisper' or kind=='WHISPER' and 'Character whisper' or 'Text field'
+            return '/search '..self.voiceField.id,label
+        end
+        return nil,'The original text field changed'
+    end
+    local field=self.searchField
+    if not field then return self:VoiceDestination() end
+    if not field.voiceID or not self:SearchFieldReady() or self:GetText()~=field.voiceDraft then
+        return nil,'Search changed. Hold push-to-talk again.'
+    end
+    return '/search '..field.voiceID,field.label..' search'
+end
+
 function CK:PreparePTT(invite)
-    if self.voiceOptionsFrame and self.voiceOptionsFrame:IsShown() or self.optionsFrame and self.optionsFrame:IsShown() then return end
+    if self.voiceField then
+        if invite or self.voiceField.phase~='recording' or not self:ParkVoiceField() then return end
+        self.voiceField.phase='delivery'
+    elseif self.searchField and (invite or not self.searchField.voiceID) then return
+    elseif self.voiceOptionsFrame and self.voiceOptionsFrame:IsShown() or self.optionsFrame and self.optionsFrame:IsShown() then return end
     -- Never overwrite an existing input field/draft or reopen the full keyboard.
     local focus=GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
     if focus and focus~=self.pttBox then return end
@@ -225,9 +318,9 @@ function CK:PreparePTT(invite)
     local cmd,label
     if invite=='character' then cmd,label='/invite','Character invitation'
     elseif invite then cmd,label='/ck voiceinvite','Friend invitation'
-    else cmd,label=self:VoiceDestination() end
-    if self:IsOpen() and self:GetText()~='' then cmd=nil;label='Finish or clear the existing keyboard draft first' end
-    if cmd and self:IsOpen() and not InCombatLockdown() then self:Close('voice') end
+    else cmd,label=self:VoiceTransportDestination() end
+    if not self.searchField and self:IsOpen() and self:GetText()~='' then cmd=nil;label='Finish or clear the existing keyboard draft first' end
+    if cmd and not self.searchField and self:IsOpen() and not InCombatLockdown() then self:Close('voice') end
     local marker
     -- Pipes start WoW formatting escapes: "|Reply" loses its separator as |R.
     -- Version 2 uses semicolons, which are forbidden in whisper addresses.
@@ -268,7 +361,7 @@ function CK:InitPTT()
     local noop=CK.NewFrame('Button','PadChatPTTNoop')
     noop:RegisterForClicks('AnyDown','AnyUp')
     local cycle=CK.NewFrame('Button','PadChatPTTCycle')
-    cycle:RegisterForClicks('AnyUp');cycle:SetScript('OnClick',function() CK:CycleVoiceChannel() end)
+    cycle:RegisterForClicks('AnyUp');cycle:SetScript('OnClick',function() if not CK.db or not CK.db.bindings.separateChannel then CK:CycleVoiceChannel() end end)
     local exit=CK.NewFrame('Button','PadChatPTTExit')
     exit:RegisterForClicks('AnyUp');exit:SetScript('OnClick',function() CK:ReturnPTTToGame() end)
     local invite=CK.NewFrame('Button','PadChatPTTInvite')
@@ -292,11 +385,18 @@ function CK:InitPTT()
     end
     owner:RegisterEvent('PLAYER_ENTERING_WORLD');owner:RegisterEvent('PLAYER_REGEN_ENABLED')
     owner:RegisterEvent('GAME_PAD_ACTIVE_CHANGED')
-    owner:RegisterEvent('CHAT_MSG_WHISPER')
-    owner:SetScript('OnEvent',function(_,event,message,sender)
+    owner:RegisterEvent('CHAT_MSG_WHISPER');owner:RegisterEvent('CHAT_MSG_BN_WHISPER');owner:RegisterEvent('CHAT_MSG_BN_WHISPER_INFORM')
+    owner:SetScript('OnEvent',function(_,event,message,sender,...)
         if event=='CHAT_MSG_WHISPER' then CK:RememberIncomingVoiceWhisper(sender)
+        elseif event=='CHAT_MSG_BN_WHISPER' or event=='CHAT_MSG_BN_WHISPER_INFORM' then
+            local id=select(11,...)
+            if event=='CHAT_MSG_BN_WHISPER' then CK:RememberIncomingVoiceWhisper(sender,'BN_WHISPER',id)
+            else CK:RememberVoiceChannel('BN_WHISPER',id) end
         else C_Timer.After(.1,bind) end
     end)
+    if ChatFrameUtil and ChatFrameUtil.GetActiveWindow and ChatFrameUtil.SendTell and hooksecurefunc then
+        hooksecurefunc(ChatFrameUtil,'SendTell',function(name) CK:SelectNativeVoiceWhisper(name) end)
+    end
     bind()
 end
 
@@ -312,18 +412,66 @@ function CK:RestoreVoiceProbeMarker()
  end
 end
 
+-- A focused Blizzard EditBox may handle function keys before override bindings.
+-- Listen only on already recognised fields and keep their native scripts intact.
+local voiceSearchBoxes=setmetatable({},{__mode='k'})
+function CK:WatchVoiceSearchBox(box)
+ if voiceSearchBoxes[box] or InCombatLockdown() or not box.HookScript then return end
+ box:HookScript('OnKeyDown',function(field,key)
+  if (key=='F2' or key=='F10') and IsControlKeyDown() and IsShiftKeyDown() and not IsAltKeyDown()
+   and GetCurrentKeyBoardFocus()==field and not InCombatLockdown()
+   and not CK.conflictingAddon and not CK.voiceCapture then
+   if key=='F2' and (CK:FindSearchField(field)==field or CK.CanDictateToField and CK:CanDictateToField(field)) then CK:PrepareVoiceProbe()
+   elseif key=='F10' and CK.voiceField and CK.voiceField.box==field then CK:PreparePTT() end
+  end
+ end)
+ if self.CanDictateToField and self:CanDictateToField(box) then
+  box:HookScript('OnEditFocusLost',function(field)
+   local f=CK.voiceField
+   if f and f.box==field and not f.switching then
+    f.cancelled=true;f.original=nil;f.parked=nil
+   end
+  end)
+ end
+ voiceSearchBoxes[box]=true
+end
+
 function CK:PrepareVoiceProbe()
  local focus=GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
+ -- Key-down on the field and key-up on the override can be the same request.
+ if focus==self.pttBox and (self.searchField or self.voiceField) and self.voiceProbeToken
+  and self.voiceProbeDeadline and GetTime()<=self.voiceProbeDeadline then return end
+ local fieldStarted=false
+ if self.CanDictateToField and self:CanDictateToField(focus) and not self:FindSearchField(focus)
+  and not self.voiceCapture and not self.tvActionFailed and not self:IsOpen() then
+  self:AbortDirectVoice()
+  self:WatchVoiceSearchBox(focus)
+  if not self:BeginVoiceField(focus) then self:AbortDirectVoice();return end
+  fieldStarted=true;focus=GetCurrentKeyBoardFocus()
+ end
+ if focus and not self.voiceCapture and not self.tvActionFailed and not self:IsOpen()
+    and not (self.optionsFrame and self.optionsFrame:IsShown())
+    and not InCombatLockdown() and self.FindSearchField and self:FindSearchField(focus)==focus then
+  local requestedField=focus
+  self:Open(requestedField)
+  if not self.searchField or self.searchField.box~=requestedField then return end
+  focus=GetCurrentKeyBoardFocus()
+ end
  if focus and focus~=self.pttBox or self.voiceCapture then
   self.voiceCheckDeadline=nil
   if self.voiceInfo then self.voiceInfo:SetText(self.voiceCapture and 'Finish or cancel binding capture before testing voice. No microphone test started.' or 'A text box has focus. Close chat/search or finish editing WoW words, then test again. Your text was left untouched; no microphone test started.') end
   return
  end
  -- A fresh probe supersedes an abandoned handoff, never an ordinary draft.
- if self.AbortDirectVoice then self:AbortDirectVoice() end
+ if not fieldStarted and self.AbortDirectVoice then self:AbortDirectVoice() end
  self.voiceProbeToken=tostring(GetTime());self.voiceProbeDeadline=GetTime()+3
- local mode=self.voiceOptionsFrame and self.voiceOptionsFrame:IsShown() and 'TEST' or 'NORMAL'
- local cmd,label=self:VoiceDestination()
+ local mode=not self.voiceField and self.voiceOptionsFrame and self.voiceOptionsFrame:IsShown() and 'TEST' or 'NORMAL'
+ if self.searchField and self:SearchFieldReady() then
+  self.searchSequence=(self.searchSequence or 0)+1
+  self.searchField.voiceID=self.searchSequence
+  self.searchField.voiceDraft=self:GetText()
+ end
+ local cmd,label=self:VoiceTransportDestination()
  if self.voiceRecoveryRequested then mode='RECOVER' end
  local function wire(value) return ((value or ''):gsub('[^A-Za-z0-9 ._%-]',function(c) return string.format('%%%02X',c:byte()) end)) end
  self.voiceProbeMarker='PCVQ2;'..self.voiceProbeToken..';'..mode..';'..wire(cmd)..';'..wire(label)

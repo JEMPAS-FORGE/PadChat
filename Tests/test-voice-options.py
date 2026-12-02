@@ -7,7 +7,8 @@ runtime.execute('''
 local saved=PadChatDB
 PadChatDB={bindings={keyboard='F9',button='AUTO',modifier='NONE'},draft='keep this'}
 P:InitDB()
-assert(P.db.voiceOptions.key==121 and P.db.voiceOptions.mic=='')
+assert(P.db.voiceOptions.key==121 and P.db.voiceOptions.mic=='@windows-default')
+function GetCVar(name) return name=='GamePadEmulateShift' and 'PADLTRIGGER' or 'NONE' end
 local reloads=0;function ReloadUI() reloads=reloads+1 end
 function IsControlKeyDown() return false end
 function IsShiftKeyDown() return false end
@@ -45,7 +46,8 @@ P:InitDB();assert(P.db.voiceOptions.kind=='mouse' and P.db.voiceOptions.key==6)
 P:ShowVoiceOptions();P.voiceIndex=2;P:VoiceOptionsAction('left')
 assert(P.pendingVoice.mic=='Microphone (USB)' and P.voiceIndex==2)
 P:VoiceOptionsAction('activate');P:VoiceOptionsAction('activate')
-assert(P.pendingVoice.mic=='Microphone (Built-in)')
+assert(P.pendingVoice.mic=='@windows-default')
+P:VoiceOptionsAction('activate');assert(P.pendingVoice.mic=='Microphone (Built-in)')
 P:VoiceOptionsAction('close');assert(not P.voiceOptionsFrame:IsShown() and P.optionsFrame:IsShown())
 assert(P.db.voiceOptions.mic=='Microphone (USB)') -- cancel preserves choice
 P.optionsFrame:Hide()

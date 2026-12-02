@@ -15,6 +15,9 @@ local function decode(value)
  return value:gsub('%%([0-9A-F][0-9A-F])',function(v) return string.char(tonumber(v,16)) end)
 end
 local function destination(command)
+ local id=P.ParseBNetVoiceRoute and P:ParseBNetVoiceRoute(command)
+ if id then return 'BN_WHISPER',id end
+ if command:match('^/search [1-9]%d*$') then return 'SEARCH' end
  if channels[command] then return channels[command] end
  local target=command:match('^/w ([^%s/|;%c]+)$')
  if target and #target<=100 then return 'WHISPER',target end
@@ -43,8 +46,9 @@ function P:ReceiveDirectVoice(value)
  if self.directVoicePending or self.directVoiceConsumed then
   self:DirectVoiceMarker(self.directVoiceMarker);return
  end
+ self.directVoiceDeadline=GetTime()+3
  self.directVoicePending={id=id,token=token,command=command,body=body,kind=kind,
-  target=target,expires=GetTime()+3}
+  target=target,expires=self.directVoiceDeadline}
  self:DirectVoiceMarker('PCVD_ACK1:'..token..';'..id..';READY')
 end
 function P:CommitDirectVoice()
@@ -52,47 +56,69 @@ function P:CommitDirectVoice()
  if not pending then return end
  -- Refuse a different input field, stale channel, menu, or changed draft.
  local focus=GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
- local command=self:VoiceDestination()
+ local command=self:VoiceTransportDestination()
  local problem=GetTime()>pending.expires or command~=pending.command or
-  focus and focus~=self.pttBox or self:IsOpen() or self.tvActionFailed or
-  self.voiceOptionsFrame and self.voiceOptionsFrame:IsShown() or
-  self.optionsFrame and self.optionsFrame:IsShown()
+  focus and focus~=self.pttBox or (self:IsOpen() and pending.kind~='SEARCH') or self.tvActionFailed or
+  not self.voiceField and (self.voiceOptionsFrame and self.voiceOptionsFrame:IsShown() or
+  self.optionsFrame and self.optionsFrame:IsShown())
  self.directVoicePending=nil;self.directVoiceConsumed=true
  self:PTTReleaseFocus()
  local state='REFUSED'
  local send=C_ChatInfo and C_ChatInfo.SendChatMessage or SendChatMessage
- if not problem and type(send)=='function' then
+ if not problem and pending.kind=='SEARCH' and self.voiceField then
+  state=self:CommitVoiceField(pending.body)
+  if self.voiceField.original and not self.voiceField.parked then self:ParkVoiceField() end
+ elseif not problem and pending.kind=='SEARCH' then
+  local query=pending.body:gsub('[.!?]+$','')
+  if query:match('%S') and self.searchField and self:SearchFieldReady() and self.model:Accepts(query) then
+   self:SetText(query)
+   state=self:ApplySearchField() and 'ISSUED' or 'REFUSED'
+  end
+ elseif not problem and pending.kind=='BN_WHISPER' then
+  state=self:SendBNetVoice(pending.command,pending.body) and 'ISSUED' or 'ERROR'
+ elseif not problem and type(send)=='function' then
   -- Consume before invoking: even an error after issuance must not retry.
   local ok=pcall(send,pending.body,pending.kind,nil,pending.target)
   state=ok and 'ISSUED' or 'ERROR'
  end
  self:DirectVoiceMarker('PCVD_ACK1:'..pending.token..';'..pending.id..';'..state..';0')
+ if self.voiceField then self.voiceField.phase='receipt' end
  -- A newly opened chat/search draft must retain its focus on refusal. The
  -- companion will treat an unavailable acknowledgement as uncertain, not retry.
- if not focus or focus==self.pttBox then
+ local current=GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
+ if (not focus or focus==self.pttBox) and (not current or current==self.pttBox) then
+  self.directVoiceDeadline=GetTime()+3
   self.pttBox:Show();self.pttBox:SetFocus();self.pttBox:HighlightText()
-  local manager=GamepadMode and GamepadMode.FrameControlsManager
-  self:DirectVoiceMarker('PCVD_ACK1:'..pending.token..';'..pending.id..';'..state..';'..(manager and manager.isUIFocused and '1' or '0'))
+  self:DirectVoiceMarker('PCVD_ACK1:'..pending.token..';'..pending.id..';'..state..';'..(pending.kind~='SEARCH' and self:ShouldLeaveVoiceUIFocus() and '1' or '0'))
  end
 end
 function P:PTTReleaseFocus()
  previousRelease(self)
- if self.directVoiceConsumed then self.directVoiceToken=nil;self.directVoicePending=nil end
+ local f=self.voiceField
+ if f and f.phase=='probe' then
+  if self:ResumeVoiceField() then f.phase='recording' else f.cancelled=true end
+ elseif f and f.phase=='receipt' then self:EndVoiceField() end
+ if self.directVoiceConsumed then self.directVoiceToken=nil;self.directVoicePending=nil;self.directVoiceDeadline=nil end
 end
 function P:AbortDirectVoice()
  self.directVoiceToken=nil;self.directVoicePending=nil;self.directVoiceConsumed=nil
  self.directVoiceDeadline=nil;self.directVoiceMarker=nil
  self.voiceProbeToken=nil;self.voiceProbeDeadline=nil
  previousRelease(self)
+ if self.voiceField then self:EndVoiceField() end
 end
 function P:PreparePTT(invite)
+ if self.voiceField and self.voiceField.phase=='delivery' and self.directVoiceToken then return end
  self.directVoicePending=nil;self.directVoiceToken=nil;self.directVoiceConsumed=nil
+ self.directVoiceDeadline=nil
  previousPrepare(self,invite)
  -- Invites retain their independently guarded legacy path.
- if invite or not self.pttBox:IsShown() then return end
+ if not self.pttBox:IsShown() then return end
+ self.directVoiceDeadline=GetTime()+3
+ if invite then return end
  local token,command,label=self.pttBox:GetText():match('^CKPTT_READY2:([0-9.]+);([^;]+);(.+)$')
  if token and destination(command) then
-  self.directVoiceToken=token;self.directVoiceDeadline=GetTime()+3
+  self.directVoiceToken=token
   self:DirectVoiceMarker('CKPTT_READY3:'..token..';'..command..';'..label)
  end
 end

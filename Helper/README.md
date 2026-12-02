@@ -1,19 +1,21 @@
-## Voice while moving - Preview 15
-
-This preview fixes a reproduced readiness-check failure: held movement keys could overwrite PadChat's hidden connection reply, causing PC-VOICE-BRIDGE before recording began. The active query is now protected until a valid companion response or cleanup. Other causes of a bridge error, such as an older companion or a focused chat/search box, still need their normal checks.
-
-The fix passes automated regressions, including the actual packaged addon. The author's intermittent running case matches this defect, but a successful post-update in-game test is still pending. This is not a claim that every voice/connection error is resolved.
-
 # PadChat - installation and voice setup
 
 PadChat is a controller chat keyboard for WoW Forever with optional free, offline voice typing for keyboard, mouse and controller players.
 
-**Current release: 0.2.2-preview.15. Forever 1.60.x; Windows 10/11 x64; English voice.**
+**Current release: 0.2.2-preview.18. Forever 1.60.x; Windows 10/11 x64; English voice.**
+
+PadChat 0.2.2-preview.18 for WoW Forever
+
+* To dictate an Auction House search, select the search text box, hold push-to-talk, speak the item name and release. Review the words and use the game's Search button. If you change fields while speaking, PadChat discards the delivery.
+* After a blue Battle.net whisper, use /padchat reply or the PadChat reply key binding to select the sender. Your next dictation goes to that account. For a new whisper, use the game's Whisper action for the player when available.
+* In Options > Controls, set a shortcut on the Cycle chat channel row. Turn off “Tap push-to-talk to change channels” to prevent accidental switches. Keyboard users can also assign the PadChat channel action in WoW Keybindings.
+* Controller shortcuts respect the modifier that WoW exposes. Plain touchpad and stick clicks keep their native actions when PadChat owns only a modified shortcut. If the client does not expose the trigger as a modifier, a native action may still overlap.
+* An interrupted voice delivery now releases PadChat's hidden text field after three seconds so the next attempt can start. Use the matching installer to update both parts.
 
 ## Choose your download
 
-- **For voice:** [Download PadChat-Setup.exe](https://github.com/JEMPAS-FORGE/PadChat/releases/download/v0.2.2-preview.15/PadChat-Setup.exe). It includes the addon, Windows companion and speech models. No Python install, API key, ChatGPT subscription or paid speech service is needed.
-- **Complete ZIP:** [Preview 15 downloads](https://github.com/JEMPAS-FORGE/PadChat/releases/tag/v0.2.2-preview.15). Extract All, then run PadChat-Setup.exe.
+- **For voice:** [Download PadChat-Setup.exe](https://github.com/JEMPAS-FORGE/PadChat/releases/download/v0.2.2-preview.18/PadChat-Setup.exe). It includes the addon, Windows companion and speech models. No Python install, API key, ChatGPT subscription or paid speech service is needed.
+- **Complete ZIP:** [Preview 18 downloads](https://github.com/JEMPAS-FORGE/PadChat/releases/tag/v0.2.2-preview.18). Extract All, then run PadChat-Setup.exe.
 - **Addon only:** [CurseForge](https://www.curseforge.com/wow/addons/padchat). This does not install or update the Windows voice companion.
 - **Printable tutorial:** [Installation guide](https://github.com/JEMPAS-FORGE/PadChat/blob/main/docs/PadChat-Installation-Guide.pdf).
 - [Future releases](https://github.com/JEMPAS-FORGE/PadChat/releases) and [bug reports](https://github.com/JEMPAS-FORGE/PadChat/issues).
@@ -24,7 +26,7 @@ PadChat is a controller chat keyboard for WoW Forever with optional free, offlin
 2. Run PadChat-Setup.exe. If using the ZIP, extract it first.
 3. Select the Forever client folder containing **Wow.exe**, usually `C:\Program Files (x86)\World of Warcraft\_forever_` or `E:\World of Warcraft\_forever_`.
 4. Keep **Install voice typing** checked for speech. Choose whether the companion should start when you sign in to Windows, then install.
-5. Choose your microphone in the companion window, save, and close that window. PTT pauses while Windows microphone/binding configuration windows are open.
+5. New installs follow the Windows default recording input. To pin a specific microphone, select its name in Voice and save. PTT pauses while Windows microphone/binding configuration windows are open.
 6. Start WoW and enable PadChat at character selection. Disable older ControllerKeyboard addons and use one voice helper.
 
 Do not select Interface\AddOns or a new folder named Padchat. Shared Data may remain in the parent World of Warcraft folder. Version-checked legacy Forever folders containing WowB.exe remain supported; setup prefers the launch folder when migrating an old beta installation. Retail and other Classic clients are not supported.
@@ -35,8 +37,8 @@ For manual addon-only installation, the result must be `_forever_\Interface\AddO
 
 Open PadChat's controller/chat-bubble minimap button. Keyboard users can also use `/padchat voice`.
 
-- **Controls:** choose the on-screen keyboard opening key, controller button and optional held modifier. Native PlayStation touchpad click can open it; F9 is optional. Other controller identities receive an opening-control setup panel.
-- **Voice:** choose Voice On, microphone, saved PTT, controller button/modifier, startup preference and send-on-release or review-first mode. Click Bind push-to-talk, then press a keyboard key or middle/side mouse button. New users prefer F10 or another unused key; use the key actually shown in Options. Existing F8/custom bindings are preserved.
+- **Controls:** set keyboard/mouse and controller shortcuts side by side for Open PadChat keyboard, Push to talk and Cycle chat channel. Native PlayStation touchpad click can open it; F9 is optional. Other controller identities receive an opening-control setup panel.
+- **Voice:** choose the microphone, voice on/off, startup preference and sending mode. To change PTT, select its keyboard or controller button on the Controls page. New users prefer F10 or another unused key; use the key actually shown in Options. Existing F8/custom bindings are preserved.
 - **Appearance:** text size, top/centre/bottom position, mic meter and optional ready sound. The sound defaults to Off. These changes preserve recognition settings and do not restart the model when voice settings are unchanged.
 - **Help:** safe microphone/PTT test, restart voice, failed-message recovery and optional WoW word/name hints. Guided setup is on this page.
 
@@ -62,7 +64,7 @@ Review-first mode waits for another PTT press after recognition before sending. 
 
 - Check Voice On, saved PTT and microphone. Close the Windows configuration windows and return focus to WoW.
 - When safe, Help > Restart voice + reload UI restarts the companion. The Windows tray also has Restart voice. If it is closed, open PadChat Voice from the Start menu.
-- Release PTT fully before retrying. Reconnect the saved headset; selecting a different microphone requires saving the new choice.
+- Release PTT fully before retrying. In Windows default mode, check the default recording device in Windows Sound settings. For a pinned microphone, reconnect it or choose another input in Voice.
 - Help > Copy last failed message asks for one PTT hold to retrieve it without recording. The companion copies it to the Windows clipboard; Use as draft opens it for editing without sending. The tray also has a copy action. Recovery lasts only in this companion session. An uncertain send may already be in chat: check first. There is no automatic resend or transcript file.
 - If needed, close WoW and rerun the matching installer with voice enabled to repair.
 
@@ -72,7 +74,7 @@ Speech is processed locally. No audio recordings or transcript history are writt
 
 The published CPU models/defaults are retained; this release does not switch everyone to a smaller model or enable GPU speech. Speed/accuracy depend on the PC, microphone and speech.
 
-Forever interface 16001 and source build 1.60.1.70888 were reviewed. This is an unsigned preview. The new menu and D-pad were user-confirmed in game; matching automated source, helper and installer checks pass. New appearance settings, destination display and failed-message recovery still need broader live testing. A clean second PC was unavailable. Do not treat automated checks as proof of every controller or protected gameplay scenario.
+Checked against Forever 1.60.1.71139, interface 16001. This is an unsigned preview. Live Auction House entry, Battle.net replies and controller shortcuts on this build still need confirmation.
 
 For support, include both versions, controller model/USB or Bluetooth, saved PTT, microphone and exact failed step. Hide character names and private chat in screenshots. [Report an issue](https://github.com/JEMPAS-FORGE/PadChat/issues).
 

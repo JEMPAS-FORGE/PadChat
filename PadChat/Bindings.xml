@@ -1,5 +1,14 @@
 <Bindings>
+ <Binding name="PADCHAT_VOICE_R3" runOnUp="true" category="ADDONS" bindingContext="GamepadModeInGameCore" hidden="true">
+  if PadChat then PadChat.lastVoiceR3Edge = keystate end
+ </Binding>
  <Binding name="PADCHAT_TOGGLE" header="PADCHAT" category="ADDONS">
   PadChat_Toggle()
+ </Binding>
+ <Binding name="PADCHAT_CHANNEL" header="PADCHAT" category="ADDONS">
+  PadChat_CycleChannel()
+ </Binding>
+ <Binding name="PADCHAT_REPLY" header="PADCHAT" category="ADDONS">
+  if PadChat and not PadChat.conflictingAddon then PadChat:SelectLastVoiceWhisper() end
  </Binding>
 </Bindings>

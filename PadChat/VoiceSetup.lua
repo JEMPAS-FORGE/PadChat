@@ -1,13 +1,17 @@
 local _,P=...
 function P:VoiceBindingWarnings(s)
  local messages={};local keys={self:VoiceBindingKey(s)}
- local native={START='PADFORWARD',NORTH='PAD4',LSTICK='PADLSTICK',RSTICK='PADRSTICK',LSHOULDER='PADLSHOULDER',RSHOULDER='PADRSHOULDER',SHARE=self:ControllerBindingMode()=='sony' and 'PADSOCIAL' or 'PADBACK'}
- if s.pad~='NONE' then keys[#keys+1]=native[s.pad] end
+ local pad=self:VoicePadButton(s.pad)
+ if pad then
+  local chord=self:ControllerBindingKey(pad,s.padMod~='NONE' and 'PAD'..s.padMod or nil)
+  if not chord then messages[#messages+1]='WoW does not expose this held modifier. Its native button action may also fire.' end
+  keys[#keys+1]=chord or pad
+ end
  if not s.enabled then return '' end
  for _,key in ipairs(keys) do
   local ok,action=pcall(GetBindingAction,key,false)
   if ok and type(action)=='string' and action~='' and not action:find('PadChat',1,true) then
-   messages[#messages+1]=key..' is bound to '..action..'. PTT reserves the primary button, including with a held modifier.'
+   messages[#messages+1]=key..' is bound to '..action..'. PTT uses this shortcut.'
   end
  end
  return table.concat(messages,'\n')
@@ -28,8 +32,8 @@ function P:SaveVoiceWithWarnings()
 end
 function P:VoiceGuideText()
  local step=self.db.voiceGuideStep
- if step==1 then return 'Setup 1/4: choose a Windows microphone using Microphone. Refresh if needed; then choose Setup next.' end
- if step==2 then return 'Setup 2/4: choose Bind push-to-talk or Controller / Hold first. Keep current controls with Setup next; check conflicts before saving.' end
+ if step==1 then return 'Setup 1/4: use the Windows default or choose a named input under Microphone, then choose Setup next.' end
+ if step==2 then return 'Setup 2/4: open Controls and choose a shortcut in the Push to talk row. To keep your current shortcut, choose Setup next.' end
  if step==3 then return 'Setup 3/4: Save & reload UI somewhere safe. This applies the microphone and PTT; setup resumes here after reload.' end
  if step==4 then return 'Setup 4/4: '..self:VoiceTestInstructions() end
  return 'Choose Guided setup for microphone, PTT, apply and a safe voice test.'

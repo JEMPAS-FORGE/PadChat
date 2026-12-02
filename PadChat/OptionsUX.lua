@@ -1,11 +1,11 @@
 local _,P=...
 local function copy(t) local r={} for k,v in pairs(t or {}) do r[k]=v end return r end
 local function same(a,b,keys) for _,k in ipairs(keys) do if a[k]~=b[k] then return false end end return true end
-local openingKeys={'keyboard','button','modifier'}
+local openingKeys={'keyboard','button','modifier','separateChannel','channelKey','channelButton','channelModifier'}
 local voiceKeys={'kind','key','mods','keyName','mic','enabled','startup','pad','padMod','review','vocabulary'}
 local appearanceKeys={'size','position','meter','sound'}
-local openNames={AUTO='Automatic',NONE='None',PADBACK='Touchpad / Back',PADSOCIAL='Share / Create',PADFORWARD='Options / Start',PADLSTICK='L3 / left stick',PADRSTICK='R3 / right stick',PADLTRIGGER='L2 / LT',PADRTRIGGER='R2 / RT',PADLSHOULDER='L1 / LB',PADRSHOULDER='R1 / RB'}
-local padNames={SHARE='Share / Create / Back',START='Options / Start',NORTH='Triangle / Y',LSTICK='L3',RSTICK='R3',LSHOULDER='L1 / LB',RSHOULDER='R1 / RB',NONE='None',LTRIGGER='L2 / LT',RTRIGGER='R2 / RT'}
+local openNames={PAD1='Cross / A',PAD2='Circle / B',PAD3='Square / X',PAD4='Triangle / Y',PADDUP='D-pad Up',PADDDOWN='D-pad Down',PADDLEFT='D-pad Left',PADDRIGHT='D-pad Right',AUTO='Automatic',NONE='None',PADBACK='Touchpad / Back',PADSOCIAL='Share / Create',PADFORWARD='Options / Start',PADLSTICK='L3 / left stick',PADRSTICK='R3 / right stick',PADLTRIGGER='L2 / LT',PADRTRIGGER='R2 / RT',PADLSHOULDER='L1 / LB',PADRSHOULDER='R1 / RB'}
+local padNames=P.voiceButtonNames
 local function choices(values,names) local r={} for _,v in ipairs(values) do r[#r+1]={value=v,label=names and names[v] or tostring(v)} end return r end
 function P:AppearanceSettings()
  local s=copy(self.db.appearance)
@@ -38,7 +38,8 @@ function P:UXHighlight()
  local controls=self.uxModal and self.uxModal.controls or self.uxControls
  local selected=self.uxModal and self.uxModal.index or self.uxIndex
  for i,b in ipairs(controls or {}) do
-  local on=i==selected;b.fill:SetColorTexture(on and 1 or .30,on and .76 or .22,on and .23 or .12,1)
+  local on=i==selected;local active=b==self['uxTab'..(self.uxPage or '')]
+  b.fill:SetColorTexture(on and 1 or active and .45 or .20,on and .76 or active and .32 or .16,on and .23 or .10,1)
   b.text:SetTextColor(on and .12 or 1,on and .06 or .89,on and .01 or .66)
  end
 end
@@ -48,12 +49,18 @@ end
 function P:UXRefresh()
  if not self.pendingOptions then return end
  local o,v,a=self.pendingOptions,self.pendingVoice,self.pendingAppearance
- self.optionKey.text:SetText('Open keyboard: '..o.keyboard)
- self.optionButton.text:SetText('Controller: '..(openNames[o.button] or o.button))
- self.optionModifier.text:SetText('Hold first: '..(openNames[o.modifier] or o.modifier))
- self.voiceKey.text:SetText('Bind push-to-talk: '..self:VoiceBindingKey(v))
- self.voiceMic.text:SetText(v.mic=='' and 'Microphone: keep current input' or 'Microphone: '..v.mic)
- self.voicePad.text:SetText('Voice button: '..(padNames[v.pad] or v.pad));self.voicePadMod.text:SetText('Hold first: '..(padNames[v.padMod] or v.padMod))
+ self.optionKey.text:SetText(o.keyboard=='NONE' and 'Unassigned' or o.keyboard)
+ self.voiceKey.text:SetText(self:VoiceBindingKey(v))
+ self.channelKey.text:SetText(o.channelKey=='NONE' and 'Unassigned' or o.channelKey)
+ self.optionButton.text:SetText(openNames[o.button] or o.button)
+ self.voicePad.text:SetText(v.pad=='SHARE' and 'Share / Back' or padNames[v.pad] or v.pad)
+ self.channelButton.text:SetText(openNames[o.channelButton] or 'None')
+ self.optionModifier.text:SetText(openNames[o.modifier] or 'None')
+ self.voicePadMod.text:SetText(padNames[v.padMod] or 'None')
+ self.channelModifier.text:SetText(openNames[o.channelModifier] or 'None')
+ self.channelMode.text:SetText('Tap push-to-talk to change channels  '..(o.separateChannel and 'Off' or 'On'))
+ if self.uxPage=='Controls' then self.bindingLabels:Show() else self.bindingLabels:Hide() end
+ self.voiceMic.text:SetText(v.mic=='@windows-default' and 'Microphone: follow Windows default' or v.mic=='' and 'Microphone: keep companion choice' or 'Microphone: '..v.mic)
  self.voiceEnabled.text:SetText('Voice: '..(v.enabled and 'On' or 'Off'));self.voiceStartup.text:SetText('Windows startup: '..(v.startup=='KEEP' and 'Keep current' or v.startup))
  self.voiceReview.text:SetText('Sending: '..(v.review and 'Review first' or 'On release'))
  self.appearanceSize.text:SetText('Text size: '..a.size);self.appearancePosition.text:SetText('Position: '..a.position)
@@ -116,8 +123,9 @@ end
 function P:UXPickField(title,list,object,field,names)
  self:UXPick(title,choices(list,names),object[field],function(value) object[field]=value
   if field=='button' and (value=='AUTO' or value=='NONE') then object.modifier='NONE' end
+  if field=='channelButton' and value=='NONE' then object.channelModifier='NONE' end
   if field=='pad' and value=='NONE' then object.padMod='NONE' end
-  self.voiceConflictAccepted=nil
+  self.voiceConflictAccepted=nil;self.uxAcceptWarnings=nil
  end)
 end
 function P:UXSave()
@@ -162,7 +170,7 @@ end
 function P:UXSetPage(page)
  self.uxPage=page;self.uxIndex=({Controls=1,Voice=2,Appearance=3,Help=4})[page] or 1;self.uxAnchor=nil;self.voiceRecoveryRequested=nil;self:UXDismissModal();self:UXRefresh()
  self.uxTitle:SetText('PadChat Options - '..page)
- self.voiceInfo:SetText(page=='Appearance' and 'Overlay changes apply with Save & reload. Speech model, microphone and recognition speed are kept.' or page=='Help' and 'Voice tests send nothing. Recovery copies the last failed message from this companion session; check chat before sending it again.' or page=='Voice' and 'Choose a microphone or controller button from a list. Bind push-to-talk captures your keyboard / mouse shortcut.' or 'Choose how to open the PadChat keyboard. Your voice shortcut is configured on Voice.')
+ self.voiceInfo:SetText(page=='Appearance' and 'Overlay changes apply with Save & reload. Speech model, microphone and recognition speed are kept.' or page=='Help' and 'Voice tests send nothing. Recovery copies the last failed message from this companion session; check chat before sending it again.' or page=='Voice' and 'Choose your microphone and how to send dictation. Open Controls to change your push-to-talk shortcut.' or 'Choose a shortcut in any row to edit it. For a controller combo, hold the modifier first, then press the button.')
 end
 function P:UXAction(action)
  if InCombatLockdown() or not self.pendingOptions or not self.optionsFrame:IsShown() then return end
@@ -197,6 +205,21 @@ function P:ShowSettingsUX(page)
  self.optionsFrame:Show();self:UXSetPage(page)
  for key,b in pairs(self.optionActions) do SetOverrideBindingClick(self.optionOwner,true,key,b:GetName(),'LeftButton') end
 end
+function P:BeginActionCapture(field,title)
+ self:BeginVoiceCapture();self.actionCapture=field
+ self.voiceCaptureText:SetText(title..'\nPress a key, scroll, or press a middle or side mouse button. Hold Ctrl, Shift or Alt for a combo.\nBackspace clears this shortcut. Escape cancels.')
+end
+function P:CaptureActionKey(key)
+ if key=='ESCAPE' then self:EndVoiceCapture('Binding cancelled.');return end
+ if key=='LCTRL' or key=='RCTRL' or key=='LSHIFT' or key=='RSHIFT' or key=='LALT' or key=='RALT' then return end
+ local prefix=(IsControlKeyDown and IsControlKeyDown() and 'CTRL-' or '')..(IsShiftKeyDown and IsShiftKeyDown() and 'SHIFT-' or '')..(IsAltKeyDown and IsAltKeyDown() and 'ALT-' or '')
+ local chord=key=='BACKSPACE' and 'NONE' or prefix..key
+ if not self:ValidActionKey(chord) then self.voiceCaptureText:SetText('That key is unavailable. Try another shortcut, or press Escape.');return end
+ local field=self.actionCapture;local previous=self.pendingOptions[field];self.pendingOptions[field]=chord
+ local problem=self:VoiceShortcutProblem(self.pendingVoice,self.pendingOptions)
+ if problem then self.pendingOptions[field]=previous;self.voiceCaptureText:SetText(problem..' Try another shortcut, or press Escape.');return end
+ self:EndVoiceCapture('Shortcut selected. Save & reload to apply.');self:UXRefresh()
+end
 function P:BuildSettingsUX()
  if self.uxBuilt then return end;self.uxBuilt=true
  local f=self.NewFrame('Frame','PadChatSettings',UIParent);self.optionsFrame=f;self.voiceOptionsFrame=f
@@ -209,22 +232,56 @@ function P:BuildSettingsUX()
   local b=self:UXButton(f,title,x,y,w,fn,page);self[name]=b;table.insert(self.uxAllControls,b);return b
  end
  for i,page in ipairs({'Controls','Voice','Appearance','Help'}) do local target=page;add('uxTab'..page,page,20+(i-1)*188,-65,176,function() self:UXSetPage(target) end) end
- add('optionKey','',20,-130,740,function() self:UXPickField('Keyboard opening shortcut',{'F9','F6','F7','F12','CTRL-F9','SHIFT-F9','ALT-F9'},self.pendingOptions,'keyboard') end,'Controls')
- add('optionButton','',20,-180,360,function() self:UXPickField('Controller opening button',{'AUTO','NONE','PADBACK','PADLSTICK','PADRSTICK','PADSOCIAL','PADFORWARD'},self.pendingOptions,'button',openNames) end,'Controls')
- add('optionModifier','',400,-180,360,function()
-  if self.pendingOptions.button=='AUTO' or self.pendingOptions.button=='NONE' then self.voiceInfo:SetText('Choose a controller button first.');return end
-  self:UXPickField('Held opening modifier',{'NONE','PADLTRIGGER','PADRTRIGGER','PADLSHOULDER','PADRSHOULDER'},self.pendingOptions,'modifier',openNames)
+ self.bindingLabels=self.NewFrame('Frame',nil,f)
+ self.bindingLabels:SetAllPoints()
+ local function heading(text,x,y,width,height)
+  label(self.bindingLabels,text,x,y,width,height,16)
+ end
+ local keyX,keyW=205,182
+ local padX,padW=397,194
+ local modX,modW=601,159
+ heading('Keyboard / mouse',keyX,-117,keyW,26)
+ heading('Controller button',padX,-117,padW,26)
+ heading('Hold first',modX,-117,modW,26)
+ local function bindingRow(action,y,key,bindKey,pad,bindPad,modifier,bindModifier)
+  heading(action,20,y-6,180,38)
+  add(key,'',keyX,y,keyW,bindKey,'Controls')
+  add(pad,'',padX,y,padW,bindPad,'Controls')
+  add(modifier,'',modX,y,modW,bindModifier,'Controls')
+ end
+ local heldButtons={'NONE','PADLTRIGGER','PADRTRIGGER','PADLSHOULDER','PADRSHOULDER'}
+ bindingRow('Open PadChat keyboard',-146,
+  'optionKey',function() self:BeginActionCapture('keyboard','Open PadChat keyboard') end,
+  'optionButton',function() self:UXPickField('Open keyboard: controller button',self.openButtonChoices,self.pendingOptions,'button',openNames) end,
+  'optionModifier',function()
+   if self.pendingOptions.button=='AUTO' or self.pendingOptions.button=='NONE' then self.voiceInfo:SetText('Choose an opening button first to add a held modifier.');return end
+   self:UXPickField('Open keyboard: hold first',heldButtons,self.pendingOptions,'modifier',openNames)
+  end)
+ bindingRow('Push to talk',-193,
+  'voiceKey',function() self:BeginVoiceCapture() end,
+  'voicePad',function() self:UXPickField('Push to talk: controller button',self.voiceButtonChoices,self.pendingVoice,'pad',padNames) end,
+  'voicePadMod',function()
+   if self.pendingVoice.pad=='NONE' then self.voiceInfo:SetText('Choose a push-to-talk button first to add a held modifier.');return end
+   self:UXPickField('Push to talk: hold first',{'NONE','LTRIGGER','RTRIGGER','LSHOULDER','RSHOULDER'},self.pendingVoice,'padMod',padNames)
+  end)
+ bindingRow('Cycle chat channel',-240,
+  'channelKey',function() self:BeginActionCapture('channelKey','Cycle chat channel') end,
+  'channelButton',function() self:UXPickField('Cycle channel: controller button',self.channelButtonChoices,self.pendingOptions,'channelButton',openNames) end,
+  'channelModifier',function()
+   if self.pendingOptions.channelButton=='NONE' then self.voiceInfo:SetText('Choose a channel button first to add a held modifier.');return end
+   self:UXPickField('Cycle channel: hold first',heldButtons,self.pendingOptions,'channelModifier',openNames)
+  end)
+ add('channelMode','',20,-288,740,function()
+  self.pendingOptions.separateChannel=not self.pendingOptions.separateChannel;self:UXRefresh()
+  self.voiceInfo:SetText(self.pendingOptions.separateChannel and 'A quick tap leaves the channel alone. Use your Cycle chat channel shortcut to switch.' or 'Tap your voice shortcut to switch channels. Hold it to dictate.')
  end,'Controls')
- add('optionReset','Reset opening defaults',20,-240,360,function() self:UXDialog('Reset opening controls?','This changes the pending opening controls to F9 and Automatic. Voice controls stay unchanged.',{{'Reset',function() self.pendingOptions={keyboard='F9',button='AUTO',modifier='NONE'};self:UXRefresh() end},{'Stay',function() end}}) end,'Controls')
- add('optionReload','Reload UI',400,-240,360,function() self:UXReload() end,'Controls')
- add('voiceKey','',20,-120,740,function() self:BeginVoiceCapture() end,'Voice')
- add('voiceMic','',20,-168,740,function() local list={{value='',label='Keep current companion input'}};for _,name in ipairs(self:GetVoiceMicrophones()) do list[#list+1]={value=name,label=name} end;self:UXPick('Microphone',list,self.pendingVoice.mic,function(v) self.pendingVoice.mic=v end) end,'Voice')
- add('voicePad','',20,-216,360,function() self:UXPickField('Voice controller button',{'SHARE','START','NORTH','LSTICK','RSTICK','LSHOULDER','RSHOULDER','NONE'},self.pendingVoice,'pad',padNames) end,'Voice')
- add('voicePadMod','',400,-216,360,function() if self.pendingVoice.pad=='NONE' then return end;self:UXPickField('Held voice modifier',{'NONE','LTRIGGER','RTRIGGER','LSHOULDER','RSHOULDER'},self.pendingVoice,'padMod',padNames) end,'Voice')
- add('voiceEnabled','',20,-264,230,function() self.pendingVoice.enabled=not self.pendingVoice.enabled;self:UXRefresh() end,'Voice')
- add('voiceStartup','',270,-264,490,function() self:UXPickField('Start with Windows',{'KEEP','ON','OFF'},self.pendingVoice,'startup',{KEEP='Keep current choice',ON='On',OFF='Off'}) end,'Voice')
- add('voiceReview','',20,-312,490,function() self:UXPick('Send recognised messages',{{value=false,label='Send on release'},{value=true,label='Review, then press PTT to send'}},self.pendingVoice.review,function(v) self.pendingVoice.review=v end) end,'Voice')
- add('voiceRefresh','Refresh microphones',530,-312,230,function() self.voiceInfo:SetText(tostring(#self:GetVoiceMicrophones())..' microphone(s) found. Select Microphone to choose. Existing input is kept.');end,'Voice')
+ add('optionReset','Reset keyboard opening shortcuts',20,-334,360,function() self:UXDialog('Reset opening controls?','This changes the pending opening controls to F9 and Automatic. Voice controls stay unchanged.',{{'Reset',function() self.pendingOptions={keyboard='F9',button='AUTO',modifier='NONE',separateChannel=self.pendingOptions.separateChannel,channelButton=self.pendingOptions.channelButton,channelModifier=self.pendingOptions.channelModifier,channelKey=self.pendingOptions.channelKey};self:UXRefresh() end},{'Stay',function() end}}) end,'Controls')
+ add('optionReload','Reload UI',400,-334,360,function() self:UXReload() end,'Controls')
+ add('voiceMic','',20,-130,740,function() local list={{value='@windows-default',label='Follow Windows default microphone'},{value='',label='Keep current companion choice'}};for _,name in ipairs(self:GetVoiceMicrophones()) do list[#list+1]={value=name,label=name} end;self:UXPick('Microphone',list,self.pendingVoice.mic,function(v) self.pendingVoice.mic=v end) end,'Voice')
+ add('voiceEnabled','',20,-180,230,function() self.pendingVoice.enabled=not self.pendingVoice.enabled;self:UXRefresh() end,'Voice')
+ add('voiceStartup','',270,-180,490,function() self:UXPickField('Start with Windows',{'KEEP','ON','OFF'},self.pendingVoice,'startup',{KEEP='Keep current choice',ON='On',OFF='Off'}) end,'Voice')
+ add('voiceReview','',20,-230,490,function() self:UXPick('Send recognised messages',{{value=false,label='Send on release'},{value=true,label='Review, then press PTT to send'}},self.pendingVoice.review,function(v) self.pendingVoice.review=v end) end,'Voice')
+ add('voiceRefresh','Refresh microphones',530,-230,230,function() self.voiceInfo:SetText(tostring(#self:GetVoiceMicrophones())..' microphone(s) found. Select Microphone to choose. Existing input is kept.');end,'Voice')
  add('appearanceSize','',20,-130,360,function() self:UXPickField('Overlay text size',{14,16,20,24},self.pendingAppearance,'size',{[14]='Small (14)',[16]='Current size (16)',[20]='Large (20)',[24]='Extra large (24)'}) end,'Appearance')
  add('appearancePosition','',400,-130,360,function() self:UXPickField('Overlay position',{'TOP','CENTER','BOTTOM'},self.pendingAppearance,'position',{TOP='Top centre',CENTER='Screen centre',BOTTOM='Bottom centre'}) end,'Appearance')
  add('appearanceMeter','',20,-180,360,function() self.pendingAppearance.meter=not self.pendingAppearance.meter;self:UXRefresh() end,'Appearance')
@@ -241,8 +298,9 @@ function P:BuildSettingsUX()
  if capture.SetPropagateKeyboardInput then capture:SetPropagateKeyboardInput(false) end
  local shade=capture:CreateTexture(nil,'BACKGROUND');shade:SetAllPoints();shade:SetColorTexture(.08,.06,.03,.98)
  self.voiceCaptureText=label(capture,'',30,-150,720,160,18)
- capture:SetScript('OnKeyDown',function(_,key) if GetTime()>=self.voiceCaptureAt then self:VoiceCaptureKey(key) end end)
- capture:SetScript('OnMouseDown',function(_,key) if GetTime()<self.voiceCaptureAt then return end;local map={MiddleButton={4,'BUTTON3'},Button4={5,'BUTTON4'},Button5={6,'BUTTON5'}};if map[key] then self:SetVoiceCapture('mouse',map[key][1],map[key][2]) end end);capture:Hide()
+ capture:SetScript('OnKeyDown',function(_,key) if GetTime()>=self.voiceCaptureAt then if self.actionCapture then self:CaptureActionKey(key) else self:VoiceCaptureKey(key) end end end)
+ capture:SetScript('OnMouseDown',function(_,key) if GetTime()<self.voiceCaptureAt then return end;local map={MiddleButton={4,'BUTTON3'},Button4={5,'BUTTON4'},Button5={6,'BUTTON5'}};if map[key] then if self.actionCapture then self:CaptureActionKey(map[key][2]) else self:SetVoiceCapture('mouse',map[key][1],map[key][2]) end end end)
+ capture:EnableMouseWheel(true);capture:SetScript('OnMouseWheel',function(_,delta) if self.actionCapture and GetTime()>=self.voiceCaptureAt then self:CaptureActionKey(delta>0 and 'MOUSEWHEELUP' or 'MOUSEWHEELDOWN') end end);capture:Hide()
  add('voiceSave','Save & reload UI',20,-500,270,function() self:UXSaveReload() end)
  add('optionClose','Close',600,-500,160,function() self:UXClose() end)
  self.optionSave=self.voiceSave;self.voiceBack=self.optionClose

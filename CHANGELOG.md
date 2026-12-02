@@ -1,3 +1,23 @@
+## Preview 18 controls and dictation
+
+PadChat Preview 18 brings the controller keyboard, push-to-talk and channel shortcuts together under Options > Controls. Assign a keyboard or mouse shortcut alongside a controller combo. Turn off tap-to-cycle and assign a separate channel key if you prefer.
+
+With L2 + R3 configured for push-to-talk and tap-to-cycle enabled, tap R3 while holding L2 to cycle channels, or hold both to dictate. Plain R3 is reserved for WoW ping with this setup. The automatic PlayStation keyboard shortcut leaves the plain touchpad available for game prompts. Voice cleanup preserves focus on visible native panels such as Need/Greed.
+
+Focus an editable field before dictating. Review Auction House text and activate Search yourself. Use a native whisper reply box for Battle.net or character whispers. The PadChat keyboard also supports slash emotes such as /lol.
+
+Voice can follow the Windows default recording device or use a saved named input. Close WoW and run the matching Windows installer for voice. The CurseForge ZIP updates the addon only.
+
+Test scope: automated checks on Forever 1.60.1.71139, interface 16001. Physical R3 ping suppression, touchpad loot prompts, Auction House dictation and Battle.net delivery still await in-game confirmation.
+
+PadChat 0.2.2-preview.18 for WoW Forever
+
+* To dictate an Auction House search, select the search text box, hold push-to-talk, speak the item name and release. Review the words and use the game's Search button. If you change fields while speaking, PadChat discards the delivery.
+* After a blue Battle.net whisper, use /padchat reply or the PadChat reply key binding to select the sender. Your next dictation goes to that account. For a new whisper, use the game's Whisper action for the player when available.
+* Under Controls, choose a channel shortcut and enable separate channel switching if quick taps on push-to-talk are changing channels accidentally. Keyboard users can also assign the PadChat channel action in WoW Keybindings.
+* Controller shortcuts respect the modifier that WoW exposes. Plain touchpad and stick clicks keep their native actions when PadChat owns only a modified shortcut. If the client does not expose the trigger as a modifier, a native action may still overlap.
+* An interrupted voice delivery now releases PadChat's hidden text field after three seconds so the next attempt can start. Use the matching installer to update both parts.
+
 ## 0.2.2-preview.17 - Battle.net invites on WoW Forever
 
 - WoW Forever build 71037 reports whether Battle.net friends have realm information separately from their numeric realm ID. PadChat now uses that signal when available so eligible friends still appear in the invite list.

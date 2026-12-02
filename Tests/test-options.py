@@ -5,16 +5,17 @@ root=Path(__file__).resolve().parent.parent
 runtime=runpy.run_path(str(root/'Tests/test-runtime.py'))['l']
 runtime.execute('''
 function GetBindingAction(key) return key=='F6' and 'TARGETNEARESTFRIEND' or '' end
+function GetCVar(key) return key=='GamePadEmulateShift' and 'PADLTRIGGER' or 'NONE' end
 function SetCVar() error('Options must not alter global gamepad modifiers') end
 P:SetText('retained draft')
 assert(not P:SaveOpeningBindings('F6','PADSOCIAL','PADLTRIGGER'))
 P.db.voiceOptions.pad='NONE'
 assert(P:SaveOpeningBindings('F6','PADSOCIAL','PADLTRIGGER'))
 assert(bindings.F6.name=='PadChatToggle' and not bindings.F9)
-assert(bindings.PADSOCIAL.name=='PadChatShare') -- reserved; polling supplies the chord
+assert(not bindings.PADSOCIAL and bindings['SHIFT-PADSOCIAL'].name=='PadChatShare')
 assert(P:BindingWarning():find('TARGETNEARESTFRIEND'))
 assert(P:BindingWarning():find('optional voice companion'))
-assert(not P:SaveOpeningBindings('F8','PADBACK','NONE')) -- reserved voice shortcut
+assert(not P:SaveOpeningBindings(P:VoiceBindingKey(),'PADBACK','NONE')) -- current voice shortcut
 assert(not P:SaveOpeningBindings('CTRL-SHIFT-F9','PADBACK','NONE')) -- protocol key
 assert(not P:SaveOpeningBindings('F6','BOGUS','NONE'))
 combat=true;assert(not P:SaveOpeningBindings('F9','AUTO','NONE'));combat=false
@@ -66,7 +67,7 @@ P:InitDB();assert(P.db.bindings.keyboard=='F6' and P:GetText()=='retained draft'
 assert(P:SaveOpeningBindings('F9','AUTO','NONE'))
 assert(bindings.F9.name=='PadChatToggle' and not bindings.F6)
 assert(P:GetText()=='retained draft')
-PadChatDB={bindings={keyboard='F8',button='BROKEN',modifier='BROKEN'},draft='original'}
+PadChatDB={bindings={keyboard='NOT-A-KEY',button='BROKEN',modifier='BROKEN'},draft='original'}
 P:InitDB();assert(P.db.bindings.keyboard=='F9' and P.db.bindings.button=='AUTO' and P:GetText()=='original')
 PadChatDB=saved
 ''')

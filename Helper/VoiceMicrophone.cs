@@ -42,6 +42,10 @@ partial class VoicePTT {
   Status(gameSettingsStatus,8000);WriteHealth("settings-error");
  }
  static readonly string voiceRoot=AppDomain.CurrentDomain.BaseDirectory;
+ const string WindowsDefaultToken="@windows-default";
+ static MicrophoneChoice WindowsDefaultMicrophone(){
+  return new MicrophoneChoice{name="Windows default microphone",hostapi="WindowsDefault"};
+ }
  class MicrophoneChoice {
   public string name,hostapi;
   public override string ToString(){return name;}
@@ -126,14 +130,18 @@ partial class VoicePTT {
   if(microphoneWindow==null||microphoneWindow.IsDisposed)return;
   microphoneChoices.Items.Clear();
   var selected=data.ContainsKey("selected")?data["selected"] as Dictionary<string,object>:null;
+  var systemInput=WindowsDefaultMicrophone();
+  microphoneChoices.Items.Add(systemInput);
+  if(selected!=null && selected.ContainsKey("hostapi") && (string)selected["hostapi"]==systemInput.hostapi)microphoneChoices.SelectedIndex=0;
   foreach(var value in (IEnumerable)data["devices"]){
    var d=(Dictionary<string,object>)value;
+   if((string)d["hostapi"]==systemInput.hostapi)continue;
    var choice=new MicrophoneChoice{name=(string)d["name"],hostapi=(string)d["hostapi"]};
    int index=microphoneChoices.Items.Add(choice);
    if(selected!=null&&(string)selected["name"]==choice.name&&(string)selected["hostapi"]==choice.hostapi)microphoneChoices.SelectedIndex=index;
   }
   microphoneInfo.Text=data.ContainsKey("error")?"Could not list inputs: "+(string)data["error"]:
-   microphoneChoices.Items.Count==0?"No microphones found. Connect one, then refresh.":"Select an input above. Your choice is remembered; it never switches silently.";
+   microphoneChoices.Items.Count==0?"No microphones found. Connect one, then refresh.":"Select an input above. Windows default follows your recording device. A named input stays pinned.";
  }
  static void SaveMicrophone(){
   var chosen=microphoneChoices.SelectedItem as MicrophoneChoice;if(chosen==null)return;

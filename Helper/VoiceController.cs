@@ -56,6 +56,9 @@ partial class VoicePTT {
   // SDL's mapped Back is Create/Share, Start is Options, North is Triangle.
   // Guide, microphone, and touchpad are deliberately not voice triggers.
   buttons=NormalizeSDL(SDL_GetGamepadButton(sonyPad,4),SDL_GetGamepadButton(sonyPad,6),SDL_GetGamepadButton(sonyPad,3))
+   |(SDL_GetGamepadButton(sonyPad,0)?0x10000u:0u)|(SDL_GetGamepadButton(sonyPad,2)?0x20000u:0u)
+   |(SDL_GetGamepadButton(sonyPad,11)?0x40000u:0u)|(SDL_GetGamepadButton(sonyPad,12)?0x80000u:0u)
+   |(SDL_GetGamepadButton(sonyPad,13)?0x100000u:0u)|(SDL_GetGamepadButton(sonyPad,14)?0x200000u:0u)
    |(SDL_GetGamepadButton(sonyPad,9)?0x10u:0u)|(SDL_GetGamepadButton(sonyPad,10)?0x20u:0u)
    |(SDL_GetGamepadAxis(sonyPad,4)>16384?0x40u:0u)|(SDL_GetGamepadAxis(sonyPad,5)>16384?0x80u:0u)
    |(SDL_GetGamepadButton(sonyPad,7)?0x400u:0u)|(SDL_GetGamepadButton(sonyPad,8)?0x800u:0u)|(SDL_GetGamepadButton(sonyPad,1)?2u:0u);

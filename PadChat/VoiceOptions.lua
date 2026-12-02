@@ -1,10 +1,21 @@
 local _,P=...
 -- The companion reads only this versioned, bounded settings record. WoW owns
 -- its SavedVariables; Save & reload is the supported write boundary.
-local pads={'SHARE','START','NORTH','LSTICK','RSTICK','LSHOULDER','RSHOULDER','NONE'}
+local pads={'SHARE','START','LSTICK','RSTICK','NORTH','SOUTH','WEST','EAST','UP','DOWN','LEFT','RIGHT','LSHOULDER','RSHOULDER','LTRIGGER','RTRIGGER','NONE'}
+P.voiceButtonChoices=pads
 local modifiers={'NONE','LTRIGGER','RTRIGGER','LSHOULDER','RSHOULDER'}
-local padNames={SHARE='Share / Create / Back',START='Options / Start',NORTH='Triangle / Y',LSTICK='L3',RSTICK='R3',LSHOULDER='L1 / LB',RSHOULDER='R1 / RB',NONE='None',LTRIGGER='L2 / LT',RTRIGGER='R2 / RT'}
-local vk={BACKSPACE=8,TAB=9,ENTER=13,SPACE=32,PAGEUP=33,PAGEDOWN=34,END=35,HOME=36,LEFT=37,UP=38,RIGHT=39,DOWN=40,INSERT=45,DELETE=46,NUMLOCK=144,SCROLLLOCK=145}
+local padNames={SOUTH='Cross / A',WEST='Square / X',EAST='Circle / B',UP='D-pad Up',DOWN='D-pad Down',LEFT='D-pad Left',RIGHT='D-pad Right',SHARE='Share / Create / Back',START='Options / Start',NORTH='Triangle / Y',LSTICK='L3',RSTICK='R3',LSHOULDER='L1 / LB',RSHOULDER='R1 / RB',NONE='None',LTRIGGER='L2 / LT',RTRIGGER='R2 / RT'}
+P.voiceButtonNames=padNames
+local voiceButtons={START='PADFORWARD',NORTH='PAD4',SOUTH='PAD1',WEST='PAD3',EAST='PAD2',UP='PADDUP',DOWN='PADDDOWN',LEFT='PADDLEFT',RIGHT='PADDRIGHT',LSTICK='PADLSTICK',RSTICK='PADRSTICK',LSHOULDER='PADLSHOULDER',RSHOULDER='PADRSHOULDER',LTRIGGER='PADLTRIGGER',RTRIGGER='PADRTRIGGER'}
+function P:VoicePadButton(pad)
+ if pad=='SHARE' then
+  local mode=self:ControllerBindingMode()
+  return mode=='sony' and 'PADSOCIAL' or mode=='xbox' and 'PADBACK' or nil
+ end
+ return voiceButtons[pad]
+end
+local vk={BACKSPACE=8,TAB=9,ENTER=13,SPACE=32,PAGEUP=33,PAGEDOWN=34,END=35,HOME=36,LEFT=37,UP=38,RIGHT=39,DOWN=40,INSERT=45,DELETE=46,NUMLOCK=144,SCROLLLOCK=145,NUMPADPLUS=107,NUMPADMINUS=109,NUMPADMULTIPLY=106,NUMPADDIVIDE=111,NUMPADDECIMAL=110}
+for number=0,9 do vk['NUMPAD'..number]=96+number end
 local function copy(t) local o={} for k,v in pairs(t) do o[k]=v end return o end
 local function choice(list,value,delta) delta=type(delta)=='number' and delta or 1;for i,v in ipairs(list) do if v==value then return list[(i-1+delta)%#list+1] end end return list[1] end
 local function contains(list,value) for _,v in ipairs(list) do if value==v then return true end end end
@@ -14,7 +25,7 @@ local function encode(s) return (s:gsub('[^A-Za-z0-9 ._%-]',function(c) return s
 function P:UnusedVoiceDefault()
  for _,key in ipairs({121,118,117,122,123}) do
   local name='F'..tostring(key-111)
-  local free=GetBindingAction~=nil and (not self.db.bindings or self.db.bindings.keyboard~=name)
+  local free=GetBindingAction~=nil and (not self.db.bindings or (self.db.bindings.keyboard~=name and self.db.bindings.channelKey~=name))
   if free then for _,overrides in ipairs({false,true}) do
    local ok,action=pcall(GetBindingAction,name,overrides)
    if not ok or type(action)~='string' or action~='' then free=false;break end
@@ -26,7 +37,7 @@ function P:UnusedVoiceDefault()
 end
 function P:InitVoiceOptions()
  local s=self.db.voiceOptions
- if type(s)~='table' then s={mic='',enabled=true,startup='KEEP',pad='SHARE',padMod='NONE',autoDefault=true};for k,v in pairs(self:UnusedVoiceDefault()) do s[k]=v end
+ if type(s)~='table' then s={mic='@windows-default',enabled=true,startup='KEEP',pad='SHARE',padMod='NONE',autoDefault=true};for k,v in pairs(self:UnusedVoiceDefault()) do s[k]=v end
   if self.voiceInitialShortcut then for k,v in pairs(self.voiceInitialShortcut) do s[k]=v end end
  end
  if (s.kind~='keyboard' and s.kind~='mouse') or type(s.key)~='number' or s.key~=s.key or s.key%1~=0 or s.key<4 or s.key>254
@@ -75,10 +86,21 @@ function P:VoiceShortcutProblem(s,opening)
  if s.key>=112 and s.key<=123 and s.mods%4==3 then return 'Ctrl+Shift+function keys are reserved for PadChat communication.' end
  if s.mods>=4 and (s.key==9 or s.key==115 or s.key==32) then return 'That shortcut is reserved by Windows.' end
  if self:VoiceBindingKey(s)==opening.keyboard then return 'Voice and keyboard opening need different shortcuts.' end
+ if opening.channelKey and opening.channelKey~='NONE' then
+  if opening.channelKey==opening.keyboard or (s.enabled and opening.channelKey==self:VoiceBindingKey(s)) then return 'Choose a different shortcut for cycling channels.' end
+ end
  local open,mod=self:ControllerOpenBinding(opening)
- local native={PADSOCIAL='SHARE',PADBACK=self:ControllerBindingMode()=='xbox' and 'SHARE' or 'TOUCHPAD',PADFORWARD='START',PADLSTICK='LSTICK',PADRSTICK='RSTICK'}
- -- The opening button is reserved even with a modifier, so sharing it is unsafe.
- if open and native[open]==s.pad then return 'Voice and keyboard opening need different controller buttons.' end
+ local primary=self:VoicePadButton(s.pad)
+ if s.enabled and open and open==primary and (s.padMod=='NONE' or mod==nil or mod=='PAD'..s.padMod) then return 'Voice and keyboard opening need different controller shortcuts.' end
+ if opening.channelButton and opening.channelButton~='NONE' then
+  local channel,why=self:ChannelBinding(opening)
+  if not channel then return why end
+  if channel==self:ControllerBindingKey(open,mod) then return 'Channel and keyboard opening need different shortcuts.' end
+  if s.enabled and primary==opening.channelButton and
+   (s.padMod=='NONE' or channel==self:ControllerBindingKey(primary,'PAD'..s.padMod)) then
+   return 'Choose different channel and push-to-talk shortcuts.'
+  end
+ end
  if s.pad==s.padMod and s.pad~='NONE' then return 'Choose different primary and held controller buttons.' end
 end
 function P:SaveVoiceOptions(s)
@@ -138,23 +160,23 @@ function P:VoiceCaptureKey(key)
  if key=='LSHIFT' or key=='RSHIFT' or key=='LCTRL' or key=='RCTRL' or key=='LALT' or key=='RALT' then return end
  local n=vk[key] or key:match('^F(%d+)$') and tonumber(key:sub(2))+111
  if #key==1 and key:match('[A-Z0-9]') then n=key:byte() end
- if not n or n>135 and key:match('^F') then self.voiceInfo:SetText('Use a letter, number, function key or named navigation key.');return end
+ if not n or key:match('^F%d+$') and (n<112 or n>135) then self.voiceInfo:SetText('Use a letter, number, function key or named navigation key.');return end
  self:SetVoiceCapture('keyboard',n,key)
 end
 function P:SetVoiceCapture(kind,key,name)
  local s=copy(self.pendingVoice);s.kind=kind;s.key=key;s.keyName=name
  s.mods=(IsControlKeyDown and IsControlKeyDown() and 1 or 0)+(IsShiftKeyDown and IsShiftKeyDown() and 2 or 0)+(IsAltKeyDown and IsAltKeyDown() and 4 or 0)
- local why=self:VoiceShortcutProblem(s);if why then self.voiceInfo:SetText(why);return end
+ local why=self:VoiceShortcutProblem(s,self.pendingOptions);if why then self.voiceInfo:SetText(why);return end
  self.pendingVoice=s;self:EndVoiceCapture('Binding selected. Save & reload UI to apply.');self:UpdateVoiceOptions();local warning=self:VoiceBindingWarnings(s);if warning~='' then self.voiceInfo:SetText(warning..'\nChange the binding or explicitly accept this warning when saving.') end
 end
 function P:EndVoiceCapture(message)
- self.voiceCapture=false
+ self.voiceCapture=false;self.actionCapture=nil
  if self.voiceCaptureFrame then self.voiceCaptureFrame:Hide() end
  if message and self.voiceInfo then self.voiceInfo:SetText(message) end
 end
 function P:BeginVoiceCapture()
  self.voiceCapture=true;self.voiceCaptureAt=GetTime()+.25;self.voiceCaptureFrame:Show()
- self.voiceCaptureText:SetText('Press your keyboard shortcut or middle / side mouse button.\nHold Ctrl, Alt or Shift first if needed. Escape cancels.\n\nController voice: use the Controller and Hold first controls below.')
+ self.voiceCaptureText:SetText('Press your keyboard shortcut or middle / side mouse button.\nHold Ctrl, Alt or Shift first if needed. Escape cancels.\n\nFor controller shortcuts, choose a button and optional held modifier on the Controls page.')
 end
 function P:UpdateVoiceOptions()
  local s=self.pendingVoice;if not s then return end
@@ -193,8 +215,8 @@ function P:BuildVoiceOptions()
  local _,_,controls=self:ControllerHelp();self.voiceHelp=label(f,'D-pad: move   '..controls,20,-64,700,25)
  self.voiceKey=button(f,'',20,-102,700,function() self:BeginVoiceCapture() end)
  self.voiceMic=button(f,'',20,-150,700,function(_,delta)
-  local list=self:GetVoiceMicrophones();table.insert(list,1,'')
-  if #list==1 then self.voiceInfo:SetText('WoW has not listed any microphones. Connect a Windows microphone and select Refresh. Your existing choice is kept.');return end
+  local list=self:GetVoiceMicrophones();table.insert(list,1,'@windows-default');table.insert(list,1,'')
+  if #list==2 and self.pendingVoice.mic~='@windows-default' and self.pendingVoice.mic~='' then self.voiceInfo:SetText('WoW has not listed any microphones. Connect a Windows microphone and select Refresh. Your existing choice is kept.');return end
   self.pendingVoice.mic=choice(list,self.pendingVoice.mic,delta)
   self:UpdateVoiceOptions()
  end)
@@ -234,9 +256,73 @@ function P:ShowVoiceOptions()
 end
 local voiceOwner=P.NewFrame('Frame')
 local noop=P.NewFrame('Button','PadChatVoiceKey');noop:RegisterForClicks('AnyDown','AnyUp')
+-- The companion reads the physical gesture. Give only its modified R3 a
+-- named binding in the same context where Forever resolves native ping.
+local voiceR3='PADCHAT_VOICE_R3'
+local ping='TOGGLEPINGSYSTEM'
+local function bindingHasKey(action,key,context)
+ for _,bound in ipairs({GetBindingKey(action,nil,context)}) do
+  if bound==key then return true end
+ end
+ return false
+end
+function P:RefreshR3Context()
+ if not self.db or self.conflictingAddon or InCombatLockdown() or self.r3Writing or self.r3ContextBlocked then return end
+ local context=Enum and Enum.BindingContext and Enum.BindingContext.GamepadModeInGameCore
+ if not context or not C_KeyBindings or not C_KeyBindings.GetBindingContextForAction or
+  not C_KeyBindings.IsBindingContextActive or not GetBindingKey or not GetBindingAction or not SetBinding then return end
+ if C_KeyBindings.GetBindingContextForAction(voiceR3)~=context or C_KeyBindings.GetBindingContextForAction(ping)~=context then return end
+ local s=self.db.voiceOptions
+ local wanted
+ if s and s.enabled and s.pad=='RSTICK' and s.padMod=='LTRIGGER' then
+  if not C_KeyBindings.IsBindingContextActive(context) then return end
+  if GetBindingAction('PADRSTICK',false,context)==ping then
+   wanted=self:ControllerBindingKey('PADRSTICK','PADLTRIGGER')
+  end
+ end
+ local former=self.db.r3ContextBinding
+ if former and (type(former)~='table' or type(former.key)~='string' or not former.key:match('^[A-Z-]+%-PADRSTICK$')) then
+  self.db.r3ContextBinding=nil;former=nil
+ end
+ if former and (former.key~=wanted or GetBindingAction(former.key,false,context)~=voiceR3) then
+  if GetBindingAction(former.key,false,context)==voiceR3 then
+   self.r3Writing=true
+   local ok,restored=pcall(SetBinding,former.key,former.restorePing and ping or nil,context)
+   self.r3Writing=nil
+   if not ok or not restored then return end
+  end
+  self.db.r3ContextBinding=nil
+ end
+ if not wanted or wanted=='PADRSTICK' then return end
+ local current=GetBindingAction(wanted,false,context)
+ if current==voiceR3 then return wanted end
+ if (current and current~='' and current~=ping) or self.r3FailedKey==wanted then return end
+ local exactPing=bindingHasKey(ping,wanted,context)
+ self.r3Writing=true
+ local ok,bound=pcall(SetBinding,wanted,voiceR3,context)
+ self.r3Writing=nil
+ if ok and bound and GetBindingAction(wanted,false,context)==voiceR3 then
+  self.db.r3ContextBinding={key=wanted,restorePing=exactPing}
+  return wanted
+ else
+  self.r3FailedKey=wanted
+ end
+end
+local r3Owner=P.NewFrame('Frame')
+local r3OverrideKey
+local function syncR3Override(key)
+ if r3OverrideKey==key then return end
+ local previous=r3OverrideKey
+ r3OverrideKey=key
+ if previous then ClearOverrideBindings(r3Owner) end
+ -- Mirror the gameplay binding on the temporary route, on both edges.
+ if key then SetOverrideBinding(r3Owner,true,key,voiceR3) end
+end
 function P:ApplyVoiceBindings()
  if InCombatLockdown() then return end
  ClearOverrideBindings(voiceOwner)
+ local nativeKey=self:RefreshR3Context()
+ syncR3Override(nativeKey)
  -- Recheck at PLAYER_LOGIN, once native bindings are loaded, and after
  -- opening-binding changes. Only unchecked new defaults may be reselected.
  local initial=self.db and self.db.voiceOptions
@@ -247,13 +333,30 @@ function P:ApplyVoiceBindings()
  if self.db and self.db.voiceOptions and self.db.voiceOptions.enabled then
   SetOverrideBindingClick(voiceOwner,true,self:VoiceBindingKey(),noop:GetName(),'LeftButton')
   local s=self.db.voiceOptions
-  local mapped={START='PADFORWARD',NORTH='PAD4',LSTICK='PADLSTICK',RSTICK='PADRSTICK',LSHOULDER='PADLSHOULDER',RSHOULDER='PADRSHOULDER'}
-  -- Share is reserved by the original device-aware binding owner. Reserve
-  -- other user-selected buttons too; never rewrite their saved WoW bindings.
-  local primary=mapped[s.pad]
-  if primary then SetOverrideBindingClick(voiceOwner,true,primary,noop:GetName(),'LeftButton') end
+  local primary
+  if s.pad~='SHARE' or s.padMod~='NONE' then primary=self:VoicePadButton(s.pad) end
+  local held=s.padMod and s.padMod~='NONE' and 'PAD'..s.padMod or nil
+  primary=self:ControllerBindingKey(primary,held)
+  if primary and primary~=nativeKey then
+   local ctx=Enum and Enum.BindingContext and Enum.BindingContext.GamepadModeInGameCore
+   local other=ctx and s.pad=='RSTICK' and s.padMod=='LTRIGGER' and GetBindingAction(primary,false,ctx)
+   if not other or other=='' or other==ping or other==voiceR3 then
+    SetOverrideBindingClick(voiceOwner,true,primary,noop:GetName(),'LeftButton')
+   end
+  end
  end
 end
 function P:RefreshVoiceBindings() if self.db then self:ApplyVoiceBindings() end end
 voiceOwner:RegisterEvent('PLAYER_LOGIN');voiceOwner:RegisterEvent('PLAYER_REGEN_ENABLED')
-voiceOwner:SetScript('OnEvent',function() P:RefreshVoiceBindings() end)
+voiceOwner:RegisterEvent('UPDATE_BINDINGS')
+voiceOwner:SetScript('OnEvent',function(_,event)
+ if event~='UPDATE_BINDINGS' then P:RefreshVoiceBindings();return end
+ -- A binding reload can replace the context entry after login. Never rewrite
+ -- overrides from their own update event. Combat exit uses the full refresh.
+ if P.r3Writing or P.r3CheckPending or InCombatLockdown() then return end
+ P.r3CheckPending=true
+ C_Timer.After(0,function()
+  if not InCombatLockdown() then syncR3Override(P:RefreshR3Context()) end
+  P.r3CheckPending=nil
+ end)
+end)

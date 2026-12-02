@@ -23,14 +23,29 @@ function Model:Rows(words)
  rows[5]={{label='Space',action='space'},{label=self.shift and 'SHIFT' or 'Shift',action='shift'},
   {label=self.numbers and 'ABC' or '123',action='symbols'},{label='Invite',action='invite'},{label='Send',action='send'},
   {label='Options',action='options'},{label='Close',action='close'}}
+ if self.search then
+  rows[5][4]={label='Clear',action='clear'}
+  rows[5][5]={label='Apply',action='apply'}
+  rows[5][6]={label='Cancel',action='close'}
+  rows[5][7]=nil
+ end
  self.rows=rows;self.col=math.min(self.col,#rows[self.row]);return rows
 end
 function Model:Move(dx,dy)
  self.row=math.max(1,math.min(5,self.row+dy));self.col=math.max(1,math.min(#self.rows[self.row],self.col+dx))
 end
+function Model:Accepts(text)
+ if #text>(self.maxBytes or 220) then return false end
+ if self.maxLetters then
+  local _,letters=text:gsub('[^\128-\191]','')
+  return letters<=self.maxLetters
+ end
+ return true
+end
 function Model:Insert(text)
- if #self.text+#text>220 then return false end
- self.text=self.text..text;return true
+ local value=self.text..text
+ if not self:Accepts(value) then return false end
+ self.text=value;return true
 end
 function Model:Delete()
  local i=#self.text;while i>1 and self.text:byte(i)>=128 and self.text:byte(i)<192 do i=i-1 end
@@ -43,7 +58,8 @@ function Model:Select(now)
  elseif key.word then
   local prefix=self.text:match('[%a]+$')
   local base=prefix and self.text:sub(1,#self.text-#prefix) or self.text
-  if #base+#key.word+1<=220 then self.text=base..key.word..' ' end
+  local value=base..key.word..' '
+  if self:Accepts(value) then self.text=value end
  elseif key.action=='space' then self:Insert(' ')
  elseif key.action=='shift' then self.shift=not self.shift
  elseif key.action=='symbols' then self.numbers=not self.numbers
