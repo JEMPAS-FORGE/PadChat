@@ -51,26 +51,52 @@ function P:ReceiveDirectVoice(value)
   target=target,expires=self.directVoiceDeadline}
  self:DirectVoiceMarker('PCVD_ACK1:'..token..';'..id..';READY')
 end
+function P:AppendVoiceDraft(body)
+ local d=self.voiceDraft
+ if not self:DraftVoiceReady() then return 'REFUSED' end
+ local phrase=body:match('^%s*(.-)%s*$')
+ if phrase=='' or phrase:sub(1,1)=='/' then return 'REFUSED' end
+ local gap=d.before:match('%S$') and not phrase:match('^[.,!?]') and ' ' or ''
+ local after=d.before..gap..phrase
+ if not self.model:Accepts(after) then
+  self:VoiceChannelNotice('Draft full. Shorten the message and try again.')
+  return 'REFUSED'
+ end
+ self.model.voiceUndo={before=d.before,after=after,route=self.draftRoute}
+ self:SetText(after)
+ return 'ISSUED'
+end
 function P:CommitDirectVoice()
  local pending=self.directVoicePending
  if not pending then return end
  -- Refuse a different input field, stale channel, menu, or changed draft.
  local focus=GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
  local command=self:VoiceTransportDestination()
- local problem=GetTime()>pending.expires or command~=pending.command or
-  focus and focus~=self.pttBox or (self:IsOpen() and pending.kind~='SEARCH') or self.tvActionFailed or
-  not self.voiceField and (self.voiceOptionsFrame and self.voiceOptionsFrame:IsShown() or
-  self.optionsFrame and self.optionsFrame:IsShown())
+ local problem
+ if self.tvActionFailed then problem='WoW blocked an action. Reload the interface when safe.'
+ elseif GetTime()>pending.expires then problem='Delivery timed out.'
+ elseif command~=pending.command or self:ChannelIdentity(command)~=self.deliveryChannelName then
+  problem='Destination or field changed before delivery.'
+ elseif focus and focus~=self.pttBox then problem='A different text box took focus.'
+ elseif self:IsOpen() and pending.kind~='SEARCH' then problem='PadChat keyboard is open.'
+ elseif not self.voiceField and (self.voiceOptionsFrame and self.voiceOptionsFrame:IsShown() or
+  self.optionsFrame and self.optionsFrame:IsShown()) then problem='Options are open.' end
  self.directVoicePending=nil;self.directVoiceConsumed=true
  self:PTTReleaseFocus()
  local state='REFUSED'
  local send=C_ChatInfo and C_ChatInfo.SendChatMessage or SendChatMessage
- if not problem and pending.kind=='SEARCH' and self.voiceField then
+ if not problem and pending.kind=='SEARCH' and self.voiceDraft then
+  state=self:AppendVoiceDraft(pending.body)
+ elseif not problem and pending.kind=='SEARCH' and self.voiceField then
   state=self:CommitVoiceField(pending.body)
   if self.voiceField.original and not self.voiceField.parked then self:ParkVoiceField() end
  elseif not problem and pending.kind=='SEARCH' then
   local query=pending.body:gsub('[.!?]+$','')
-  if query:match('%S') and self.searchField and self:SearchFieldReady() and self.model:Accepts(query) then
+  if self.searchField and self.searchField.number then
+   query=self:ParseWholeNumber(pending.body)
+   if not query then self:VoiceChannelNotice('Say one whole number, for example, twenty five.') end
+  end
+  if query and query:match('%S') and self.searchField and self:SearchFieldReady() and self.model:Accepts(query) then
    self:SetText(query)
    state=self:ApplySearchField() and 'ISSUED' or 'REFUSED'
   end
@@ -78,9 +104,15 @@ function P:CommitDirectVoice()
   state=self:SendBNetVoice(pending.command,pending.body) and 'ISSUED' or 'ERROR'
  elseif not problem and type(send)=='function' then
   -- Consume before invoking: even an error after issuance must not retry.
-  local ok=pcall(send,pending.body,pending.kind,nil,pending.target)
-  state=ok and 'ISSUED' or 'ERROR'
+  local ok,result=pcall(send,pending.body,pending.kind,nil,pending.target)
+  state=ok and result~=false and not self.tvActionFailed and 'ISSUED' or 'ERROR'
  end
+ self.deliveryStatus=problem or (state=='ISSUED' and
+  (pending.kind=='SEARCH' and 'Field request processed.' or 'Send requested. Check chat for delivery.')
+  or state=='ERROR' and 'WoW reported an error. Check chat before retrying.'
+  or 'Request declined. Check the field and destination.')
+ if self.voiceDraft and state=='ISSUED' then self.deliveryStatus='Added to draft. Choose Send when ready.' end
+ self.voiceDraft=nil
  self:DirectVoiceMarker('PCVD_ACK1:'..pending.token..';'..pending.id..';'..state..';0')
  if self.voiceField then self.voiceField.phase='receipt' end
  -- A newly opened chat/search draft must retain its focus on refusal. The
@@ -101,6 +133,7 @@ function P:PTTReleaseFocus()
  if self.directVoiceConsumed then self.directVoiceToken=nil;self.directVoicePending=nil;self.directVoiceDeadline=nil end
 end
 function P:AbortDirectVoice()
+ self.voiceDraft=nil
  self.directVoiceToken=nil;self.directVoicePending=nil;self.directVoiceConsumed=nil
  self.directVoiceDeadline=nil;self.directVoiceMarker=nil
  self.voiceProbeToken=nil;self.voiceProbeDeadline=nil
@@ -118,6 +151,7 @@ function P:PreparePTT(invite)
  if invite then return end
  local token,command,label=self.pttBox:GetText():match('^CKPTT_READY2:([0-9.]+);([^;]+);(.+)$')
  if token and destination(command) then
+  self.deliveryChannelName=self:ChannelIdentity(command)
   self.directVoiceToken=token
   self:DirectVoiceMarker('CKPTT_READY3:'..token..';'..command..';'..label)
  end

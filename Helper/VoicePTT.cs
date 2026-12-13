@@ -51,7 +51,7 @@ partial class VoicePTT {
  static string PreviewTail(){return preview.Length>220?"..."+preview.Substring(preview.Length-220):preview;}
  static void RecordingStatus(){
   badge.label.ForeColor=overlayMicReady?Color.FromArgb(103,235,188):Color.FromArgb(255,207,105);
-  string heading=overlayMicReady?"READY - SPEAK NOW"+(microphoneTest?" (microphone test)":" | Release "+TalkButton()+" to "+(voiceReview?"review":"send")):"Getting microphone ready...";
+  string heading=overlayMicReady?"READY - SPEAK NOW"+(microphoneTest?" (microphone test)":" | Release "+TalkButton()+" to "+(voiceReview?"review":DeliveryVerb())):"Getting microphone ready...";
   string detail=overlayMicReady?(preview.Length>0?PreviewTail():microphoneTest?"Your microphone is recording. Nothing will be sent.":"Your microphone is recording."):"Keep holding PTT. Wait for the green cue.";
   badge.label.Text=heading+"\n"+RecordingDestination()+"\n"+detail;
  }
@@ -88,8 +88,20 @@ partial class VoicePTT {
   destination=fields[1];destinationLabel=fields[2];return true;
  }
  static string Clean(string value,int maxBytes){value=Regex.Replace(value??"",@"[\p{Cc}\s|]+"," ").Trim();
-  while(Encoding.UTF8.GetByteCount(value)>maxBytes)value=value.Substring(0,value.Length-1);
+  while(Encoding.UTF8.GetByteCount(value)>maxBytes){
+   int tail=value.Length-1;
+   if(tail>0&&char.IsSurrogatePair(value,tail-1))tail--;
+   value=value.Substring(0,tail);
+  }
   return value.TrimEnd();}
+ static string DeliveryVerb(){
+  if(recordingCommand==null||!recordingCommand.StartsWith("/search ",StringComparison.Ordinal))return "send";
+  if(recordingLabel=="Character whisper"||recordingLabel=="Battle.net whisper")return "send";
+  return recordingLabel=="PadChat draft"?"add to draft":"fill field";
+ }
+ static bool FitsDelivery(string route,string content){
+  return route!=null&&Encoding.UTF8.GetByteCount(content)+1+Encoding.UTF8.GetByteCount(route)<=245;
+ }
  static bool Chord(uint buttons){return (buttons&0x100)!=0;}
  // Normalize XInput Back (the streamed Create/Share button) into the legacy
  // DS4 Share mask used by the existing hold/release state machine.
@@ -124,6 +136,7 @@ partial class VoicePTT {
   target=GetForegroundWindow();if(!IsGame(target))return;
   if(!ready){Status("The offline speech model is still loading",2500);return;}
   recordSource=pressSource;recognizedForRecovery="";sendAttempted=false;
+  WriteVocabulary(recordingHints);
   sid++;phase="recording";released=false;level=0;overlayMicReady=false;overlayLevelAt=0;preview="";started=Now;WriteWorker("start");
   RecordingStatus();ShowVoiceOverlay();hideAt=0;
  }
@@ -149,7 +162,10 @@ partial class VoicePTT {
     Cancel("Not sent: invite command did not match");return;
    }
    if(inviteName!=null)text=inviteName;
-   text=Clean(text,245-Encoding.UTF8.GetByteCount(command)-1);
+   text=Clean(text,int.MaxValue);
+   if(!FitsDelivery(command,text)){
+    Cancel("Message too long. Nothing sent. Use Help > Copy last failed message to recover up to 600 bytes.");return;
+   }
    if(text.Length==0){Cancel("No speech recognised; nothing sent");return;}
    line=command+" "+text;if(BeginDirectVoice(marker))return;Bridge(0x7A);stage=3;deadline=Now+120;return;
   }
@@ -225,7 +241,7 @@ partial class VoicePTT {
      if(text.Trim().Length==0){Cancel("No clear speech recognised; nothing sent");continue;}
      if(!microphoneTest)recognizedForRecovery=Clean(text,600);
      if(microphoneTest){pendingTestWords=text;BeginVoiceProbe(true);}
-     else if(RequiresReview(false,voiceReview)){phase="review";reviewWaitingRelease=true;Status("Review — press PTT again to send, Escape to cancel\n"+Clean(text,700),0);}
+     else if(RequiresReview(false,voiceReview)){phase="review";reviewWaitingRelease=true;Status("Review — press PTT again to "+DeliveryVerb()+", Escape to cancel\n"+Clean(text,700),0);}
      else {phase="result";Status("Recognised: "+text+"\n"+RecordingDestination()+" - preparing to send...",0);}
     }else if(kind=="error"){
      Cancel("Voice: "+(string)data["message"]);
@@ -275,7 +291,16 @@ partial class VoicePTT {
   }
   if(args.Length>0&&args[0]=="--input-thread-test"){TestInputThread();return;}
   if(args.Length>0&&args[0]=="--self-test"){
-   TestStartupRelease();
+   TestContextHints();
+   if(!FitsDelivery("/s",new string('a',242))||FitsDelivery("/s",new string('a',243))
+    ||FitsDelivery("/s",new string('\u00e9',122))||Clean("xyz\U0001F600",6)!="xyz")
+     throw new Exception("UTF-8 delivery limit failed");
+   recordingCommand="/search 9";recordingLabel="PadChat draft";
+   if(DeliveryVerb()!="add to draft")throw new Exception("Draft cue failed");
+   recordingLabel="Battle.net whisper";if(DeliveryVerb()!="send")throw new Exception("Whisper cue failed");
+   recordingLabel="Auction House";if(DeliveryVerb()!="fill field")throw new Exception("Field cue failed");
+   recordingCommand=recordingLabel=null;
+   Console.WriteLine("PASS: message length, UTF-8 and field-specific voice cues.");
    TestVoiceOverlay();TestInputRecovery();TestInputRouting();TestDirectVoiceWire();TestDeliveryTiming();TestSpeechWatchdog();TestWorkerShutdown();
    TestVoiceRecovery();TestVoiceDiagnostics();
    TestGameVoiceSettings();

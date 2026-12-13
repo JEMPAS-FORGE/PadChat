@@ -1,0 +1,27 @@
+[
+  {
+    "path": "Interface/AddOns/Blizzard_SharedXML/Shared/InputBox/InputBoxTemplates.lua",
+    "sha": "7dd9cb64d6703f95f8df0ccd0fae849cc9ca5dee",
+    "file": "InputBox-InputBoxTemplates.lua"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseCommoditiesBuyFrame.lua",
+    "sha": "6f7613c5ea5f647522bb9dc57b092023bce372ce",
+    "file": "Shared-Blizzard_AuctionHouseCommoditiesBuyFrame.lua"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseSellFrame.lua",
+    "sha": "e63e652156723f8847718430d83e589b6e929bd8",
+    "file": "Shared-Blizzard_AuctionHouseSellFrame.lua"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseSharedTemplates.lua",
+    "sha": "ed157efac9145cef5f35ccb82add3e551d556310",
+    "file": "Shared-Blizzard_AuctionHouseSharedTemplates.lua"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseUtil.lua",
+    "sha": "18a009c14e6a4faa3fcfdf1408c570123eef1fc4",
+    "file": "Shared-Blizzard_AuctionHouseUtil.lua"
+  }
+]

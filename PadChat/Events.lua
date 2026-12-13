@@ -28,9 +28,9 @@ function P:ControllerBindingMode()
  return found
 end
 function P:ApplyOpenBindings()
- if InCombatLockdown() or P.tvActionFailed then return end
+ if InCombatLockdown() then return end
  ClearOverrideBindings(owner)
- if not P.db then return end
+ if not P.db or P.tvActionFailed then return end
  if P.db.bindings.keyboard~='NONE' then SetOverrideBindingClick(owner,true,P.db.bindings.keyboard,toggle:GetName(),'LeftButton') end
  local key=P.db.bindings.channelKey
  if key and key~='NONE' then SetOverrideBinding(owner,true,key,'PADCHAT_CHANNEL') end
@@ -52,8 +52,25 @@ function P:ApplyOpenBindings()
  elseif mode=='xbox' and button~='PADBACK' and voice and voice.enabled and voice.pad=='SHARE' and voice.padMod=='NONE' then SetOverrideBindingClick(owner,true,'PADBACK',noop:GetName(),'LeftButton') end
 end
 local function bindOpen() P:ApplyOpenBindings();if P.ApplyVoiceBindings then P:ApplyVoiceBindings() end end
+local function pauseBindings()
+ if InCombatLockdown() then P.pausePending=true;return end
+ P.pausePending=nil
+ if P.AbortDirectVoice then P:AbortDirectVoice() else P:PTTReleaseFocus() end
+ if P.keyboardOwner then P:Close() end
+ if P.pttOwner then
+  -- Only the non-sending probe and focus release remain for recovery.
+  ClearOverrideBindings(P.pttOwner)
+  SetOverrideBindingClick(P.pttOwner,true,'CTRL-SHIFT-F2','PadChatVoiceProbe')
+  SetOverrideBindingClick(P.pttOwner,true,'CTRL-SHIFT-F11','PadChatPTTFinish')
+ end
+ bindOpen()
+end
 P.openBindingOwner=owner
-owner:SetScript('OnUpdate',function(_,dt) if P.db and not P.conflictingAddon then P:PollOpeningChord(dt) end
+owner:SetScript('OnUpdate',function(_,dt)
+ if P.db and not P.conflictingAddon then
+  if P.PollNumberAdjust then P:PollNumberAdjust() end
+  P:PollOpeningChord(dt)
+ end
  -- Release the hidden edit box if its companion disappears mid-handoff.
  if P.directVoiceDeadline and GetTime()>P.directVoiceDeadline then P:AbortDirectVoice() end
  if P.voiceProbeDeadline and GetTime()>P.voiceProbeDeadline then P.voiceProbeDeadline=nil;P:PTTReleaseFocus() end
@@ -94,8 +111,15 @@ SlashCmdList.PADCHATVOICE=function(text)
  else P:Print('Open: /padchat. Voice binding and microphone: /padchat voice.') end
 end
 for _,event in ipairs({'ADDON_LOADED','PLAYER_LOGIN','PLAYER_LOGOUT','PLAYER_REGEN_DISABLED','PLAYER_REGEN_ENABLED','PLAYER_ENTERING_WORLD','GAME_PAD_ACTIVE_CHANGED','GAME_PAD_CONNECTED','GAME_PAD_DISCONNECTED','GROUP_ROSTER_UPDATE','DISPLAY_SIZE_CHANGED','UI_SCALE_CHANGED','ADDON_ACTION_BLOCKED','ADDON_ACTION_FORBIDDEN'}) do owner:RegisterEvent(event) end
+owner:RegisterEvent('PLAYER_LEAVING_WORLD')
 owner:SetScript('OnEvent',function(_,event,addon,blockedFunction)
  if P.conflictingAddon then return end
+ if event=='GAME_PAD_DISCONNECTED' or event=='PLAYER_LEAVING_WORLD' then P.numberInputSuspended=true
+ elseif event=='GAME_PAD_CONNECTED' or event=='GAME_PAD_ACTIVE_CHANGED' or event=='PLAYER_ENTERING_WORLD' then P.numberInputSuspended=nil end
+ if P.EndNumberAdjust and (event=='GAME_PAD_DISCONNECTED' or event=='PLAYER_LEAVING_WORLD'
+  or event=='PLAYER_REGEN_DISABLED' or event=='PLAYER_REGEN_ENABLED' or event=='GAME_PAD_ACTIVE_CHANGED') then
+  P:EndNumberAdjust()
+ end
  if event=='ADDON_LOADED' and addon==name then P:InitDB()
  elseif event=='PLAYER_LOGIN' then
   local loaded=C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
@@ -116,14 +140,17 @@ owner:SetScript('OnEvent',function(_,event,addon,blockedFunction)
   P:RefitPanels()
   if P.cleanupPending then P.cleanupPending=nil;ClearOverrideBindings(P.keyboardOwner);P.sendButton:Hide() end
   if P.optionOwner then ClearOverrideBindings(P.optionOwner) end
-  bindOpen()
+  if P.pausePending then pauseBindings() else bindOpen() end
  elseif event=='PLAYER_ENTERING_WORLD' or event=='GAME_PAD_ACTIVE_CHANGED' or event=='GAME_PAD_CONNECTED' or event=='GAME_PAD_DISCONNECTED' or event=='GROUP_ROSTER_UPDATE' then C_Timer.After(.15,function() bindOpen();if P.db then P:InitMinimapButton();P:ControllerOnboarding() end end)
  elseif (event=='ADDON_ACTION_BLOCKED' or event=='ADDON_ACTION_FORBIDDEN') and addon==name then
   P.lastBlockedFunction=blockedFunction
   if P.r3Writing and type(blockedFunction)=='string' and blockedFunction:find('SetBinding',1,true) then
    P.r3ContextBlocked=true;P:Print('WoW declined the L2 + R3 binding. Voice remains available.');return
   end
-  P.tvActionFailed=true;P:Print('Keyboard paused after a blocked game action. Reload to retry.')
-  C_Timer.After(0,function() if not InCombatLockdown() then P:Close() end end)
+  if P.tvActionFailed then return end
+  P.tvActionFailed=true;P.directVoicePending=nil;P.bnKeyboardSend=nil
+  if P.EndNumberAdjust then P:EndNumberAdjust() end
+  P:Print('WoW blocked %s. PadChat paused. Reload the interface when safe.',blockedFunction or 'a game action')
+  C_Timer.After(0,pauseBindings)
  elseif event=='PLAYER_LOGOUT' and not P.searchField then P.db.draft=P:GetText() end
 end)

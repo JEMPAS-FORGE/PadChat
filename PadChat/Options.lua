@@ -112,6 +112,30 @@ function P:BindingDescription()
  local button,modifier=self:ControllerOpenBinding()
  return self.db.bindings.keyboard,button and ((modifier and names[modifier]..' + ' or '')..names[button]) or 'None'
 end
+local ours={PADCHAT_TOGGLE=true,PADCHAT_CHANNEL=true,PADCHAT_VOICE_R3=true,
+ PadChatToggle=true,PadChatVoiceKey=true,PadChatShare=true}
+function P:BindingConflicts(key)
+ local results,seen={},{}
+ if not key or key=='NONE' or not GetBindingAction then return results end
+ local function inspect(ctx)
+  for _,over in ipairs({false,true}) do
+   local ok,action
+   if ctx then ok,action=pcall(GetBindingAction,key,over,ctx)
+   else ok,action=pcall(GetBindingAction,key,over) end
+   if ok and type(action)=='string' and action~='' and not seen[action] then
+    seen[action]=true
+    local name=action:match('^CLICK ([^:]+):') or action
+    if not ours[name] and not name:match('^PadChatSettingsActionPAD[A-Z0-9]+$') then
+     results[#results+1]=action
+    end
+   end
+  end
+ end
+ inspect()
+ local ctx=Enum and Enum.BindingContext and Enum.BindingContext.GamepadModeInGameCore
+ if ctx and key:find('PAD',1,true) then inspect(ctx) end
+ return results
+end
 function P:BindingWarning()
  local s=self.db.bindings;local button,modifier=self:ControllerOpenBinding();local warnings={}
  if button=='PADSOCIAL' or button=='PADBACK' and self:ControllerBindingMode()=='xbox' then
@@ -121,9 +145,8 @@ function P:BindingWarning()
  if modifier then warnings[#warnings+1]='Hold '..names[modifier]..' first, then press '..names[button]..'. The button alone keeps its WoW action.' end
  if GetBindingAction then
   for _,key in pairs({s.keyboard,(self:ControllerBindingKey(button,modifier)),(self:ChannelBinding(s)),s.channelKey}) do
-   local action=key~='NONE' and GetBindingAction(key,false)
-   if action and action~='' and action~='PADCHAT_TOGGLE' and not action:find('PadChat',1,true) then
-    warnings[#warnings+1]=key..' is already assigned to '..action..'. PadChat will override it while enabled.'
+   for _,action in ipairs(self:BindingConflicts(key)) do
+    warnings[#warnings+1]=key..' is already assigned to '..action..'.'
    end
   end
  end
@@ -156,7 +179,7 @@ function P:PollOpeningChord(dt)
  local button,modifier=self:ControllerOpenBinding()
  self.openPoll=(self.openPoll or 0)+dt;if self.openPoll<.03 then return end;self.openPoll=0
  local focus=GetCurrentKeyBoardFocus()
- local search=focus and self:FindSearchField(focus)
+ local search=focus and self:FindKeyboardField(focus)
  if self.WatchVoiceSearchBox and (search or self.CanDictateToField and self:CanDictateToField(focus)) then self:WatchVoiceSearchBox(focus) end
  if not button or not modifier and not search then
   self.openPrimaryDown=nil;self.openDevice=nil;self.openSearchBox=nil;self.openPoll=0;return

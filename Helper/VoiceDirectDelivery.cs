@@ -56,7 +56,7 @@ partial class VoicePTT {
    if(match.Success&&match.Groups[1].Value=="ISSUED"){
     directVoiceResult="direct-send-issued";recognizedForRecovery="";bool field=command!=null&&command.StartsWith("/search ",StringComparison.Ordinal);
     bool whisper=label=="Battle.net whisper"||label=="Character whisper";
-    Status(field?(whisper?"Whisper submitted: ":"Text entered: ")+text:"Send requested to "+label+": "+text,4500);
+    Status(field?(whisper?"Whisper submitted: ":label=="PadChat draft"?"Added to draft. Choose Send when ready.\n":"Text entered: ")+text:"Send requested to "+label+": "+text,4500);
    }else{
     directVoiceResult=match.Success&&match.Groups[1].Value=="ERROR"?"direct-api-rejected":match.Success&&match.Groups[1].Value=="REFUSED"?"direct-send-refused":"direct-ack-missing";
     RetainUnsent(!match.Success||match.Groups[1].Value!="REFUSED");recognizedForRecovery="";

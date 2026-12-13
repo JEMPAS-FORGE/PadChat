@@ -39,7 +39,8 @@ function P:BNetVoiceRoute(id,generation)
  if not entry or entry.generation~=generation then return nil,'Choose the Battle.net reply again' end
  local info=account(entry.id)
  if not info or info.battleTag~=entry.tag then return nil,'Battle.net recipient changed; choose the reply again' end
- if not info.gameAccountInfo or not info.gameAccountInfo.isOnline then return nil,'That Battle.net friend is offline' end
+ -- A Battle.net app conversation can have no active game account. The
+ -- account identity is pinned above; SendWhisper decides reachability.
  return '/bnw '..entry.id..'.'..entry.generation,'Battle.net: '..entry.tag
 end
 function P:ParseBNetVoiceRoute(command)

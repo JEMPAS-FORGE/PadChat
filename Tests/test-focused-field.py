@@ -88,6 +88,10 @@ for setup, words, expected in [
     ("b=native('ABC xyz');b.caret=4", "two ", "ABC two xyz"),
     ("b=native('line one\\nline two')", "three", "line one\nline two three"),
     ("b=native('');b.numeric=true", "123", "123"),
+    ("b=native('');AuctionatorShoppingFrame={SearchOptions={SearchString=b}}", "Copper ore.", "Copper ore"),
+    ("b=native('');AuctionatorCancellingFrame={SearchFilter=b}", "Ore 1.5!", "Ore 1.5"),
+    ("b=native('');BrowseName=b", "Ore?", "Ore"),
+    ("b=native('')", "Copper ore.", "Copper ore."),
 ]:
     lua.execute(setup+";probe()")
     stage(words)

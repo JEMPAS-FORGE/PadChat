@@ -28,6 +28,8 @@ function P:InitDB()
  if type(self.db.draft)~='string' or #self.db.draft>1000 or self.db.draft:find('[%z\1-\8\11\12\14-\31]') then self.db.draft='' end
  self:InitOptions()
  self.model=self:NewModel(self.db.draft);self.open=false
+ -- A saved draft has no reliable recipient after login or reload.
+ self.draftRoute=self.db.draft:match('%S') and 'restored' or nil
 end
 function P:IsOpen() return self.open end
 function P:GetText() return self.model and self.model.text or '' end

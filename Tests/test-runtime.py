@@ -65,7 +65,7 @@ ChatFrameUtil={
  end,
 }
 ''')
-for name in ['Core','Model','Options','VoiceOptions','VoiceSetup','Minimap','Layout','UI','BNetWhispers','VoicePTT','Invites','Events']:
+for name in ['Core','Model','Numbers','Options','VoiceOptions','VoiceSetup','Minimap','Layout','UI','BNetWhispers','VoicePTT','Invites','Events']:
  l.execute((root/'PadChat'/f'{name}.lua').read_text(encoding='utf-8-sig'),'PadChat',l.globals().P)
 l.execute('''
 P:InitDB();P.openBindingOwner.scripts.OnEvent(P.openBindingOwner,'PLAYER_LOGIN');P:Open();assert(P.open)

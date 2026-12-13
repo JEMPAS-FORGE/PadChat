@@ -45,7 +45,7 @@ partial class VoicePTT {
    }
    probeOwned=value;probeToken=token;microphoneTest=test;probeRecover=recover;
    if(!test&&!recover&&destination==""){probeStage=0;phase="idle";RestoreProbeClipboard();ReleaseOwnedVoiceTransport();Status("Chat unavailable: "+destinationLabel+"\nTap PTT to choose another channel.",5000);return;}
-   if(!probeResult){recordingCommand=destination;recordingLabel=destinationLabel;}
+   if(!probeResult){recordingHints=HintProfile(ref destinationLabel);recordingCommand=destination;recordingLabel=destinationLabel;}
 
    if(probeResult&&!test){RestoreProbeClipboard();probeStage=0;phase="idle";Bridge(0x7A);Status("Microphone test finished; nothing sent.",4000);return;}
    string state=probeResult?"test":!voiceEnabled?"disabled":ready?"ready":"loading";

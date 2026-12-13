@@ -15,8 +15,8 @@ partial class VoicePTT {
   }
   return true;
  }
- static void WriteVocabulary() {
-  if(worker!=null&&!worker.HasExited){worker.StandardInput.WriteLine(json.Serialize(new{cmd="vocabulary",text=voiceVocabulary}));worker.StandardInput.Flush();}
+ static void WriteVocabulary(string profile="Manual") {
+  if(worker!=null&&!worker.HasExited){worker.StandardInput.WriteLine(json.Serialize(new{cmd="vocabulary",text=SessionTerms(profile,voiceVocabulary)}));worker.StandardInput.Flush();}
  }
  static void RecoverMicrophone() {
   // One fresh backend after a physical recording fails. It re-enumerates inputs

@@ -1,5 +1,7 @@
 # Build the Forever preview
 
+Run python Tests/fetch-ui-fixtures.py once to cache seven hash-verified Gethe/wow-ui-source test inputs. Build the package before running run-tests.py. The context tests load the compiled helper in Payload/App. Run test-package.py against the completed package.
+
 Use Windows x64, Python 3.12 and .NET Framework 4.8 csc.exe. No personal game
 
 installation is modified. Set PADCHAT_BACKEND_INPUT to an extracted App folder

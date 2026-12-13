@@ -1,1 +1,1 @@
-Preview 18 covers Forever 1.60.1.71139, interface 16001. See RELEASE-VALIDATION.json in the matching source archive for automated and isolated package results. Physical controller gestures, live loot, field entry, whisper delivery and a real reboot require in-game or device testing.
+Preview 19 covers Forever 1.60.1.71346, interface 16001. See RELEASE-VALIDATION.json in the matching source archive for automated and isolated package results. Physical controller gestures, live loot, field entry, whisper delivery and a real reboot require in-game or device testing.

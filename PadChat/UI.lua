@@ -29,6 +29,13 @@ function P:FindSearchField(focus)
  end
  return field,label
 end
+function P:FindKeyboardField(box)
+ if box and self.NumberField then
+  local number=self:NumberField(box)
+  if number then return box,number.label,number end
+ end
+ return self:FindSearchField(box)
+end
 function P:OpenSearch()
  if self.open then return end
  local box=self:FindSearchField(GetCurrentKeyBoardFocus())
@@ -39,13 +46,25 @@ function P:SearchFieldReady()
  local field=self.searchField
  local focus=GetCurrentKeyBoardFocus()
  return field and not InCombatLockdown() and (not focus or focus==self.pttBox)
-  and self:FindSearchField(field.box)==field.box and searchText(field.box)==field.original
+  and (field.number and self:CurrentNumberField(field.number) or not field.number
+   and self:FindSearchField(field.box)==field.box and searchText(field.box)==field.original)
 end
 function P:ApplySearchField()
  if not self.open or not self.searchField or InCombatLockdown() or self.tvActionFailed then return end
  if not self:SearchFieldReady() then self:Close();return end
  local field,text=self.searchField,self:GetText()
  if not self.model:Accepts(text) then return end
+ if field.number then
+  local now=self:CurrentNumberField(field.number)
+  local value=tonumber(text)
+  if not now then self:Close();return end
+  if not value or value<now.min or value>now.max then
+   self.preview:SetText('Enter a whole number from '..now.min..' to '..now.max..'.')
+   return
+  end
+  self:Close()
+  return self:WriteNumber(now,text)
+ end
  self:Close()
  if not InCombatLockdown() and not GetCurrentKeyBoardFocus()
   and self:FindSearchField(field.box)==field.box and searchText(field.box)==field.original then
@@ -69,18 +88,19 @@ end
 function P:BuildUI()
  if self.frame then return end
  local f=self.NewFrame('Frame','PadChatKeyboard',UIParent);self.frame=f
- f:SetSize(780,480);P:FitPanel(f,780,480,165);f:SetFrameStrata('DIALOG');f:EnableMouse(true)
+ f:SetSize(780,540);P:FitPanel(f,780,540,125);f:SetFrameStrata('DIALOG');f:EnableMouse(true)
  -- Escape uses WoW's normal special-frame handling. Hiding by any route must
  -- also release our temporary controller bindings and keep the draft.
  UISpecialFrames=UISpecialFrames or {};table.insert(UISpecialFrames,'PadChatKeyboard')
  f:SetScript('OnHide',function() if P.open then P:Close() end end)
- local bg=f:CreateTexture(nil,'BACKGROUND');bg:SetAllPoints();bg:SetTexture('Interface\\DialogFrame\\UI-DialogBox-Background');bg:SetAlpha(.98)
+ local bg=f:CreateTexture(nil,'BACKGROUND');bg:SetAllPoints();bg:SetColorTexture(.035,.054,.082,.98)
+ local paper=f:CreateTexture(nil,'ARTWORK');paper:SetPoint('TOPLEFT',18,-54);paper:SetSize(744,106);paper:SetColorTexture(.085,.125,.175,1)
  border(f,0,.58,.40,.15);border(f,4,.28,.18,.07)
  self.title=label(f,'PadChat',24);self.title:SetPoint('TOPLEFT',20,-17);self.title:SetTextColor(1,.82,.35)
- self.channel=label(f,'Say',18);self.channel:SetPoint('TOPRIGHT',-210,-20);self.channel:SetSize(230,24);self.channel:SetJustifyH('RIGHT');self.channel:SetTextColor(1,.82,.35)
+ self.channel=label(f,'Say',18);self.channel:SetPoint('TOPRIGHT',-210,-10);self.channel:SetSize(420,40);self.channel:SetJustifyH('RIGHT');self.channel:SetTextColor(.47,.94,.86)
  self.optionsButton=self.NewFrame('Button','PadChatOptionsButton',f)
  self.optionsButton:SetSize(82,30);self.optionsButton:SetPoint('TOPRIGHT',-108,-12)
- local optionsFill=self.optionsButton:CreateTexture(nil,'BACKGROUND');optionsFill:SetAllPoints();optionsFill:SetColorTexture(.30,.22,.12,1)
+ local optionsFill=self.optionsButton:CreateTexture(nil,'BACKGROUND');optionsFill:SetAllPoints();optionsFill:SetColorTexture(.13,.19,.26,1)
  border(self.optionsButton,0,.58,.40,.15)
  local optionsText=label(self.optionsButton,'Options',16);optionsText:SetPoint('CENTER');optionsText:SetTextColor(1,.89,.66)
  self.optionsButton:SetScript('OnClick',function() P:ShowOptions() end)
@@ -90,7 +110,7 @@ function P:BuildUI()
  border(self.closeButton,0,.58,.40,.15)
  local closeText=label(self.closeButton,'Close',16);closeText:SetPoint('CENTER');closeText:SetTextColor(1,.89,.66)
  self.closeButton:SetScript('OnClick',function() P:Close() end)
- self.preview=label(f,'',20);self.preview:SetPoint('TOPLEFT',20,-56);self.preview:SetSize(740,44);self.preview:SetJustifyH('LEFT')
+ self.preview=label(f,'',18);self.preview:SetPoint('TOPLEFT',30,-56);self.preview:SetSize(720,102);self.preview:SetJustifyH('LEFT')
  self.keys={}
  for row=1,5 do
   self.keys[row]={}
@@ -98,16 +118,16 @@ function P:BuildUI()
    local b=self.NewFrame('Button',nil,f);b:SetSize(58,49)
    b.fill=b:CreateTexture(nil,'BACKGROUND');b.fill:SetAllPoints()
    border(b,0,.48,.32,.12)
-   b.text=label(b,'',22);b.text:SetPoint('CENTER')
+   b.text=label(b,'',row==1 and 17 or row==5 and 18 or 22);b.text:SetPoint('CENTER')
    b:SetScript('OnClick',function() P.model.row=row;P.model.col=col;P:Act('select') end)
    self.keys[row][col]=b
   end
  end
  -- The last key ends 377 units below the top. Reserve a separate footer
  -- rather than drawing instructions behind those buttons.
- self.hint=label(f,'D-pad / stick: move   X: select   Square: delete   Triangle: space',15);self.hint:SetPoint('TOP',0,-396);self.hint:SetSize(740,20);self.hint:SetTextColor(.85,.73,.50)
- self.hint2=label(f,'L1: channel   R1: words   L2: shift   R2: 123   Options: send   Circle: close',14);self.hint2:SetPoint('TOP',0,-420);self.hint2:SetSize(740,20);self.hint2:SetTextColor(.85,.73,.50)
- self.keyboardHint=label(f,'Keyboard / mouse: click keys   F9: toggle   Esc or Close: close (keeps draft)',14);self.keyboardHint:SetPoint('TOP',0,-444);self.keyboardHint:SetSize(740,20);self.keyboardHint:SetTextColor(.85,.73,.50)
+ self.hint=label(f,'D-pad / stick: move   X: select   Square: delete   Triangle: space',15);self.hint:SetPoint('TOP',0,-456);self.hint:SetSize(740,20);self.hint:SetTextColor(.86,.84,.78)
+ self.hint2=label(f,'L1: channel   R1: words   L2: shift   R2: 123   Options: send   Circle: close',14);self.hint2:SetPoint('TOP',0,-480);self.hint2:SetSize(740,20);self.hint2:SetTextColor(.86,.84,.78)
+ self.keyboardHint=label(f,'Keyboard / mouse: click keys   F9: toggle   Esc or Close: close (keeps draft)',14);self.keyboardHint:SetPoint('TOP',0,-504);self.keyboardHint:SetSize(740,20);self.keyboardHint:SetTextColor(.86,.84,.78)
  self.sendButton=self.NewFrame('Button','PadChatSend',nil,'SecureActionButtonTemplate')
  self.sendButton:SetAttribute('type','macro');self.sendButton:RegisterForClicks('AnyUp')
  -- Match the registered release phase regardless of the player's combat
@@ -168,6 +188,36 @@ function P:BuildUI()
  end)
  f:Hide()
 end
+local function routeKey(command)
+ if not command then return 'unavailable' end
+ return command..'|'..(P:ChannelIdentity(command) or '')
+end
+function P:RefreshDestination()
+ local command,destination=self:VoiceDestination()
+ local route=routeKey(command)
+ if self.displayRoute~=route then self.routeConfirm=nil end
+ self.displayRoute=route
+ if not self:GetText():match('%S') then
+  self.draftRoute=nil;self.routeConfirm=nil
+ elseif not self.draftRoute and not self:GetText():match('^%s*/') then self.draftRoute=route end
+ self.channel:SetText(destination or 'Unavailable channel')
+end
+function P:ConfirmDraftRoute()
+ local command,label=self:VoiceDestination()
+ local route=routeKey(command)
+ if not command then
+  self:RefreshDestination();self:VoiceChannelNotice(label or 'Choose another channel.');return false
+ end
+ if self.displayRoute==route and self.draftRoute==route then return true end
+ local confirm=self.routeConfirm
+ self:RefreshDestination()
+ if confirm and confirm.route==route and confirm.text==self:GetText() and GetTime()<confirm.untilTime then
+  self.draftRoute=route;self.routeConfirm=nil;return true
+ end
+ self.routeConfirm={route=route,text=self:GetText(),untilTime=GetTime()+6}
+ self:VoiceChannelNotice('Destination changed to '..label..'. Nothing sent.\nPress Send again within 6 seconds to confirm.')
+ return false
+end
 function P:Refresh()
  if not self.frame then return end
  local search=self.searchField
@@ -175,24 +225,43 @@ function P:Refresh()
  self.hint:SetText('D-pad / stick: move   '..first)
  self.hint2:SetText(search and 'R1: words   L2: shift   R2: 123   Options / Start: apply   Circle / B: cancel' or second)
  if not search then self.db.draft=self:GetText() end
- self.preview:SetText(self:GetText()=='' and (search and 'Type or dictate your search' or 'Choose a letter or a ready word...') or self:GetText())
+ local words=self:GetText()
+ if self.voiceDraft and words~=self.voiceDraft.before then self.voiceDraft.cancelled=true end
+ self.preview:SetText(words=='' and (search and 'Type or dictate your search' or 'Type here or hold push-to-talk to draft a message.') or words)
+ if words=='' then self.preview:SetTextColor(.72,.82,.92) else self.preview:SetTextColor(1,.98,.90) end
  self.keyboardHint:SetText(search and 'Type and apply, or hold push-to-talk to fill this field. Use the game’s Search button to submit.'
-  or 'Keyboard / mouse: click keys   '..self.db.bindings.keyboard..': toggle   Esc or Close: close (keeps draft)')
+  or 'Close keeps your draft. Choose Send when ready.')
+ if search and search.number then
+  self.preview:SetText((self:GetText()=='' and 'Enter a number' or self:GetText())..
+   (self.model.replaceNumber and '     First digit replaces this value' or ''))
+  self.hint:SetText('D-pad: move    Cross / A: select    Square / X: delete    Triangle / Y: clear')
+  self.hint2:SetText('L1 / R1: -1 / +1    Options / Start: apply    Circle / B: cancel')
+  self.keyboardHint:SetText('Apply changes the number only. Check the total in WoW before confirming.')
+ end
  if search then self.channel:SetText(search.label)
  else
-  local _,destination=self:VoiceDestination()
-  self.channel:SetText(destination or 'Unavailable channel')
+  self:RefreshDestination()
  end
  local rows=self.model:Rows(search and {} or self.db.words)
+ if not search and self.db.voiceOptions and self.db.voiceOptions.enabled then
+  local undo=self.model.voiceUndo
+  local shoulder=self:ControllerBindingMode()=='sony' and 'R1' or 'RB'
+  local hint=undo and ('Draft only    '..shoulder..' then Select to undo voice') or 'Hold PTT to add words. Send when ready.'
+  self.keyboardHint:SetText(hint..'     '..#words..' / 220 bytes')
+  self.keyboardHint:SetTextColor(.47,.94,.86)
+ else self.keyboardHint:SetTextColor(.85,.80,.69) end
  for r=1,5 do for c=1,10 do
   local b=self.keys[r][c];local key=rows[r][c]
   if key then
-   local width=r==5 and (740-8*(#rows[r]-1))/#rows[r] or r==1 and 140 or 58
+   local width=self.model.numeric and 158 or r==5 and (740-8*(#rows[r]-1))/#rows[r] or r==1 and 140 or 58
    local total=#rows[r]*(width+8)-8
-   b:SetSize(width,49);b:ClearAllPoints();b:SetPoint('TOPLEFT',(780-total)/2+(c-1)*(width+8),-112-(r-1)*54)
+   b:SetSize(width,49);b:ClearAllPoints();b:SetPoint('TOPLEFT',(780-total)/2+(c-1)*(width+8),-172-(r-1)*54)
+   b.text:SetSize(width-6,46)
    b.text:SetText(key.label)
    if self.model.row==r and self.model.col==c then b.fill:SetColorTexture(1,.76,.23,1);b.text:SetTextColor(.12,.06,.01)
-   else b.fill:SetColorTexture(.30,.22,.12,1);b.text:SetTextColor(1,.89,.66) end
+   elseif key.action=='send' or key.action=='apply' or key.action=='undoVoice' then
+    b.fill:SetColorTexture(.035,.31,.30,1);b.text:SetTextColor(.88,1,.98)
+   else b.fill:SetColorTexture(.115,.165,.235,1);b.text:SetTextColor(.96,.94,.86) end
    b:Show()
   else b:Hide() end
  end end
@@ -204,7 +273,7 @@ function P:Refresh()
   self.preview:SetText(table.concat(names,'\n'));self.preview:SetHeight(250)
   for r=1,5 do for c=1,10 do self.keys[r][c]:Hide() end end;self.sendButton:Hide()
  else
-  self.preview:SetHeight(44)
+  self.preview:SetHeight(102)
   local send=self.keys[5][5];self.sendButton:ClearAllPoints();self.sendButton:SetPoint('TOPLEFT',send,'TOPLEFT');self.sendButton:SetSize(send:GetSize())
   if self.open and not search then self.sendButton:Show() else self.sendButton:Hide() end
  end
@@ -215,18 +284,29 @@ function P:Refresh()
 end
 function P:Open(searchBox)
  if self.open then return end
- if InCombatLockdown() or self.tvActionFailed then self:Print('Open the keyboard outside combat. Voice typing remains separate.');return end
+ if self.tvActionFailed then self:Print('PadChat paused after a blocked action. Reload the interface when safe.');return end
+ if InCombatLockdown() then self:Print('Open the keyboard outside combat. Voice typing remains separate.');return end
  local focus=GetCurrentKeyBoardFocus()
- local box,label
- if searchBox or focus then box,label=self:FindSearchField(searchBox or focus) end
+ if self.AdjustingNumber then
+  local adjusting,stale=self:AdjustingNumber()
+  self:EndNumberAdjust()
+  if stale then return end
+  searchBox=searchBox or adjusting
+ end
+ local box,label,number
+ if searchBox or focus then box,label,number=self:FindKeyboardField(searchBox or focus) end
  if (focus and focus~=box) or (searchBox and box~=searchBox) then self:Print('Finish the current text box first.');return end
  if box then
   local text=searchText(box)
   if focus==box then box:ClearFocus() end
-  if GetCurrentKeyBoardFocus() or self:FindSearchField(box)~=box or searchText(box)~=text then return end
-  self.searchField={box=box,label=label,original=text,chatModel=self.model}
+  if GetCurrentKeyBoardFocus() or self:FindKeyboardField(box)~=box or searchText(box)~=text
+   or (number and not self:CurrentNumberField(number)) then return end
+  self.searchField={box=box,label=label,original=text,chatModel=self.model,number=number}
   self.model=self:NewModel(text)
   self.model.search=true
+  if number then
+   self.model.numeric=true;self.model.replaceNumber=text~='';self.model.row=2;self.model.col=2
+  end
   local bytes,letters=box:GetMaxBytes(),box:GetMaxLetters()
   self.model.maxBytes=bytes>0 and bytes or nil
   self.model.maxLetters=letters>0 and letters or nil
@@ -248,6 +328,9 @@ function P:Open(searchBox)
  self:Refresh()
 end
 function P:Close()
+ if self.voiceDraft then self.voiceDraft.cancelled=true end
+ if self.model then self.model.voiceUndo=nil end
+ self.routeConfirm=nil
  self.open=false;self.repeatAction=nil;self.invitePicking=nil;self.inviteBattleNet=nil
  if self.searchField then self.model=self.searchField.chatModel;self.searchField=nil end
  if self.frame then self.frame:Hide() end
@@ -256,6 +339,22 @@ end
 function P:Act(action)
  if not self.open or InCombatLockdown() then return end
  if self.searchField and not self:SearchFieldReady() then self:Close();return end
+ if self.model.numeric then
+  if action=='select' then
+   local key=self.model.rows[self.model.row][self.model.col]
+   if key.action then action=key.action end
+  end
+  if action=='channel' or action=='less' or action=='suggest' or action=='more' then
+   local delta=(action=='less' or action=='channel') and -1 or 1
+   local bounds=self:CurrentNumberField(self.searchField.number)
+   if not bounds then self:Close();return end
+   local value=(tonumber(self:GetText()) or 0)+delta
+   if value>=bounds.min and value<=bounds.max then self.model.replaceNumber=nil;self:SetText(tostring(value)) end
+   return
+  elseif action=='space' or action=='clear' then self.model.replaceNumber=nil;self:SetText('');return
+  elseif action=='apply' then self:ApplySearchField();return
+  elseif action=='symbols' or action=='shift' then return end
+ end
  if self.invitePicking then
   if action=='close' then self.invitePicking=nil
   elseif action=='up' or action=='down' then self.inviteIndex=math.max(1,math.min(#self.inviteChoices,self.inviteIndex+(action=='up' and -1 or 1)))
@@ -267,7 +366,13 @@ function P:Act(action)
   elseif action=='down' then self.model:Move(0,1)
   elseif action=='select' then
    local picked=self.model:Select(GetTime())
-   if picked=='invite' then self:ChooseInvite()
+   if picked=='undoVoice' then
+    local undo=self.model.voiceUndo
+    if undo and self:GetText()==undo.after then
+     self.model.voiceUndo=nil;self.draftRoute=undo.route;self.routeConfirm=nil
+     self:SetText(undo.before);return
+    end
+   elseif picked=='invite' then self:ChooseInvite()
    elseif picked=='apply' then self:ApplySearchField();return
    elseif picked=='clear' then self:SetText('')
    elseif picked=='options' then self:ShowOptions();return
@@ -277,7 +382,12 @@ function P:Act(action)
   elseif action=='shift' then self.model.shift=not self.model.shift
   elseif action=='symbols' then self.model.numbers=not self.model.numbers
   elseif action=='suggest' then self.model.row=1;self.model.col=1
-  elseif action=='channel' and not self.searchField then self:CycleVoiceChannel()
+  elseif action=='channel' and not self.searchField then
+   if self.voiceDraft then self.voiceDraft.cancelled=true end
+   -- An explicit keyboard cycle can move a public draft immediately.
+   local public=self.draftRoute=='/s|' or self.draftRoute=='/y|'
+   self:CycleVoiceChannel(true)
+   if public then self.draftRoute=self.displayRoute end
   elseif action=='close' then self:Close();return end
  end
  self:Refresh()
@@ -292,6 +402,8 @@ end
 function P:PrepareSend()
  self.justSent=false;self.bnKeyboardSend=nil
  if InCombatLockdown() then return end
+ self.sendButton:SetAttribute('macrotext','')
+ if self.tvActionFailed then return end
  local draft=self:GetText()
  if self.open and not self.searchField and not self.invitePicking and draft:match('^%s*/') then
   self.sendButton:SetAttribute('macrotext','')
@@ -310,6 +422,8 @@ function P:PrepareSend()
    return
   end
  end
+ if self.open and not self.searchField and not self.invitePicking and not draft:match('^%s*/') and draft:match('%S')
+  and not self:ConfirmDraftRoute() then return end
  if not self.searchField and self:PrepareBNetKeyboardSend() then self.sendButton:SetAttribute('macrotext','');return end
  self.sendButton:SetAttribute('macrotext',self.open and self:BuildMacroText() or '')
 end

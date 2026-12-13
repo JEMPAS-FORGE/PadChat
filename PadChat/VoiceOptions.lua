@@ -50,6 +50,7 @@ function P:InitVoiceOptions()
  if s.pad=='NONE' then s.padMod='NONE' end
  if s.startup~='ON' and s.startup~='OFF' then s.startup='KEEP' end
  s.vocabulary=type(s.vocabulary)=='string' and s.vocabulary or '';if #s.vocabulary>600 or s.vocabulary:find('[%c/;|]') then s.vocabulary='' end
+ s.autoHints=s.autoHints~=false
  s.enabled=s.enabled~=false;s.review=s.review==true;self.db.voiceOptions=s
 end
 function P:VoiceBindingKey(s)
@@ -274,7 +275,7 @@ function P:RefreshR3Context()
  if C_KeyBindings.GetBindingContextForAction(voiceR3)~=context or C_KeyBindings.GetBindingContextForAction(ping)~=context then return end
  local s=self.db.voiceOptions
  local wanted
- if s and s.enabled and s.pad=='RSTICK' and s.padMod=='LTRIGGER' then
+ if not self.tvActionFailed and s and s.enabled and s.pad=='RSTICK' and s.padMod=='LTRIGGER' then
   if not C_KeyBindings.IsBindingContextActive(context) then return end
   if GetBindingAction('PADRSTICK',false,context)==ping then
    wanted=self:ControllerBindingKey('PADRSTICK','PADLTRIGGER')
@@ -310,19 +311,90 @@ function P:RefreshR3Context()
 end
 local r3Owner=P.NewFrame('Frame')
 local r3OverrideKey
+-- Forever can hold its native left crossbar modifier while keyboard Shift
+-- stays up. Observe the physical trigger without installing handlers on
+-- Blizzard's ping frames or intercepting the controller's other buttons.
+local physicalOwner=P.NewFrame('Frame',nil,nil,'SecureHandlerStateTemplate')
+local armed,driverInstalled,waitForRelease=false,false,false
+local function releasePhysical()
+ if armed and not InCombatLockdown() then ClearOverrideBindings(physicalOwner) end
+ armed=false
+end
+local function updatePhysical()
+ if InCombatLockdown() or not r3OverrideKey then return end
+ local left=IsKeyDown('PADLTRIGGER')
+ if waitForRelease then
+  if not left and not IsKeyDown('PADRSTICK') then waitForRelease=false end
+  return
+ end
+ if not left and not armed then return end
+ local stick=IsKeyDown('PADRSTICK')
+ if not left and not stick then releasePhysical();return end
+ local ctx=Enum.BindingContext.GamepadModeInGameCore
+ local manager=GamepadSharedUtility and GamepadSharedUtility.InputBindingManager
+ local s=P.db and P.db.voiceOptions
+ local focus=GetCurrentKeyBoardFocus()
+ if not s or not s.enabled or s.pad~='RSTICK' or s.padMod~='LTRIGGER'
+  or P.tvActionFailed or P.conflictingAddon or not manager or not manager.IsOnlyCoreBindingSetActive
+  or not manager:IsOnlyCoreBindingSetActive() or not C_KeyBindings.IsBindingContextActive(ctx)
+  or (focus and focus~=P.pttBox and not (P.CanDictateToField and P:CanDictateToField(focus)))
+  or P:IsOpen() or P.voiceCapture
+  or (P.optionsFrame and P.optionsFrame:IsShown()) or (P.voiceOptionsFrame and P.voiceOptionsFrame:IsShown())
+  or IsKeyDown('PADRTRIGGER') or GetBindingAction('PADRSTICK',false,ctx)~=ping
+  or GetBindingAction(r3OverrideKey,true,ctx)~=voiceR3 then
+  releasePhysical();return
+ end
+ if armed or stick or GetBindingAction('PADRSTICK',true,ctx)~=ping then return end
+ SetOverrideBinding(physicalOwner,true,'PADRSTICK',voiceR3)
+ armed=true
+end
+function P:VoiceR3Up()
+ if armed and not IsKeyDown('PADLTRIGGER') then releasePhysical() end
+end
+physicalOwner:RegisterEvent('PLAYER_LEAVING_WORLD')
+physicalOwner:RegisterEvent('GAME_PAD_DISCONNECTED')
+physicalOwner:RegisterEvent('PLAYER_REGEN_DISABLED')
+physicalOwner:SetScript('OnEvent',function()
+ releasePhysical()
+ waitForRelease=true
+end)
+-- Observe the native trigger edge before another button can arrive in the
+-- same frame. Polling covers clients without this callback and lost releases.
+local registeredMode
+local function crossbarChanged(_,side)
+ if r3OverrideKey and (side=='left' or side=='right') then updatePhysical() end
+end
 local function syncR3Override(key)
+ if key and IsKeyDown and RegisterStateDriver and GamepadMode and registeredMode~=GamepadMode
+  and GamepadMode.RegisterCrossBarModifierStateChanged then
+  if pcall(GamepadMode.RegisterCrossBarModifierStateChanged,crossbarChanged,physicalOwner) then
+   registeredMode=GamepadMode
+  end
+ end
  if r3OverrideKey==key then return end
  local previous=r3OverrideKey
  r3OverrideKey=key
  if previous then ClearOverrideBindings(r3Owner) end
  -- Mirror the gameplay binding on the temporary route, on both edges.
  if key then SetOverrideBinding(r3Owner,true,key,voiceR3) end
+ releasePhysical()
+ if key and IsKeyDown and RegisterStateDriver then
+  if not driverInstalled then
+   physicalOwner:SetAttribute('_onstate-combat',[[if newstate=='active' then self:ClearBindings() end]])
+   RegisterStateDriver(physicalOwner,'combat','[combat] active; inactive')
+   driverInstalled=true
+  end
+  physicalOwner:SetScript('OnUpdate',updatePhysical)
+ else
+  physicalOwner:SetScript('OnUpdate',nil)
+ end
 end
 function P:ApplyVoiceBindings()
  if InCombatLockdown() then return end
  ClearOverrideBindings(voiceOwner)
  local nativeKey=self:RefreshR3Context()
  syncR3Override(nativeKey)
+ if self.tvActionFailed then return end
  -- Recheck at PLAYER_LOGIN, once native bindings are loaded, and after
  -- opening-binding changes. Only unchecked new defaults may be reselected.
  local initial=self.db and self.db.voiceOptions

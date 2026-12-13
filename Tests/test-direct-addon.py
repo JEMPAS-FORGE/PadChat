@@ -12,6 +12,7 @@ function GetCurrentKeyBoardFocus() return focus end
 function InCombatLockdown() return combat end
 function IsInGroup() return true end; function IsInRaid() return true end;function IsInGuild() return true end
 function GetChannelName(id) return id==4 and 4 or 0 end
+function GetChannelList() return 4,'General - Test',false end
 function SetOverrideBindingClick(owner,_,key,name) assert(not combat);bindings[key]=name end
 function SetOverrideBinding(owner,_,key,name) assert(not combat);bindings[key]=name end
 local F={};F.__index=F

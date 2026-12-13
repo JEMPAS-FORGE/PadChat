@@ -7,7 +7,7 @@ def method(name):
  while depth:
   depth+=(source[end]=='{')-(source[end]=='}');end+=1
  return source[start:end]
-methods='\n'.join(method(n) for n in ['bool ValidPrefix','bool IsCharacterName','string SpokenInvite','bool TryDestination','string Clean','void BeginDelivery','void AdvanceDelivery','void Cancel','void ReleaseOwnedVoiceTransport'])
+methods='\n'.join(method(n) for n in ['bool ValidPrefix','bool IsCharacterName','string SpokenInvite','bool TryDestination','string Clean','bool FitsDelivery','void BeginDelivery','void AdvanceDelivery','void Cancel','void ReleaseOwnedVoiceTransport'])
 harness=r'''
 using System;using System.Collections.Generic;using System.Text;using System.Text.RegularExpressions;
 partial class VoicePTT {

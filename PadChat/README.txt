@@ -1,12 +1,41 @@
-PadChat Preview 18 brings the controller keyboard, push-to-talk and channel shortcuts together under Options > Controls. Assign a keyboard or mouse shortcut alongside a controller combo. Turn off tap-to-cycle and assign a separate channel key if you prefer.
+PadChat 0.2.2 Preview 19 for WoW Forever
 
-With L2 + R3 configured for push-to-talk and tap-to-cycle enabled, tap R3 while holding L2 to cycle channels, or hold both to dictate. Plain R3 is reserved for WoW ping with this setup. The automatic PlayStation keyboard shortcut leaves the plain touchpad available for game prompts. Voice cleanup preserves focus on visible native panels such as Need/Greed.
+- Adjust supported quantities outside combat. Highlight a quantity, press Cross (PlayStation) or A (Xbox), then tap or hold D-pad Up or Down. Cross or A finishes. Circle or B restores the starting value where possible. Review the total and choose Buy or Post yourself.
+- Open the PadChat keyboard before speaking to build an editable draft. Dictate another phrase to add to it, or use R1 then Cross (RB then A) to undo the last phrase. Choose Send when ready. With the keyboard closed, normal push-to-talk still works.
+- Automatic WoW spelling hints adapt to trade, item searches, quests and dungeons. Your own vocabulary takes priority. You can turn automatic hints off under Options > Voice.
+- Voice prompts distinguish sending, drafting and filling a field. The updated helper stops oversized messages before sending and keeps up to 600 bytes for recovery in Help.
 
-Focus an editable field before dictating. Review Auction House text and activate Search yourself. Use a native whisper reply box for Battle.net or character whispers. The PadChat keyboard also supports slash emotes such as /lol.
+For voice, close WoW and install the matching Windows helper from https://github.com/JEMPAS-FORGE/PadChat/releases/tag/v0.2.2-preview.19. CurseForge installs the addon only.
 
-Voice can follow the Windows default recording device or use a saved named input. Close WoW and run the matching Windows installer for voice. The CurseForge ZIP updates the addon only.
+Tested offline for Forever 1.60.1.71346, interface 16001. Live controller timing, loot prompts, quantity fields and whisper delivery still need confirmation. WoW ping can overlap L2 + R3 in combat. Choose an unused shortcut under Controls if needed.
 
-Test scope: automated checks on Forever 1.60.1.71139, interface 16001. Physical R3 ping suppression, touchpad loot prompts, Auction House dictation and Battle.net delivery still await in-game confirmation.
+Automatic WoW hints
+
+The matching Windows helper uses seven general Warcraft terms by default. At the start of each recording, PadChat checks for item searches, Trade chat or a trading window, an open quest panel, or a dungeon or raid. It chooses a small spelling list for that activity. A focused item search takes priority. Number and Settings fields skip these extra terms. Your saved words always come first. Full custom lists may leave no room for additions.
+
+The hints guide recognition without replacing words in a finished message. They cannot guarantee the correct spelling. Check Options > Help > Voice diagnostics for the last requested profile. To return to the previous vocabulary behaviour, turn off Automatic WoW hints under Options > Voice and choose Save & reload UI.
+
+Voice drafts
+
+For fast chat, leave the keyboard closed and use your usual push-to-talk shortcut. To edit before sending, open the PadChat keyboard first. Hold push-to-talk, wait for READY, speak and release. If Review first is enabled, press push-to-talk again to accept the words into the draft. Dictate again to add another phrase. Spoken invitations here stay as draft text.
+
+To undo the last phrase immediately, press R1 then Cross on PlayStation or RB then A on Xbox. Editing or closing ends that undo. Check the destination, then choose Send or press Options / Start. Close keeps the draft. A changed destination may require a second confirmation.
+
+Spelling hints
+
+Open Options > Voice > Spelling hints. Choose a topic and review the words before applying. Add to mine appears when both sets fit. Replace mine replaces existing custom words when you save. Edit names and words lets you put your most important terms first. The counter estimates how many custom terms fit the speech engine's short prompt. Save and reload to apply. Hints can influence spelling but do not guarantee accuracy.
+
+Quantities and whole numbers
+
+Highlight a supported quantity using WoW's controller navigation. Press Cross / A to adjust it directly. When the adjustment hint appears, tap D-pad Up or Down to change by one, or hold to repeat. Cross / A finishes. Circle / B restores the starting value if still available. Changes update the field immediately. Moving away stops adjustment and leaves the current value in the field. Review the quantity and total before choosing Buy or Post yourself. If another shortcut owns these buttons, use the full number pad instead.
+
+Select the number box until the text cursor appears. Outside combat, use your keyboard shortcut to open the number pad. The first digit replaces the existing value. L1 and R1 step down and up. Select Apply or press Start to write the number. Circle cancels. To dictate directly, hold your saved voice shortcut, wait for READY and say one number such as "five" or "twenty five". Check the value and total in WoW before choosing Buy or Post yourself. With no field selected, dictation still goes to chat.
+
+This works with editable numeric boxes, including Auction House buy and sell quantities and standard numeric spinners. Some custom controls, sliders, stack split popups and protected fields do not expose an editable number box.
+
+While typing a draft, use the keyboard's channel control to change destinations. A quick voice tap or separate channel shortcut leaves the open draft alone. Check the destination before confirming a changed or recovered draft. If a numbered channel changes, select it again before sending.
+
+Options > Help includes Test controller buttons and Voice diagnostics. Close the controller test before dictating. If WoW blocks PadChat, wait until it is safe to reload the interface. Copy last failed message can recover text from the current helper session. Check chat first to avoid a duplicate. You can keep your current draft when recovering text.
 
 Focused-field dictation
 
@@ -14,7 +43,7 @@ Click an editable WoW text box, hold your usual push-to-talk shortcut, wait for 
 
 Field dictation works outside combat in ordinary editable boxes. Passwords, protected inputs and fields that close or change destinations during dictation are excluded.
 
-PadChat 0.2.2-preview.18 for WoW Forever
+PadChat 0.2.2-preview.19 for WoW Forever
 
 * Type /lol, /wave or another WoW emote on the PadChat keyboard and press Send (Options on PlayStation). Plain text such as lol goes to your selected chat channel.
 
@@ -28,12 +57,12 @@ PadChat - installation and voice setup
 
 PadChat is a controller chat keyboard for WoW Forever with optional free, offline voice typing for keyboard, mouse and controller players.
 
-Current release: 0.2.2-preview.18. Forever 1.60.x; Windows 10/11 x64; English voice.
+Current release: 0.2.2-preview.19. Forever 1.60.x; Windows 10/11 x64; English voice.
 
 Choose your download
 
-- For voice: Download PadChat-Setup.exe: https://github.com/JEMPAS-FORGE/PadChat/releases/download/v0.2.2-preview.18/PadChat-Setup.exe. It includes the addon, Windows companion and speech models. No Python install, API key, ChatGPT subscription or paid speech service is needed.
-- Complete ZIP: Preview 18 downloads: https://github.com/JEMPAS-FORGE/PadChat/releases/tag/v0.2.2-preview.18. Extract All, then run PadChat-Setup.exe.
+- For voice: Download PadChat-Setup.exe: https://github.com/JEMPAS-FORGE/PadChat/releases/download/v0.2.2-preview.19/PadChat-Setup.exe. It includes the addon, Windows companion and speech models. No Python install, API key, ChatGPT subscription or paid speech service is needed.
+- Complete ZIP: Preview 19 downloads: https://github.com/JEMPAS-FORGE/PadChat/releases/tag/v0.2.2-preview.19. Extract All, then run PadChat-Setup.exe.
 - Addon only: CurseForge: https://www.curseforge.com/wow/addons/padchat. This does not install or update the Windows voice companion.
 - Printable tutorial: Installation guide: https://github.com/JEMPAS-FORGE/PadChat/blob/main/docs/PadChat-Installation-Guide.pdf.
 - Future releases: https://github.com/JEMPAS-FORGE/PadChat/releases and bug reports: https://github.com/JEMPAS-FORGE/PadChat/issues.
@@ -92,7 +121,7 @@ Speech is processed locally. No audio recordings or transcript history are writt
 
 The published CPU models/defaults are retained; this release does not switch everyone to a smaller model or enable GPU speech. Speed/accuracy depend on the PC, microphone and speech.
 
-Checked against Forever 1.60.1.71139, interface 16001. This is an unsigned preview. Live Auction House entry, Battle.net replies and controller shortcuts on this build still need confirmation.
+Checked against Forever 1.60.1.71346, interface 16001. This is an unsigned preview. Live Auction House entry, Battle.net replies and controller shortcuts on this build still need confirmation.
 
 For support, include both versions, controller model/USB or Bluetooth, saved PTT, microphone and exact failed step. Hide character names and private chat in screenshots. Report an issue: https://github.com/JEMPAS-FORGE/PadChat/issues.
 

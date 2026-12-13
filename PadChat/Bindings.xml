@@ -1,6 +1,9 @@
 <Bindings>
  <Binding name="PADCHAT_VOICE_R3" runOnUp="true" category="ADDONS" bindingContext="GamepadModeInGameCore" hidden="true">
-  if PadChat then PadChat.lastVoiceR3Edge = keystate end
+  if PadChat then
+   PadChat.lastVoiceR3Edge = keystate
+   if keystate == "up" then PadChat:VoiceR3Up() end
+  end
  </Binding>
  <Binding name="PADCHAT_TOGGLE" header="PADCHAT" category="ADDONS">
   PadChat_Toggle()

@@ -7,6 +7,16 @@ function P:NewModel(text)
  return setmetatable({text=text or '',row=2,col=5,shift=false,numbers=false,stickDir=nil,stickAt=0,stickBlocked=false},Model)
 end
 function Model:Rows(words)
+ if self.numeric then
+  local rows={}
+  for r=1,3 do
+   rows[r]={}
+   for c=1,3 do local digit=tostring((r-1)*3+c);rows[r][c]={label=digit,char=digit} end
+  end
+  rows[4]={{label='Clear',action='clear'},{label='0',char='0'},{label='Delete',action='delete'}}
+  rows[5]={{label='-1',action='less'},{label='Apply',action='apply'},{label='+1',action='more'}}
+  self.rows=rows;return rows
+ end
  local rows={};local prefix=self.text:match('([%a]+)$') or ''
  local found,seen={},{}
  local function add(word,score)
@@ -16,7 +26,11 @@ function Model:Rows(words)
  for word,count in pairs(words or {}) do add(word,30+count) end
  table.sort(found,function(a,b) return a[2]==b[2] and a[1]<b[1] or a[2]>b[2] end)
  rows[1]={};for i=1,math.min(5,#found) do rows[1][i]={label=found[i][1],word=found[i][1]} end
- if #rows[1]==0 then rows[1][1]={label='No suggestion',empty=true} end
+ if self.voiceUndo and self.voiceUndo.after~=self.text then self.voiceUndo=nil end
+ if self.voiceUndo then
+  table.insert(rows[1],1,{label='Undo voice',action='undoVoice'})
+  rows[1][6]=nil
+ elseif #rows[1]==0 then rows[1][1]={label='No suggestion',empty=true} end
  for r,chars in ipairs(self.numbers and numbers or letters) do
   rows[r+1]={};for i=1,#chars do local ch=chars:sub(i,i);rows[r+1][i]={label=self.shift and ch:upper() or ch,char=ch} end
  end
@@ -35,6 +49,7 @@ function Model:Move(dx,dy)
  self.row=math.max(1,math.min(5,self.row+dy));self.col=math.max(1,math.min(#self.rows[self.row],self.col+dx))
 end
 function Model:Accepts(text)
+ if self.numeric and (not text:match('^%d*$') or #text>9) then return false end
  if #text>(self.maxBytes or 220) then return false end
  if self.maxLetters then
   local _,letters=text:gsub('[^\128-\191]','')
@@ -43,11 +58,13 @@ function Model:Accepts(text)
  return true
 end
 function Model:Insert(text)
- local value=self.text..text
+ local value=(self.replaceNumber and '' or self.text)..text
  if not self:Accepts(value) then return false end
+ self.replaceNumber=nil
  self.text=value;return true
 end
 function Model:Delete()
+ self.replaceNumber=nil
  local i=#self.text;while i>1 and self.text:byte(i)>=128 and self.text:byte(i)<192 do i=i-1 end
  self.text=self.text:sub(1,i-1)
 end

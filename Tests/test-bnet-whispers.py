@@ -63,10 +63,18 @@ def commit():l.execute('P:PTTReleaseFocus();P.directVoiceButton.scripts.OnClick(
 before=l.eval('#bnSent');direct();l.execute('incoming(52)');commit();assert l.eval('#bnSent')==before+1
 assert l.eval('bnSent[#bnSent].id')==31
 commit();assert l.eval('#bnSent')==before+1
-for reason in ['offline','changed-channel','recycled-id','expired','api-false','api-error']:
+# The app may accept a whisper without an online game session.
+for presence in ('nil', '{isOnline=false}'):
+ l.execute('accounts[31].gameAccountInfo='+presence)
+ before=l.eval('#bnSent');direct();commit()
+ assert l.eval('#bnSent')==before+1 and l.eval('bnSent[#bnSent].id')==31
+ l.execute("P:PTTReleaseFocus();P:Open();P:SetText('Keep this app-only draft');bnResult=false;P.sendButton.scripts.PreClick();P.sendButton.scripts.PostClick()")
+ assert l.eval('P:GetText()')=='Keep this app-only draft' and l.eval('#bnSent')==before+1
+ l.execute("P:Close();P:SetText('');bnResult=true")
+l.execute('accounts[31].gameAccountInfo={isOnline=true}')
+for reason in ['changed-channel','recycled-id','expired','api-false','api-error']:
  direct();before=l.eval('#bnSent')
- if reason=='offline':l.execute('accounts[31].gameAccountInfo.isOnline=false')
- elif reason=='changed-channel':l.execute("P:RememberVoiceChannel('REPLY',52,'BN_WHISPER')")
+ if reason=='changed-channel':l.execute("P:RememberVoiceChannel('REPLY',52,'BN_WHISPER')")
  elif reason=='recycled-id':l.execute("accounts[31].battleTag='Reassigned#9999';incoming(31)")
  elif reason=='expired':l.execute('clock=clock+5')
  elif reason=='api-false':l.execute('bnResult=false')

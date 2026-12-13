@@ -15,11 +15,13 @@ function CK:RememberVoiceChannel(kind, target, replyType)
     -- Keep the selected Reply destination after our own successful whisper.
     if previous and previous.chatType=='REPLY' and previous.target==target and previous.replyType==kind and (not bn or previous.bnGeneration==bn.generation) then return end
     self.voiceLastChannel = {chatType=kind, target=target, replyType=replyType, bnGeneration=bn and bn.generation}
-    -- Preserve Trade's identity if its numeric slot is later reused.
+    -- Slot numbers survive channel changes. Pin the full zone or custom name.
     if kind=='CHANNEL' then
         local entry=self:VoiceChannelEntry(target)
         self.voiceLastChannel.trade=entry and self:IsVoiceTradeChannel(entry.name) or false
+        self.voiceLastChannel.channelName=entry and not entry.disabled and entry.name or nil
     end
+    if self.open and not self.searchField and self.RefreshDestination then self:RefreshDestination() end
 end
 
 function CK:VoiceReplyTarget()
@@ -192,9 +194,13 @@ function CK:VoiceChannelNotice(message)
     C_Timer.After(3,function() if CK.pttNoticeToken==token then CK.pttNotice:Hide() end end)
 end
 
-function CK:CycleVoiceChannel()
+function CK:CycleVoiceChannel(fromKeyboard)
     if self.voiceOptionsFrame and self.voiceOptionsFrame:IsShown() or self.optionsFrame and self.optionsFrame:IsShown() then return end
     if self.searchField or self.tvActionFailed or (GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()) then return end
+    if self.open and not fromKeyboard and self:GetText():match('%S') then
+        self:VoiceChannelNotice('Draft kept. Use the keyboard channel control to change destination.')
+        return
+    end
     local current=self.voiceLastChannel or {chatType='SAY'}
     local general=self:QuickGeneralChannel()
     local choices={{chatType='SAY',label='Say'},{chatType='YELL',label='Yell'}}
@@ -246,11 +252,14 @@ function CK:VoiceDestination()
             return nil,'The previous chat channel is unavailable'
         end
         local entry=self:VoiceChannelEntry(id)
-        if GetChannelList and (not entry or entry.disabled) then
+        if not entry or entry.disabled or entry.name=='' then
             return nil,v.trade and 'Trade is unavailable here; tap your voice shortcut to choose another channel' or 'The previous chat channel is unavailable'
         end
         if v.trade and (not entry or not self:IsVoiceTradeChannel(entry.name)) then
             return nil,'Trade is no longer available; tap your voice shortcut to choose another channel'
+        end
+        if v.channelName~=entry.name then
+            return nil,'Channel changed. Select the destination again.'
         end
         local general=GetChannelList and self:QuickGeneralChannel()
         local trade=entry and self:IsVoiceTradeChannel(entry.name)
@@ -288,9 +297,31 @@ function CK:ReturnPTTToGame()
     self.pttBox:Show();self.pttBox:SetFocus();self.pttBox:HighlightText()
 end
 
+function CK:ChannelIdentity(command)
+    if command and command:match('^/%d+$') then
+        return self.voiceLastChannel and self.voiceLastChannel.channelName
+    end
+end
+
+-- The open keyboard is an editable field. Reuse the field protocol so the
+-- companion never treats a spoken "invite ..." as an invitation here.
+function CK:DraftVoiceReady()
+    local d=self.voiceDraft
+    if not d or d.cancelled or not self.open or self.searchField or self.invitePicking
+        or InCombatLockdown() or self.model~=d.model or self:GetText()~=d.before
+        or d.before:match('^%s*/') or GetTime()>d.expires then return false end
+    local cmd=self:VoiceDestination()
+    return cmd and cmd==d.command and self:ChannelIdentity(cmd)==d.identity
+end
+
 function CK:VoiceTransportDestination()
+    if self.voiceDraft then
+        if self:DraftVoiceReady() then return '/search '..self.voiceDraft.id,'PadChat draft' end
+        return nil,'Draft or destination changed. Check your keyboard.'
+    end
     if self.voiceField then
         if self:VoiceFieldValid() then
+            if self.voiceField.number then return '/search '..self.voiceField.id,self.voiceField.number.label end
             local kind=self.voiceField.whisperKind
             local label=kind=='BN_WHISPER' and 'Battle.net whisper' or kind=='WHISPER' and 'Character whisper' or 'Text field'
             return '/search '..self.voiceField.id,label
@@ -302,10 +333,11 @@ function CK:VoiceTransportDestination()
     if not field.voiceID or not self:SearchFieldReady() or self:GetText()~=field.voiceDraft then
         return nil,'Search changed. Hold push-to-talk again.'
     end
-    return '/search '..field.voiceID,field.label..' search'
+    return '/search '..field.voiceID,field.number and field.label or field.label..' search'
 end
 
 function CK:PreparePTT(invite)
+    if self.voiceDraft and invite then return end
     if self.voiceField then
         if invite or self.voiceField.phase~='recording' or not self:ParkVoiceField() then return end
         self.voiceField.phase='delivery'
@@ -319,13 +351,18 @@ function CK:PreparePTT(invite)
     if invite=='character' then cmd,label='/invite','Character invitation'
     elseif invite then cmd,label='/ck voiceinvite','Friend invitation'
     else cmd,label=self:VoiceTransportDestination() end
-    if not self.searchField and self:IsOpen() and self:GetText()~='' then cmd=nil;label='Finish or clear the existing keyboard draft first' end
-    if cmd and not self.searchField and self:IsOpen() and not InCombatLockdown() then self:Close('voice') end
+    if self.probeChannelName and self:ChannelIdentity(cmd)~=self.probeChannelName and not invite then
+        cmd=nil;label='Channel changed during dictation. Select it again.'
+    end
+    self.probeChannelName=nil
+    if not self.searchField and not self.voiceDraft and self:IsOpen() then
+        cmd=nil;label='Hold push-to-talk again to start a keyboard draft.'
+    end
     local marker
     -- Pipes start WoW formatting escapes: "|Reply" loses its separator as |R.
     -- Version 2 uses semicolons, which are forbidden in whisper addresses.
     if cmd then marker='CKPTT_READY2:'..tostring(GetTime())..';'..cmd..';'..label
-    else marker='CKPTT_DENIED:'..tostring(GetTime())..'|'..label end
+    else self.deliveryStatus=label;marker='CKPTT_DENIED:'..tostring(GetTime())..'|'..label end
     self.pttBox:Show()
     self.pttBox:SetText(marker)
     self.pttBox:SetFocus()
@@ -436,10 +473,48 @@ function CK:WatchVoiceSearchBox(box)
  voiceSearchBoxes[box]=true
 end
 
+-- Describe the visible activity only. The delivery command, recipient and
+-- ACK never use this label, and the previous companion can still display it.
+local function visiblePanel(panel)
+ if not panel or not panel.IsVisible or (panel.IsForbidden and panel:IsForbidden()) then return false end
+ return panel:IsVisible()
+end
+function CK:SpeechHintProfile(label)
+ if self.db and self.db.voiceOptions and self.db.voiceOptions.autoHints==false then return 'Manual' end
+ local field=self.searchField or self.voiceField
+ if field and field.number then return 'Number' end
+ if self.searchField then
+  local name=self.searchField.label
+  if name=='Auction House' or name=='Professions' or name=='Bags' then return 'Trade' end
+  return 'Manual'
+ end
+ if self.voiceField and not self.voiceField.whisperKind then
+  local box=self.voiceField.box
+  local shopping=AuctionatorShoppingFrame and AuctionatorShoppingFrame.SearchOptions
+  if box and (box==BrowseName or shopping and box==shopping.SearchString or
+   AuctionatorCancellingFrame and box==AuctionatorCancellingFrame.SearchFilter) then return 'Trade' end
+ end
+ if label=='Trade' or visiblePanel(AuctionHouseFrame) or visiblePanel(AuctionFrame)
+  or visiblePanel(TradeFrame) or visiblePanel(ProfessionsFrame) or visiblePanel(TradeSkillFrame) then return 'Trade' end
+ if visiblePanel(QuestFrame) or visiblePanel(QuestLogFrame) then return 'Quest' end
+ if IsInInstance then
+  local active,kind=IsInInstance()
+  if active and (kind=='party' or kind=='raid') then return 'Dungeon' end
+ end
+ return 'General'
+end
 function CK:PrepareVoiceProbe()
  local focus=GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
+ if self.AdjustingNumber then
+  local box,stale=self:AdjustingNumber()
+  if stale then return end
+  if box and not focus then
+   self:Open(box)
+   if not self.searchField or self.searchField.box~=box then return end
+  elseif box then self:EndNumberAdjust() end
+ end
  -- Key-down on the field and key-up on the override can be the same request.
- if focus==self.pttBox and (self.searchField or self.voiceField) and self.voiceProbeToken
+ if focus==self.pttBox and (self.searchField or self.voiceField or self.voiceDraft) and self.voiceProbeToken
   and self.voiceProbeDeadline and GetTime()<=self.voiceProbeDeadline then return end
  local fieldStarted=false
  if self.CanDictateToField and self:CanDictateToField(focus) and not self:FindSearchField(focus)
@@ -470,9 +545,29 @@ function CK:PrepareVoiceProbe()
   self.searchSequence=(self.searchSequence or 0)+1
   self.searchField.voiceID=self.searchSequence
   self.searchField.voiceDraft=self:GetText()
+ elseif mode=='NORMAL' and self.open and not self.searchField and not self.voiceField and not self.voiceRecoveryRequested then
+  self.searchSequence=(self.searchSequence or 0)+1
+  local command=self:VoiceDestination()
+  self.voiceDraft={id=self.searchSequence,model=self.model,before=self:GetText(),
+   command=command,identity=self:ChannelIdentity(command),expires=GetTime()+120}
  end
  local cmd,label=self:VoiceTransportDestination()
  if self.voiceRecoveryRequested then mode='RECOVER' end
+ if self.testingButtons then
+  mode='NORMAL';cmd=nil;label='Controller test active. Close the test to dictate.'
+ elseif self.tvActionFailed and mode~='RECOVER' then
+  mode='NORMAL';cmd=nil;label='PadChat paused by WoW. Reload the interface when safe.'
+ end
+ if not cmd and mode=='NORMAL' and not self.testingButtons then self.deliveryStatus=label end
+ self.probeChannelName=mode=='NORMAL' and self:ChannelIdentity(cmd) or nil
+ if mode~='RECOVER' and (cmd or mode=='TEST') and label then
+  local ok,profile=pcall(self.SpeechHintProfile,self,label)
+  if not ok then profile='General' end
+  self.lastSpeechHints=profile
+  if profile~='General' and not (profile=='Trade' and label=='Trade') then
+   label=label..' ['..profile..']'
+  end
+ end
  local function wire(value) return ((value or ''):gsub('[^A-Za-z0-9 ._%-]',function(c) return string.format('%%%02X',c:byte()) end)) end
  self.voiceProbeMarker='PCVQ2;'..self.voiceProbeToken..';'..mode..';'..wire(cmd)..';'..wire(label)
  self.pttBox:SetText(self.voiceProbeMarker)

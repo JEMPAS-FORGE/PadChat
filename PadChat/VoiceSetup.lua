@@ -9,10 +9,12 @@ function P:VoiceBindingWarnings(s)
  end
  if not s.enabled then return '' end
  for _,key in ipairs(keys) do
-  local ok,action=pcall(GetBindingAction,key,false)
-  if ok and type(action)=='string' and action~='' and not action:find('PadChat',1,true) then
-   messages[#messages+1]=key..' is bound to '..action..'. PTT uses this shortcut.'
+  for _,action in ipairs(self:BindingConflicts(key)) do
+   messages[#messages+1]=key..' is bound to '..action..'.'
   end
+ end
+ if s.pad=='RSTICK' and s.padMod=='LTRIGGER' then
+  messages[#messages+1]='Hold L2 first. Plain R3 keeps ping. Combat can still trigger ping with this combo.'
  end
  return table.concat(messages,'\n')
 end
@@ -63,6 +65,54 @@ function P:VoiceGuideChecked(state,words)
   self.voiceGuide.text:SetText('Setup complete / restart')
  end
 end
+-- Mirror the installed speech worker's 125 UTF-8 byte prompt, including its
+-- fixed prefix, comma separators and period. Never alter saved terms here.
+function P:HintBudget(value)
+ local used,total,bytes,seen=0,0,#'World of Warcraft. .',{}
+ for word in (value or ''):gmatch('[^,]+') do
+  word=word:match('^%s*(.-)%s*$'):gsub('%s+',' ')
+  local key=word:lower()
+  if word~='' and not seen[key] then
+   seen[key]=true;total=total+1
+   bytes=bytes+#word+(total==1 and 0 or 2)
+   if bytes<=125 then used=total end
+  end
+ end
+ return used,total
+end
+local packs={
+ {label='Dungeons',value='Deadmines, Shadowfang Keep, Scarlet Monastery, Blackfathom Deeps, Razorfen Kraul'},
+ {label='Group play',value='aggro, DPS, tank, healer, cooldown, debuff, dispel, interrupt, threat, resurrect'},
+ {label='Trade and crafting',value='copper ore, linen cloth, light leather, peacebloom, silverleaf, enchanting, alchemy'},
+ {label='Alliance travel',value='Stormwind, Ironforge, Darnassus, Westfall, Loch Modan, Elwynn Forest, Dun Morogh'},
+ {label='Horde travel',value='Orgrimmar, Undercity, Thunder Bluff, Crossroads, Durotar, Mulgore, the Barrens'},
+ {label='Built-in hints only',value=''},
+}
+function P:ChooseVoiceHints()
+ self:UXPick('Spelling hints',packs,nil,function(value)
+  local existing=self.pendingVoice.vocabulary or ''
+  local function use(text)
+   self.pendingVoice.vocabulary=text;self:UXRefresh()
+   self.voiceInfo:SetText('Hints selected. Save and reload to apply them. Your speech model stays the same.')
+  end
+  local actions={}
+  if existing~='' and value~='' then
+   local merged=existing..', '..value
+   local n,total=self:HintBudget(merged)
+   if n==total and self:ValidVoiceWords(merged) then
+    actions[#actions+1]={'Add to mine',function() use(merged) end}
+   end
+  end
+  actions[#actions+1]={existing=='' and 'Use hints' or 'Replace mine',function() use(value) end}
+  actions[#actions+1]={'Cancel',function() end}
+  local info=value=='' and 'Use the built-in Warcraft hints only.' or value
+  if existing~='' then
+   info=info..'\n\nReplace mine removes your current custom words when you save.'
+   if value~='' and #actions==2 then info=info..' Both lists together would exceed the hint limit.' end
+  end
+  self:UXDialog('Review spelling hints',info,actions)
+ end)
+end
 function P:BeginVoiceWords()
  if self.voiceCapture then return end
  self.voiceWordsEditing=true;self.voiceWordsFrame:Show();self.voiceWordsBox:SetText(self.pendingVoice.vocabulary or '');self.voiceWordsBox:SetFocus()
@@ -70,7 +120,10 @@ end
 function P:EndVoiceWords(save)
  if save then
   local text=self.voiceWordsBox:GetText();local ok,why=self:ValidVoiceWords(text)
-  if not ok then self.voiceInfo:SetText(why);return end
+  if not ok then
+   local warning=self.voiceWordsStatus or self.voiceInfo
+   warning:SetText(why);return
+  end
   self.pendingVoice.vocabulary=text
  end
  if self.voiceWordsBox and GetCurrentKeyBoardFocus()==self.voiceWordsBox then self.voiceWordsBox:ClearFocus() end
@@ -94,10 +147,17 @@ function P:BuildVoiceSetupControls(label,button)
  self.voicePrevious=button(f,'Previous setup step',270,-690,240,function() self:PreviousVoiceGuide() end)
  table.insert(self.voiceControls,self.voicePrevious)
  local edit=self.NewFrame('Frame',nil,f);self.voiceWordsFrame=edit;edit:SetAllPoints();edit:SetFrameStrata('TOOLTIP');edit:EnableMouse(true)
- local shade=edit:CreateTexture(nil,'BACKGROUND');shade:SetAllPoints();shade:SetColorTexture(.08,.06,.03,.98)
+ local shade=edit:CreateTexture(nil,'BACKGROUND');shade:SetAllPoints();shade:SetColorTexture(.035,.054,.082,1)
+ local field=edit:CreateTexture(nil,'ARTWORK');field:SetPoint('TOPLEFT',24,-229);field:SetSize(730,46);field:SetColorTexture(.115,.165,.235,1)
  label(edit,'Optional recognition hints',24,-80,690,40,22)
- label(edit,'Comma-separated WoW words or player names (600 bytes / 32 terms).\nThese are local recognition hints, not automatic replacements or invite targets.\nType with the keyboard; empty keeps the built-in WoW vocabulary. Enter saves; Escape cancels.',24,-132,690,100)
- local box=self.NewFrame('EditBox',nil,edit);self.voiceWordsBox=box;box:SetSize(680,40);box:SetPoint('TOPLEFT',24,-250);box:SetFontObject(GameFontNormal);box:SetAutoFocus(false);box:SetMaxLetters(600)
+ label(edit,'Separate names or words with commas. Put the most important first.\nUp to 32 terms or 600 bytes can be saved. Only the first words that fit reach the speech model. Enter keeps your edits. Escape cancels.',24,-120,710,96)
+ self.voiceWordsStatus=label(edit,'',24,-285,710,38,15)
+ local box=self.NewFrame('EditBox',nil,edit);self.voiceWordsBox=box;box:SetSize(706,40);box:SetPoint('TOPLEFT',36,-232);box:SetFontObject(GameFontNormal);box:SetAutoFocus(false);box:SetMaxLetters(600)
  box:SetScript('OnEnterPressed',function() self:EndVoiceWords(true) end);box:SetScript('OnEscapePressed',function() self:EndVoiceWords(false) end)
+ box:SetScript('OnTextChanged',function()
+  if not self.voiceWordsStatus then return end
+  local used,total=self:HintBudget(box:GetText())
+  self.voiceWordsStatus:SetText(used==total and (total..' custom hints fit') or ('Only the first '..used..' of '..total..' fit. Shorten or reorder the list.'))
+ end)
  button(edit,'Keep hints',24,-325,200,function() self:EndVoiceWords(true) end);button(edit,'Cancel',500,-325,200,function() self:EndVoiceWords(false) end);edit:Hide()
 end

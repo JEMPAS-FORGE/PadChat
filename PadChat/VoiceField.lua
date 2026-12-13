@@ -42,8 +42,13 @@ function P:BeginVoiceField(box)
  if not self:CanDictateToField(box) or GetCurrentKeyBoardFocus()~=box then return end
  local original=snapshot(box)
  if not original or ((original.kind=='BN_WHISPER' or original.kind=='WHISPER') and not original.target) then return end
+ local number
+ if box:IsNumeric() then
+  number=self:NumberField(box)
+  if not number or original.kind then return end
+ end
  self.searchSequence=(self.searchSequence or 0)+1
- self.voiceField={box=box,original=original,id=self.searchSequence,phase='probe',
+ self.voiceField={box=box,original=original,id=self.searchSequence,phase='probe',number=number,
   nativeChat=box.chatFrame and box.chatFrame.editBox==box and box.SetChatType and box.SetTellTarget}
  local f=self.voiceField
  if f.nativeChat and (original.kind=='WHISPER' or original.kind=='BN_WHISPER') then
@@ -73,6 +78,7 @@ end
 function P:VoiceFieldValid()
  local f=self.voiceField
  if not f or f.cancelled or not accessible(f) then return false end
+ if f.number and not self:CurrentNumberField(f.number) then return false end
  local focus=GetCurrentKeyBoardFocus()
  if f.parked then
   return (not focus or focus==self.pttBox) and same(f.parked,snapshot(f.box))
@@ -109,7 +115,30 @@ function P:CommitVoiceField(words)
  local f=self.voiceField
  if not self:ResumeVoiceField() then return 'REFUSED' end
  local box,o=f.box,f.original
- if box:IsNumeric() and not words:match('^%d+$') then return 'REFUSED' end
+ -- These Auctionator fields use the native edit-box path, including its
+ -- caret and draft checks. Treat only the actual search inputs as queries.
+ local shopping=AuctionatorShoppingFrame and AuctionatorShoppingFrame.SearchOptions
+ local cancelling=AuctionatorCancellingFrame
+ if not o.kind and ((shopping and box==shopping.SearchString) or
+    (cancelling and box==cancelling.SearchFilter) or box==BrowseName) then
+  words=words:gsub('[.!?]+$','')
+  if not words:match('%S') then return 'REFUSED' end
+ end
+ if f.number then
+  local value=self:ParseWholeNumber(words)
+  if not value then
+   self:VoiceChannelNotice('Say one whole number, for example, twenty five.')
+   return 'REFUSED'
+  end
+  local applied=self:WriteNumber(f.number,value)
+  if applied then
+   f.number.original=box:GetText()
+   f.original=snapshot(box)
+   return 'ISSUED'
+  end
+  return 'REFUSED'
+ end
+ if box:IsNumeric() then return 'REFUSED' end
  local before=o.text:sub(1,o.cursor)
  local after=o.text:sub(o.cursor+1)
  if not box:IsNumeric() and after=='' and before:match('[%w]$') and words:match('^[%w]') then words=' '..words end
@@ -133,7 +162,7 @@ function P:CommitVoiceField(words)
   local send=C_ChatInfo and C_ChatInfo.SendChatMessage or SendChatMessage
   if type(send)~='function' then return 'REFUSED' end
   local ok,result=pcall(send,value,'WHISPER',box.languageID,f.whisperTarget)
-  if not ok or result==false then return 'ERROR' end
+  if not ok or result==false or self.tvActionFailed then return 'ERROR' end
  end
  if self:VoiceFieldValid() then
   box:SetText('')
