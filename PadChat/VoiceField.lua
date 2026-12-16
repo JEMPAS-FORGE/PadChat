@@ -8,6 +8,8 @@ end
 
 function P:CanDictateToField(box)
  if not box or secret(box) or box==self.pttBox or InCombatLockdown() then return false end
+ if box.IsForbidden and box:IsForbidden() or self.RestrictedField and self:RestrictedField(box) then return false end
+ if box.IsNumeric and box:IsNumeric() and self.NumberField and not self:NumberField(box) then return false end
  return box.IsObjectType and (not box.IsForbidden or not box:IsForbidden())
   and box:IsObjectType('EditBox') and not box:IsProtected() and box:IsVisible()
   and box:IsEnabled() and not box:IsPassword() and box.GetCursorPosition and box.Insert

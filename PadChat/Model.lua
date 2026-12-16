@@ -31,6 +31,18 @@ function Model:Rows(words)
   table.insert(rows[1],1,{label='Undo voice',action='undoVoice'})
   rows[1][6]=nil
  elseif #rows[1]==0 then rows[1][1]={label='No suggestion',empty=true} end
+ if self.mailRecipient then
+  rows[1]={{label='Names',action='mailNames'},{label='Realm  -',char='-'},{label='Clear',action='clear'}}
+ elseif not self.search and (self.friendPicker or self.bagPicker) then
+  if rows[1][1].empty then rows[1]={} end
+  local limit=5-(self.friendPicker and 2 or 0)-(self.bagPicker and 1 or 0)
+  while #rows[1]>limit do table.remove(rows[1]) end
+  if self.friendPicker then
+   rows[1][#rows[1]+1]={label='Battle.net',action='bnetFriends'}
+   rows[1][#rows[1]+1]={label='Friends',action='friends'}
+  end
+  if self.bagPicker then rows[1][#rows[1]+1]={label='Items',action='items'} end
+ end
  for r,chars in ipairs(self.numbers and numbers or letters) do
   rows[r+1]={};for i=1,#chars do local ch=chars:sub(i,i);rows[r+1][i]={label=self.shift and ch:upper() or ch,char=ch} end
  end
@@ -41,7 +53,11 @@ function Model:Rows(words)
   rows[5][4]={label='Clear',action='clear'}
   rows[5][5]={label='Apply',action='apply'}
   rows[5][6]={label='Cancel',action='close'}
-  rows[5][7]=nil
+  rows[5][7]={label='Edit',action='edit'}
+ else
+  rows[5][8]={label='Edit',action='edit'}
+  rows[5][9]={label='Wheel',action='wheel'}
+  rows[5][10]={label='Quick',action='quick'}
  end
  self.rows=rows;self.col=math.min(self.col,#rows[self.row]);return rows
 end
@@ -76,7 +92,10 @@ function Model:Select(now)
   local prefix=self.text:match('[%a]+$')
   local base=prefix and self.text:sub(1,#self.text-#prefix) or self.text
   local value=base..key.word..' '
-  if self:Accepts(value) then self.text=value end
+  if self.editor then
+   if self.anchor or self.pos and self.pos~=#self.text then self:Insert(key.word)
+   else self:Replace(key.word..' ',#base,#self.text) end
+  elseif self:Accepts(value) then self.text=value end
  elseif key.action=='space' then self:Insert(' ')
  elseif key.action=='shift' then self.shift=not self.shift
  elseif key.action=='symbols' then self.numbers=not self.numbers

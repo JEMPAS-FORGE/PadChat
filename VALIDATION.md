@@ -1,1 +1,3 @@
-Preview 19 covers Forever 1.60.1.71346, interface 16001. See RELEASE-VALIDATION.json in the matching source archive for automated and isolated package results. Physical controller gestures, live loot, field entry, whisper delivery and a real reboot require in-game or device testing.
+# Beta validation
+
+Target WoW Forever 1.60.1.71427, interface 16001. The tests use isolated fixtures and bundled synthetic samples. They do not establish live compatibility. Verify installation and repair on a second PC, real controller chords, combat, whisper delivery, field focus and voice before promoting a stable release.

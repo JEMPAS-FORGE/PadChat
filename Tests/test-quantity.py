@@ -4,9 +4,8 @@ import hashlib,json
 root=Path(__file__).resolve().parents[1]
 source=(root/'Tests/test-focused-field.py').read_text(encoding='utf8')
 exec(compile(source.split('for setup, words, expected in')[0],'focused-runtime','exec'))
-import os
-api=Path(os.environ.get('PADCHAT_UI_FIXTURES',root/'UITestCache'))
-tree=json.loads((root/'API/fields-tree.json').read_text(encoding='utf-8-sig'))
+api=root/'API'
+tree=json.loads((api/'fields-tree.json').read_text(encoding='utf-8-sig'))
 def load(file,start,end):
     path=api/file
     data=path.read_bytes()

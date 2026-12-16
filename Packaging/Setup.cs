@@ -28,11 +28,11 @@ using File=LongFile;
 
 using Directory=LongDirectory;
 
-class InstallState { public string Game,Version; public bool Voice,Startup; }
+class InstallState { public string Game,Version; public bool Voice,Startup,ExternalAddon; }
 
 class Engine {
 
-  public const string Version="0.2.2-preview.19";
+  public const string Version="0.2.3-beta.1";
 
  public readonly string Root; public readonly bool Test;
 
@@ -186,8 +186,27 @@ class Engine {
 
  }
 
- public void Install(string game,bool voice,bool startup,string payloadPath,string uninstallerPath,bool failAfterSwap){
-  using(var transaction=AcquireTransaction())InstallLocked(game,voice,startup,payloadPath,uninstallerPath,failAfterSwap);
+ public bool KeptAddon;
+ // Unknown versions (including local development builds) are never downgraded.
+ static bool KeepExisting(string folder,bool requested) {
+  if(!Directory.Exists(folder)){
+   if(requested)throw new IOException("Voice-only repair needs an existing PadChat addon. Clear the checkbox to install both.");
+   return false;
+  }
+  string toc=Path.Combine(folder,"PadChat.toc");AssertNoLinks(toc);
+  if(!File.Exists(toc))throw new IOException("Existing PadChat folder has no PadChat.toc. Check the game folder before repair.");
+  if(requested)return true;
+  string line=File.ReadAllText(toc).Split('\n').FirstOrDefault(v=>v.StartsWith("## Version:",StringComparison.OrdinalIgnoreCase));
+  if(line==null)return true;
+  string installed=line.Substring(11).Trim();
+  if(installed==Version)return false;
+  var m=System.Text.RegularExpressions.Regex.Match(installed,@"^(\d+\.\d+\.\d+)(?:-(?:preview|beta)\.\d+)?$");
+  System.Version current;
+  if(!m.Success||!System.Version.TryParse(m.Groups[1].Value,out current))return true;
+  return current.CompareTo(new System.Version(Version.Split('-')[0]))>=0;
+ }
+ public void Install(string game,bool voice,bool startup,string payloadPath,string uninstallerPath,bool failAfterSwap,bool helperOnly=false){
+  using(var transaction=AcquireTransaction())InstallLocked(game,voice,startup,payloadPath,uninstallerPath,failAfterSwap,helperOnly);
  }
  sealed class Transaction : IDisposable {
   System.Threading.Mutex mutex;
@@ -201,7 +220,7 @@ class Engine {
   public void Dispose(){if(mutex!=null){mutex.ReleaseMutex();mutex.Dispose();mutex=null;}}
  }
  static IDisposable AcquireTransaction(){return new Transaction();}
- void InstallLocked(string game,bool voice,bool startup,string payloadPath,string uninstallerPath,bool failAfterSwap){
+ void InstallLocked(string game,bool voice,bool startup,string payloadPath,string uninstallerPath,bool failAfterSwap,bool helperOnly=false){
 
   game=Path.GetFullPath(game);ValidateGame(game);AssertNoLinks(Root);Directory.CreateDirectory(Root);
 
@@ -225,19 +244,22 @@ class Engine {
 
    using(var p=File.OpenRead(payloadPath))Extract(p,work);
 
-   Directory.CreateDirectory(Path.GetDirectoryName(addon));ownsAddonNew=true;CopyTree(Path.Combine(work,"PadChat"),addonNew);
+   if(helperOnly&&!voice)throw new IOException("Check Install voice typing to repair voice only.");
+   KeptAddon=KeepExisting(addon,helperOnly);
+   if(KeptAddon&&!voice)throw new IOException("Existing addon is newer or unrecognised. No changes made.");
+   if(!KeptAddon){Directory.CreateDirectory(Path.GetDirectoryName(addon));ownsAddonNew=true;CopyTree(Path.Combine(work,"PadChat"),addonNew);}
 
    if(voice){ownsAppNew=true;CopyTree(Path.Combine(work,"App"),appNew);VerifyBackend(appNew);}
 
    StopHelper();
 
-   if(hadAddon)Directory.Move(addon,addonOld);movedAddon=true;Directory.Move(addonNew,addon);
+   if(!KeptAddon){if(hadAddon)Directory.Move(addon,addonOld);movedAddon=true;Directory.Move(addonNew,addon);}
 
    if(hadApp)Directory.Move(app,appOld);movedApp=true;if(voice)Directory.Move(appNew,app);
 
    if(failAfterSwap)throw new IOException("Injected update failure");
 
-   var state=new InstallState{Game=game,Voice=voice,Startup=voice&&startup,Version=Version};
+   var state=new InstallState{Game=game,Voice=voice,Startup=voice&&startup,Version=Version,ExternalAddon=KeptAddon};
 
    File.WriteAllText(StatePath,Json.Serialize(state));
 
@@ -369,7 +391,7 @@ class Engine {
 
   string addon=Path.Combine(s.Game,"Interface","AddOns","PadChat");
 
-  DeleteOwnedTree(addon);DeleteOwnedTree(Path.Combine(Root,"App"));
+  if(!s.ExternalAddon&&!KeepExisting(addon,false))DeleteOwnedTree(addon);DeleteOwnedTree(Path.Combine(Root,"App"));
 
   RemoveIntegration();File.Delete(StatePath);
 
@@ -381,7 +403,7 @@ class Engine {
 
 class SetupForm:Form {
 
- readonly Engine engine; TextBox folder;CheckBox voice,startup;Button install,browse;Label status;
+ readonly Engine engine; TextBox folder;CheckBox voice,startup,helperOnly;Button install,browse;Label status;
 
  public SetupForm(Engine e,string[] args){
 
@@ -403,17 +425,18 @@ class SetupForm:Form {
 
   startup=new CheckBox{Text="Start with Windows; launch voice automatically when WoW Forever opens",Checked=old==null||old.Startup,Location=new Point(24,250),Size=new Size(690,28)};
 
+  helperOnly=new CheckBox{Text="Repair voice only (keep the existing addon and its version)",Enabled=voice.Checked,Location=new Point(24,282),Size=new Size(690,28)};
+  voice.CheckedChanged+=(s,a)=>{helperOnly.Enabled=voice.Checked;if(!voice.Checked)helperOnly.Checked=false;};
   voice.CheckedChanged+=(s,a)=>startup.Enabled=voice.Checked;startup.Enabled=voice.Checked;
 
-  if(args.Length==4&&args[0]=="--elevated-install"){folder.Text=args[1];voice.Checked=args[2]=="1";startup.Checked=args[3]=="1";Shown+=(s,a)=>Install(null,EventArgs.Empty);}
+  if(args.Length==5&&args[0]=="--elevated-install"){folder.Text=args[1];voice.Checked=args[2]=="1";startup.Checked=args[3]=="1";helperOnly.Checked=args[4]=="1";Shown+=(s,a)=>Install(null,EventArgs.Empty);}
 
-  var conflict=new Label{Text="Use one controller and one voice helper. Disable older keyboard add-ons if installed. Voice typing uses a microphone available on this Windows PC.",Location=new Point(24,290),Size=new Size(690,56)};
-
+  var conflict=new Label{Text="Newer and unrecognised addon versions are kept automatically.",Location=new Point(24,316),Size=new Size(690,32)};
   status=new Label{Text=e.StateWarning??"Choose your game folder, then install. Settings are kept on updates.",Location=new Point(24,354),Size=new Size(690,38)};
 
   install=new Button{Text=old==null?"Install PadChat":"Update / repair",Location=new Point(508,400),Size=new Size(206,34)};install.Click+=Install;
 
-  Controls.AddRange(new Control[]{title,expl,fLabel,folder,browse,voice,startup,conflict,status,install});
+  Controls.AddRange(new Control[]{title,expl,fLabel,folder,browse,voice,startup,helperOnly,conflict,status,install});
 
  }
 
@@ -421,11 +444,11 @@ class SetupForm:Form {
 
  async void Install(object sender,EventArgs args){
 
-  string game=folder.Text;bool withVoice=voice.Checked,auto=withVoice&&startup.Checked;
+  string game=folder.Text;bool withVoice=voice.Checked,auto=withVoice&&startup.Checked,keep=withVoice&&helperOnly.Checked;
 
   try{engine.ValidateGame(game);if(!Environment.Is64BitOperatingSystem)throw new IOException("64-bit Windows is required.");}catch(Exception ex){MessageBox.Show(this,ex.Message,"PadChat",MessageBoxButtons.OK,MessageBoxIcon.Information);return;}
 
-  install.Enabled=browse.Enabled=voice.Enabled=startup.Enabled=folder.Enabled=false;status.Text="Verifying and installing bundled files. This can take a minute...";
+  install.Enabled=browse.Enabled=voice.Enabled=startup.Enabled=helperOnly.Enabled=folder.Enabled=false;status.Text="Verifying and installing bundled files. This can take a minute...";
 
   string work=Path.Combine(Path.GetTempPath(),"PadChat-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(work);
 
@@ -437,7 +460,7 @@ class SetupForm:Form {
 
     using(var input=System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("Uninstall.exe"))using(var output=File.Create(Path.Combine(work,"Uninstall.exe")))input.CopyTo(output);
 
-    engine.Install(game,withVoice,auto,Path.Combine(work,"payload.zip"),Path.Combine(work,"Uninstall.exe"),false);
+    engine.Install(game,withVoice,auto,Path.Combine(work,"payload.zip"),Path.Combine(work,"Uninstall.exe"),false,keep);
 
    });
 
@@ -445,15 +468,14 @@ class SetupForm:Form {
 
    if(withVoice)Process.Start(new ProcessStartInfo(Path.Combine(engine.Root,"App","PadChatLauncher.exe"),"--voice"){UseShellExecute=false,CreateNoWindow=true,WindowStyle=ProcessWindowStyle.Hidden});
 
-   MessageBox.Show(this,"PadChat is installed.\n\n1. New installs follow the Windows default microphone. To pin a headset, open PadChat Voice settings.\n2. Start WoW and enable PadChat. Disable older ControllerKeyboard add-ons.\n3. Click PadChat on the minimap, choose Help, then Guided setup. Select your microphone/PTT, Save & reload, and test without sending.\n4. Open chat using touchpad click or controller setup. F9 is optional. Default keyboard PTT: F10 or another unused key shown in Voice options. Controller: Share/Create/Back. Tap to cycle; hold, wait for the green ready cue, speak and release to send.\n\nThe models stay on your PC; no online account or token charges.","PadChat installed");Close();
-
+   MessageBox.Show(this,(engine.KeptAddon?"Your existing addon was kept.":"PadChat addon installed.")+(withVoice?"\n\nIn WoW, open PadChat > Help > Guided setup. Save your controls, reload, then test the microphone without sending. Voice uses local recognition, the Windows clipboard and simulated shortcuts. Choose Draft in Voice to use the on-screen Send button.":"\n\nEnable PadChat in WoW. Open the keyboard with F9 or configure your controller."),"PadChat installed");Close();
   }catch(UnauthorizedAccessException){
 
    status.Text="Windows permission is needed for the game folder.";
 
    if(MessageBox.Show(this,"The game folder is protected. Allow a Windows administrator prompt to install there? Use your SAME Windows account. The failed attempt has been rolled back.","PadChat game-folder access",MessageBoxButtons.YesNo)==DialogResult.Yes){
 
-    try{Process.Start(new ProcessStartInfo(Application.ExecutablePath,"--elevated-install \""+game+"\" "+(withVoice?"1":"0")+" "+(auto?"1":"0")){UseShellExecute=true,Verb="runas",WindowStyle=ProcessWindowStyle.Normal});Close();}catch(System.ComponentModel.Win32Exception){status.Text="Windows permission was cancelled. Nothing was installed.";}
+    try{Process.Start(new ProcessStartInfo(Application.ExecutablePath,"--elevated-install \""+game+"\" "+(withVoice?"1":"0")+" "+(auto?"1":"0")+" "+(keep?"1":"0")){UseShellExecute=true,Verb="runas",WindowStyle=ProcessWindowStyle.Normal});Close();}catch(System.ComponentModel.Win32Exception){status.Text="Windows permission was cancelled. Nothing was installed.";}
 
    }
 
@@ -461,7 +483,7 @@ class SetupForm:Form {
 
   catch(Exception ex){status.Text="Installation failed: "+ex.Message;MessageBox.Show(this,ex.Message,"PadChat setup failed");}
 
-  finally{if(Directory.Exists(work))Directory.Delete(work,true);install.Enabled=browse.Enabled=voice.Enabled=folder.Enabled=true;startup.Enabled=voice.Checked;}
+  finally{if(Directory.Exists(work))Directory.Delete(work,true);install.Enabled=browse.Enabled=voice.Enabled=folder.Enabled=true;helperOnly.Enabled=startup.Enabled=voice.Checked;}
 
  }
 
@@ -548,6 +570,16 @@ class Program {
 
   string addon=Path.Combine(game,"Interface","AddOns","PadChat");Check(File.Exists(Path.Combine(addon,"PadChat.toc")),"Addon installed");Check(File.Exists(Path.Combine(data,"test-os","Startup","PadChat.lnk")),"Startup registered");
 
+  string toc=Path.Combine(addon,"PadChat.toc"),initialToc=File.ReadAllText(toc);
+  File.WriteAllText(toc,"## Version: 0.2.4\n");
+  e.Install(game,true,true,payload,uninstaller,false);
+  Check(e.ReadState().ExternalAddon&&File.ReadAllText(toc)=="## Version: 0.2.4\n","Newer addon overwritten");
+  File.WriteAllText(toc,"## Version: 0.2.2-preview.18\n");
+  e.Install(game,true,true,payload,uninstaller,false,true);
+  Check(e.ReadState().ExternalAddon&&File.ReadAllText(toc).Contains("preview.18"),"Voice-only repair replaced addon");
+  e.Uninstall();Check(File.Exists(toc),"Voice-only uninstall deleted existing addon");
+  File.WriteAllText(toc,initialToc);
+  e.Install(game,true,true,payload,uninstaller,false);
   string startupLink=Path.Combine(data,"test-os","Startup","PadChat.lnk"),menu=Path.Combine(data,"test-os","StartMenu");
   Check(File.ReadAllText(startupLink).Contains("PadChatLauncher.exe"),"Startup bypasses launcher");
   Check(File.ReadAllText(Path.Combine(menu,"PadChat Voice.lnk")).Contains("--voice")&&File.ReadAllText(Path.Combine(menu,"Choose microphone.lnk")).Contains("--microphone"),"Menu launch modes lost");

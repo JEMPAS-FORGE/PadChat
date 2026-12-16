@@ -28,17 +28,18 @@ partial class VoicePTT {
  static bool BeginDirectVoice(string ready){
   if(!ready.StartsWith("CKPTT_READY3:"))return false;
   string token=ready.Substring("CKPTT_READY3:".Length).Split(';')[0];
-  if(!Regex.IsMatch(token,@"\A[0-9.]{1,40}\z")||inviteName!=null){Cancel("Not sent: invalid direct chat handshake");return true;}
+  if(!Regex.IsMatch(token,@"\A[0-9.]{1,40}\z")){Cancel("Not sent: invalid direct chat handshake");return true;}
   directVoiceToken=token;directVoiceId=sid.ToString();
   string packet="PCVD1;"+directVoiceId+";"+token+";"+command+";"+EncodeDirectVoice(text)+";"+DirectVoiceChecksum(command+"\n"+text);
   directVoicePacket=packet;
+  if(Clip()!=ready){Cancel("Clipboard changed during delivery. Nothing sent.");return true;}
   Clipboard.SetText(packet);Keys(0x11,0x41);Keys(0x11,0x56);
   stage=20;deadline=Now+180;return true;
  }
  static string DirectVoiceAck(){return "PCVD_ACK1:"+directVoiceToken+";"+directVoiceId+";";}
  static bool DirectModifiersHeld(){return CurrentShortcutModifiers()!=0||GetAsyncKeyState(0x5B)<0||GetAsyncKeyState(0x5C)<0||GetAsyncKeyState(0x0D)<0;}
  static void AdvanceDirectVoice(){
-  if(stage==20){deliveryCopySequence=GetClipboardSequenceNumber();Keys(0x11,0x41);Keys(0x11,0x43);stage=21;deadline=Now+140;return;}
+  if(stage==20){if(Clip()!=directVoicePacket){Cancel("Clipboard changed. Nothing sent.");return;}deliveryCopySequence=GetClipboardSequenceNumber();Keys(0x11,0x41);Keys(0x11,0x43);stage=21;deadline=Now+140;return;}
   if(stage==21){
    if(Clip()!=DirectVoiceAck()+"READY"){Cancel("Not sent: direct chat handoff could not be verified");return;}
    if(DirectModifiersHeld()){Cancel("Not sent: release modifier/Enter keys before voice sending");return;}
@@ -48,7 +49,7 @@ partial class VoicePTT {
    if(DirectModifiersHeld()){Cancel("Not sent: release modifier/Enter keys before voice sending");return;}
    sendAttempted=true;Bridge(0x70);stage=23;deadline=Now+160;return;
   }
-  if(stage==23){deliveryCopySequence=GetClipboardSequenceNumber();Keys(0x11,0x41);Keys(0x11,0x43);stage=24;deadline=Now+140;return;}
+  if(stage==23){if(Clip()!=DirectVoiceAck()+"READY"){stage=24;deadline=Now;return;}deliveryCopySequence=GetClipboardSequenceNumber();Keys(0x11,0x41);Keys(0x11,0x43);stage=24;deadline=Now+140;return;}
   if(stage==24){
    string ack=Clip();Bridge(0x7A);
    var match=Regex.Match(ack,@"\A"+Regex.Escape(DirectVoiceAck())+@"(ISSUED|ERROR|REFUSED);([01])\z");

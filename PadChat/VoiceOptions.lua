@@ -37,7 +37,7 @@ function P:UnusedVoiceDefault()
 end
 function P:InitVoiceOptions()
  local s=self.db.voiceOptions
- if type(s)~='table' then s={mic='@windows-default',enabled=true,startup='KEEP',pad='SHARE',padMod='NONE',autoDefault=true};for k,v in pairs(self:UnusedVoiceDefault()) do s[k]=v end
+ if type(s)~='table' then s={mic='@windows-default',review=true,enabled=true,startup='KEEP',pad='SHARE',padMod='NONE',autoDefault=true};for k,v in pairs(self:UnusedVoiceDefault()) do s[k]=v end
   if self.voiceInitialShortcut then for k,v in pairs(self.voiceInitialShortcut) do s[k]=v end end
  end
  if (s.kind~='keyboard' and s.kind~='mouse') or type(s.key)~='number' or s.key~=s.key or s.key%1~=0 or s.key<4 or s.key>254
@@ -72,7 +72,7 @@ end
 function P:UpdateSavedVoiceSummary()
  if not self.voiceSavedSummary then return end
  local saved=self.db.voiceOptions;local pending=self.pendingVoice;local changed=false
- for _,key in ipairs({'kind','key','mods','mic','enabled','startup','pad','padMod','review','vocabulary'}) do
+ for _,key in ipairs({'kind','key','mods','mic','enabled','startup','pad','padMod','review','vocabulary','draftFirst','correctChat'}) do
   if pending and pending[key]~=saved[key] then changed=true;break end
  end
  local mic=saved.mic=='' and 'keep companion input' or saved.mic
@@ -104,11 +104,22 @@ function P:VoiceShortcutProblem(s,opening)
  end
  if s.pad==s.padMod and s.pad~='NONE' then return 'Choose different primary and held controller buttons.' end
 end
+function P:WriteChatWords()
+ local words={}
+ if self.db.voiceOptions.correctChat and self.db.studio then
+  for a,b in pairs(self.db.studio.dictionary or {}) do
+   local function valid(v) return type(v)=='string' and #v<=60 and v:match("^[A-Za-z][A-Za-z'%-]*$") end
+   if valid(a) and valid(b) and #words<60 then words[#words+1]=a..'='..b end
+  end
+ end
+ table.sort(words);self.db.chatWordPairs=table.concat(words,',')
+end
 function P:SaveVoiceOptions(s)
  if InCombatLockdown() then return false,'Save voice options outside combat.' end
  local problem=self:VoiceShortcutProblem(s);if problem then return false,problem end
  local valid,why=self:ValidVoiceWords(s.vocabulary or '');if not valid then return false,why end
  self.db.voiceOptions=copy(s);self.db.voiceOptions.autoDefault=nil
+ self:WriteChatWords()
  self.db.voiceSettingsWire=table.concat({'PCV3',s.kind,tostring(s.key),tostring(s.mods),encode(s.mic),s.enabled and '1' or '0',s.startup,s.pad,s.padMod,s.review and '1' or '0',encode(s.vocabulary or '')},';')
  if self.ApplyVoiceBindings then self:ApplyVoiceBindings() end
  return true
@@ -268,7 +279,7 @@ local function bindingHasKey(action,key,context)
  return false
 end
 function P:RefreshR3Context()
- if not self.db or self.conflictingAddon or InCombatLockdown() or self.r3Writing or self.r3ContextBlocked then return end
+ if not self.db or self.conflictingAddon or InCombatLockdown() or self.r3Writing or self.r3ContextBlocked or self.tvActionFailed then return end
  local context=Enum and Enum.BindingContext and Enum.BindingContext.GamepadModeInGameCore
  if not context or not C_KeyBindings or not C_KeyBindings.GetBindingContextForAction or
   not C_KeyBindings.IsBindingContextActive or not GetBindingKey or not GetBindingAction or not SetBinding then return end
@@ -425,10 +436,10 @@ voiceOwner:SetScript('OnEvent',function(_,event)
  if event~='UPDATE_BINDINGS' then P:RefreshVoiceBindings();return end
  -- A binding reload can replace the context entry after login. Never rewrite
  -- overrides from their own update event. Combat exit uses the full refresh.
- if P.r3Writing or P.r3CheckPending or InCombatLockdown() then return end
+ if P.tvActionFailed or P.r3Writing or P.r3CheckPending or InCombatLockdown() then return end
  P.r3CheckPending=true
  C_Timer.After(0,function()
-  if not InCombatLockdown() then syncR3Override(P:RefreshR3Context()) end
+  if not P.tvActionFailed and not InCombatLockdown() then syncR3Override(P:RefreshR3Context()) end
   P.r3CheckPending=nil
  end)
 end)

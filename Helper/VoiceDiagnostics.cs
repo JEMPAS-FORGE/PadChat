@@ -30,6 +30,8 @@ partial class VoicePTT {
   probeOwned=null;
  }
  static void BeginVoiceProbe(bool result) {
+  if(VoiceConflict()){phase="idle";Status("PadChat voice shortcut conflict. Check Help > Voice diagnostics and reload.",6000);return;}
+  if(!PlainClipboard()){phase="idle";Status("Clipboard has an image, file or formatted data. Copy plain text before dictating.",6000);return;}
   ReleaseOwnedVoiceTransport();
   probeResult=result;probeRecover=false;probeClipboard=Clip();probeOwned=null;probeStage=1;
   phase="probe";Bridge(0x71);probeDeadline=Now+140;
@@ -37,7 +39,7 @@ partial class VoicePTT {
  static void AdvanceVoiceProbe(bool held) {
   if(probeStage==0||Now<probeDeadline)return;
   if(!SameGame()){probeStage=0;RestoreProbeClipboard();phase="idle";hideAt=0;badge.Hide();return;}
-  if(probeStage==1){Keys(0x11,0x43);probeStage=2;probeDeadline=Now+120;return;}
+  if(probeStage==1){if(Clip()!=probeClipboard){Cancel("Clipboard changed. Try again.");return;}Keys(0x11,0x43);probeStage=2;probeDeadline=Now+120;return;}
   if(probeStage==2) {
    string value=Clip();bool test,recover;string token,destination,destinationLabel;
    if(!ParseProbeDetails(value,out token,out test,out recover,out destination,out destinationLabel)) {
@@ -49,7 +51,8 @@ partial class VoicePTT {
 
    if(probeResult&&!test){RestoreProbeClipboard();probeStage=0;phase="idle";Bridge(0x7A);Status("Microphone test finished; nothing sent.",4000);return;}
    string state=probeResult?"test":!voiceEnabled?"disabled":ready?"ready":"loading";
-   string record=recover?RecoveryRecord(token):VoiceStatusRecord(token,state,level,probeResult?pendingTestWords:"");
+   string record=recover?RecoveryRecord(token):VoiceStatusRecord(token,state,level,probeResult?pendingTestWords:"helper-0.2.3-beta.1");
+   if(Clip()!=value){Cancel("Clipboard changed. Try again.");return;}
    Clipboard.SetText(record);probeOwned=record;Keys(0x11,0x56);
    probeStage=3;probeDeadline=Now+140;return;
   }

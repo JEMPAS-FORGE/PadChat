@@ -113,7 +113,7 @@ function P:BindingDescription()
  return self.db.bindings.keyboard,button and ((modifier and names[modifier]..' + ' or '')..names[button]) or 'None'
 end
 local ours={PADCHAT_TOGGLE=true,PADCHAT_CHANNEL=true,PADCHAT_VOICE_R3=true,
- PadChatToggle=true,PadChatVoiceKey=true,PadChatShare=true}
+ PadChatOpenTouch=true,PadChatToggle=true,PadChatVoiceKey=true,PadChatShare=true}
 function P:BindingConflicts(key)
  local results,seen={},{}
  if not key or key=='NONE' or not GetBindingAction then return results end

@@ -54,6 +54,7 @@ end
 function P:AppendVoiceDraft(body)
  local d=self.voiceDraft
  if not self:DraftVoiceReady() then return 'REFUSED' end
+ if self.DraftPhrase then return self:DraftPhrase(body) and 'ISSUED' or 'REFUSED' end
  local phrase=body:match('^%s*(.-)%s*$')
  if phrase=='' or phrase:sub(1,1)=='/' then return 'REFUSED' end
  local gap=d.before:match('%S$') and not phrase:match('^[.,!?]') and ' ' or ''
@@ -74,6 +75,7 @@ function P:CommitDirectVoice()
  local command=self:VoiceTransportDestination()
  local problem
  if self.tvActionFailed then problem='WoW blocked an action. Reload the interface when safe.'
+ elseif self.tool or self.StudioModal and self:StudioModal() then problem='A new menu opened. Nothing sent.'
  elseif GetTime()>pending.expires then problem='Delivery timed out.'
  elseif command~=pending.command or self:ChannelIdentity(command)~=self.deliveryChannelName then
   problem='Destination or field changed before delivery.'
@@ -97,8 +99,24 @@ function P:CommitDirectVoice()
    if not query then self:VoiceChannelNotice('Say one whole number, for example, twenty five.') end
   end
   if query and query:match('%S') and self.searchField and self:SearchFieldReady() and self.model:Accepts(query) then
-   self:SetText(query)
-   state=self:ApplySearchField() and 'ISSUED' or 'REFUSED'
+   if self.searchField.number and self.searchField.number.money then
+    self:SetText(query);self:VoiceChannelNotice('Review the amount. Apply only changes the field.');state='ISSUED'
+   elseif self.searchField.kind=='recipient' then
+    local field=self.searchField
+    if self:RecipientDraft(query) then
+     if field.directID==field.voiceID and not query:match('%s') then
+      state=self:ApplySearchField() and 'ISSUED' or 'REFUSED'
+     else
+      self:VoiceChannelNotice('Check the name, then choose Set To.');state='ISSUED'
+     end
+    end
+   elseif self.searchField.kind and self.searchField.kind~='query' then
+    state=self:DraftPhrase(pending.body) and 'ISSUED' or 'REFUSED'
+    if state=='ISSUED' then self:VoiceChannelNotice('Review your text and choose Apply.') end
+   else
+    self:SetText(query)
+    state=self:ApplySearchField() and 'ISSUED' or 'REFUSED'
+   end
   end
  elseif not problem and pending.kind=='BN_WHISPER' then
   state=self:SendBNetVoice(pending.command,pending.body) and 'ISSUED' or 'ERROR'
@@ -174,10 +192,11 @@ function P:InitPTT()
  self.pttBox:SetScript('OnEscapePressed',function() self:AbortDirectVoice() end)
  local function bind()
   if not InCombatLockdown() and not self.tvActionFailed then
-   SetOverrideBindingClick(self.pttOwner,true,'CTRL-SHIFT-F1',button:GetName())
-   SetOverrideBindingClick(self.pttOwner,true,'CTRL-SHIFT-F5',abort:GetName())
+   self:BridgeSlot(self.pttOwner,1,button:GetName())
+   self:BridgeSlot(self.pttOwner,5,abort:GetName())
   end
  end
+ self.refreshDirectSlots=bind
  local events=self.pttOwner:GetScript('OnEvent')
  self.pttOwner:SetScript('OnEvent',function(...)
   if events then events(...) end

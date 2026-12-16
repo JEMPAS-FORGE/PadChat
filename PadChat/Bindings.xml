@@ -8,10 +8,16 @@
  <Binding name="PADCHAT_TOGGLE" header="PADCHAT" category="ADDONS">
   PadChat_Toggle()
  </Binding>
- <Binding name="PADCHAT_CHANNEL" header="PADCHAT" category="ADDONS">
+ <Binding name="PADCHAT_CHANNEL" category="ADDONS">
   PadChat_CycleChannel()
  </Binding>
- <Binding name="PADCHAT_REPLY" header="PADCHAT" category="ADDONS">
+ <Binding name="PADCHAT_REPLY" category="ADDONS">
   if PadChat and not PadChat.conflictingAddon then PadChat:SelectLastVoiceWhisper() end
  </Binding>
+ <Binding name="PADCHAT_SLOT1" runOnUp="true" category="ADDONS">if PadChat then PadChat:SlotEdge(1, keystate) end</Binding>
+ <Binding name="PADCHAT_SLOT2" runOnUp="true" category="ADDONS">if PadChat then PadChat:SlotEdge(2, keystate) end</Binding>
+ <Binding name="PADCHAT_SLOT3" runOnUp="true" category="ADDONS">if PadChat then PadChat:SlotEdge(3, keystate) end</Binding>
+ <Binding name="PADCHAT_SLOT4" runOnUp="true" category="ADDONS">if PadChat then PadChat:SlotEdge(4, keystate) end</Binding>
+ <Binding name="PADCHAT_SLOT5" runOnUp="true" category="ADDONS">if PadChat then PadChat:SlotEdge(5, keystate) end</Binding>
+ <Binding name="PADCHAT_SLOT6" runOnUp="true" category="ADDONS">if PadChat then PadChat:SlotEdge(6, keystate) end</Binding>
 </Bindings>

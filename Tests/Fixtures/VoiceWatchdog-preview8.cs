@@ -44,7 +44,7 @@ partial class VoicePTT {
  static void InvalidateSpeechSession(){
   // Invalidate first, even if clipboard cleanup or a broken process pipe throws.
   speechDeadlines.CancelProcessing();sid++;phase="idle";stage=0;released=false;
-  probeStage=0;pendingTestWords="";text=preview=line=inviteName="";
+  probeStage=0;pendingTestWords="";text=preview="";
  }
  static bool CancellableVoicePhase(string state){return state=="recording"||state=="processing"||state=="result"||state=="review";}
  static void EnforceSpeechDeadline(){

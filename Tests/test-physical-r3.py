@@ -5,10 +5,8 @@ import runpy
 import xml.etree.ElementTree as ET
 
 here = Path(__file__).resolve().parents[1]
-import os
-repo = Path(os.environ.get('PADCHAT_UI_FIXTURES',here/'UITestCache'))
 lua = runpy.run_path(str(here/'Tests/test-runtime.py'))['l']
-source = repo/'HoldBindings.lua'
+source = here/'API/HoldBindings.lua'
 def pinned(path, sha):
     data = path.read_bytes()
     assert hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest() == sha
@@ -29,7 +27,7 @@ RadialWheelFrameMixin={}
 InputUtil={IsGamepadUIEnabled=function() return true end}
 """)
 lua.execute(pinned(source,'c33a2e2e58f8249131b70204b0480fa4fedcca84'))
-lua.execute(pinned(repo/'Blizzard_PingUI.lua','95008f1284208c614b68104a96515e5f323aaca0'))
+lua.execute(pinned(here/'API/Blizzard_PingUI.lua','95008f1284208c614b68104a96515e5f323aaca0'))
 action = ET.parse(here/'PadChat/Bindings.xml').find(".//Binding[@name='PADCHAT_VOICE_R3']")
 lua.globals().voiceEdge=lua.eval('function(keystate) '+action.text+' end')
 lua.execute("""

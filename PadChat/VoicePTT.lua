@@ -307,7 +307,7 @@ end
 -- companion never treats a spoken "invite ..." as an invitation here.
 function CK:DraftVoiceReady()
     local d=self.voiceDraft
-    if not d or d.cancelled or not self.open or self.searchField or self.invitePicking
+    if not d or d.cancelled or self.tool or not self.open or self.model.pos~=d.pos or self.model.anchor~=d.anchor or self.searchField or self.invitePicking
         or InCombatLockdown() or self.model~=d.model or self:GetText()~=d.before
         or d.before:match('^%s*/') or GetTime()>d.expires then return false end
     local cmd=self:VoiceDestination()
@@ -330,13 +330,17 @@ function CK:VoiceTransportDestination()
     end
     local field=self.searchField
     if not field then return self:VoiceDestination() end
-    if not field.voiceID or not self:SearchFieldReady() or self:GetText()~=field.voiceDraft then
+    if self.tool or self.model.pos~=field.voicePos or self.model.anchor~=field.voiceAnchor or not field.voiceID or not self:SearchFieldReady() or self:GetText()~=field.voiceDraft then
         return nil,'Search changed. Hold push-to-talk again.'
     end
-    return '/search '..field.voiceID,field.number and field.label or field.label..' search'
+    return '/search '..field.voiceID,(field.number or field.kind) and field.label or field.label..' search'
 end
 
 function CK:PreparePTT(invite)
+    if invite then
+        self:VoiceChannelNotice('Use Invite on the PadChat keyboard. Choose a player and confirm with Send.')
+        return
+    end
     if self.voiceDraft and invite then return end
     if self.voiceField then
         if invite or self.voiceField.phase~='recording' or not self:ParkVoiceField() then return end
@@ -348,9 +352,7 @@ function CK:PreparePTT(invite)
     if focus and focus~=self.pttBox then return end
     if self.tvActionFailed then return end
     local cmd,label
-    if invite=='character' then cmd,label='/invite','Character invitation'
-    elseif invite then cmd,label='/ck voiceinvite','Friend invitation'
-    else cmd,label=self:VoiceTransportDestination() end
+    cmd,label=self:VoiceTransportDestination()
     if self.probeChannelName and self:ChannelIdentity(cmd)~=self.probeChannelName and not invite then
         cmd=nil;label='Channel changed during dictation. Select it again.'
     end
@@ -369,6 +371,36 @@ function CK:PreparePTT(invite)
     self.pttBox:HighlightText()
 end
 
+-- Protect the saved native action and any other addon's active override.
+-- Never persist arbitrary action names. The helper only reads numeric slots.
+function CK:BridgeSlot(owner,index,button,action)
+ local key='CTRL-SHIFT-F'..index
+ self.bridgeConflicts=self.bridgeConflicts or {}
+ local conflict
+ if GetBindingAction then
+  for _,withOverrides in ipairs({false,true}) do
+   local ok,v=pcall(GetBindingAction,key,withOverrides)
+   if not ok or type(v)~='string' then conflict='unavailable';break end
+   local ours=withOverrides and (button and (v=='CLICK '..button..':LeftButton' or v=='CLICK '..button) or action and v==action and self.bridgeOwned and self.bridgeOwned[index])
+   if v~='' and not ours then conflict='in use';break end
+  end
+ end
+ self.bridgeConflicts[index]=conflict
+ self.bridgeOwned=self.bridgeOwned or {}
+ if self.db then
+  local keys={}
+  for i=1,12 do if self.bridgeConflicts[i] then keys[#keys+1]=i end end
+  self.db.voiceBlockedKeys=table.concat(keys,',')
+ end
+ if conflict then self.bridgeOwned[index]=nil;return end
+ if button then SetOverrideBindingClick(owner,true,key,button,'LeftButton')
+ else SetOverrideBinding(owner,true,key,action) end
+ self.bridgeOwned[index]=true
+end
+function CK:BridgeBlocked()
+ local c=self.bridgeConflicts or {}
+ for _,i in ipairs({1,2,5,10,11}) do if c[i] then return 'Ctrl+Shift+F'..i end end
+end
 function CK:InitPTT()
     if self.pttOwner or InCombatLockdown() then return end
     local owner=CK.NewFrame('Frame')
@@ -408,18 +440,17 @@ function CK:InitPTT()
     local probe=CK.NewFrame('Button','PadChatVoiceProbe');probe:RegisterForClicks('AnyUp');probe:SetScript('OnClick',function() CK:PrepareVoiceProbe() end)
     local function bind()
         if InCombatLockdown() or CK.tvActionFailed then return end
-        SetOverrideBindingClick(owner,true,'CTRL-SHIFT-F2',probe:GetName())
-        SetOverrideBindingClick(owner,true,'CTRL-SHIFT-F10',prepare:GetName())
-        SetOverrideBindingClick(owner,true,'CTRL-SHIFT-F11',finish:GetName())
-        SetOverrideBinding(owner,true,'CTRL-SHIFT-F9','OPENCHAT')
-        SetOverrideBindingClick(owner,true,'CTRL-SHIFT-F8',cycle:GetName())
-        SetOverrideBindingClick(owner,true,'CTRL-SHIFT-F7',exit:GetName())
-        SetOverrideBinding(owner,true,'CTRL-SHIFT-F6','TOGGLEUIFOCUS')
-        SetOverrideBindingClick(owner,true,'CTRL-SHIFT-F4',invite:GetName())
-        SetOverrideBindingClick(owner,true,'CTRL-SHIFT-F3',characterInvite:GetName())
+        CK:BridgeSlot(owner,2,probe:GetName())
+        CK:BridgeSlot(owner,10,prepare:GetName())
+        CK:BridgeSlot(owner,11,finish:GetName())
+        -- No native OPENCHAT or legacy Enter handoff.
+        CK:BridgeSlot(owner,8,cycle:GetName())
+        -- Legacy exit was used only by native chat paste.
+        CK:BridgeSlot(owner,6,nil,'TOGGLEUIFOCUS')
         -- Create is reserved for voice. Touchpad click remains PADBACK.
         -- Device-aware voice reservations are owned by Events/VoiceOptions.
     end
+    self.refreshVoiceSlots=bind
     owner:RegisterEvent('PLAYER_ENTERING_WORLD');owner:RegisterEvent('PLAYER_REGEN_ENABLED')
     owner:RegisterEvent('GAME_PAD_ACTIVE_CHANGED')
     owner:RegisterEvent('CHAT_MSG_WHISPER');owner:RegisterEvent('CHAT_MSG_BN_WHISPER');owner:RegisterEvent('CHAT_MSG_BN_WHISPER_INFORM')
@@ -485,7 +516,7 @@ function CK:SpeechHintProfile(label)
  if field and field.number then return 'Number' end
  if self.searchField then
   local name=self.searchField.label
-  if name=='Auction House' or name=='Professions' or name=='Bags' then return 'Trade' end
+  if name=='Auction House' or name=='Professions' or name=='Bags' or name=='Recipe search' or name=='Bank search' then return 'Trade' end
   return 'Manual'
  end
  if self.voiceField and not self.voiceField.whisperKind then
@@ -504,6 +535,9 @@ function CK:SpeechHintProfile(label)
  return 'General'
 end
 function CK:PrepareVoiceProbe()
+ local blocked=self:BridgeBlocked()
+ if blocked then self:VoiceChannelNotice(blocked..' is in use. Check Help > Voice diagnostics.');return end
+ if self.tool or self.StudioModal and self:StudioModal() then return end
  local focus=GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
  if self.AdjustingNumber then
   local box,stale=self:AdjustingNumber()
@@ -517,7 +551,16 @@ function CK:PrepareVoiceProbe()
  if focus==self.pttBox and (self.searchField or self.voiceField or self.voiceDraft) and self.voiceProbeToken
   and self.voiceProbeDeadline and GetTime()<=self.voiceProbeDeadline then return end
  local fieldStarted=false
- if self.CanDictateToField and self:CanDictateToField(focus) and not self:FindSearchField(focus)
+ local mail=not self.open and not self.voiceCapture and not (self.optionsFrame and self.optionsFrame:IsShown())
+  and self.HighlightedRecipient and (focus and focus==self:MailBox() and focus or not focus and self:HighlightedRecipient())
+ if mail then
+  self:Open(mail)
+  if not self.searchField or self.searchField.box~=mail then return end
+  self.searchField.directRecipient=self.searchField.original==''
+  focus=GetCurrentKeyBoardFocus()
+ end
+ local number=focus and self.NumberField and self:NumberField(focus)
+ if self.CanDictateToField and self:CanDictateToField(focus) and not self:FindSearchField(focus) and not (number and number.money)
   and not self.voiceCapture and not self.tvActionFailed and not self:IsOpen() then
   self:AbortDirectVoice()
   self:WatchVoiceSearchBox(focus)
@@ -526,7 +569,7 @@ function CK:PrepareVoiceProbe()
  end
  if focus and not self.voiceCapture and not self.tvActionFailed and not self:IsOpen()
     and not (self.optionsFrame and self.optionsFrame:IsShown())
-    and not InCombatLockdown() and self.FindSearchField and self:FindSearchField(focus)==focus then
+    and not InCombatLockdown() and self.FindSearchField and (self:FindSearchField(focus)==focus or number and number.money) then
   local requestedField=focus
   self:Open(requestedField)
   if not self.searchField or self.searchField.box~=requestedField then return end
@@ -541,17 +584,27 @@ function CK:PrepareVoiceProbe()
  if not fieldStarted and self.AbortDirectVoice then self:AbortDirectVoice() end
  self.voiceProbeToken=tostring(GetTime());self.voiceProbeDeadline=GetTime()+3
  local mode=not self.voiceField and self.voiceOptionsFrame and self.voiceOptionsFrame:IsShown() and 'TEST' or 'NORMAL'
+ if mode=='NORMAL' and not self.voiceRecoveryRequested and not self.voiceField and not self.open
+  and not self.testingButtons and not self.tvActionFailed and self.db and self.db.voiceOptions and self.db.voiceOptions.draftFirst then
+  -- Never fall through to automatic delivery when the draft UI is unavailable.
+  if not InCombatLockdown() and not focus then self:Open() end
+  if not self.open or self.searchField then mode='NORMAL';self.voiceProbeDenied=true end
+ end
  if self.searchField and self:SearchFieldReady() then
   self.searchSequence=(self.searchSequence or 0)+1
+  self.searchField.directID=self.searchField.directRecipient and self.searchSequence or nil
+  self.searchField.directRecipient=nil
   self.searchField.voiceID=self.searchSequence
   self.searchField.voiceDraft=self:GetText()
+  self.searchField.voicePos=self.model.pos;self.searchField.voiceAnchor=self.model.anchor
  elseif mode=='NORMAL' and self.open and not self.searchField and not self.voiceField and not self.voiceRecoveryRequested then
   self.searchSequence=(self.searchSequence or 0)+1
   local command=self:VoiceDestination()
-  self.voiceDraft={id=self.searchSequence,model=self.model,before=self:GetText(),
+  self.voiceDraft={id=self.searchSequence,model=self.model,before=self:GetText(),pos=self.model.pos,anchor=self.model.anchor,
    command=command,identity=self:ChannelIdentity(command),expires=GetTime()+120}
  end
  local cmd,label=self:VoiceTransportDestination()
+ if self.voiceProbeDenied then cmd=nil;label='Draft unavailable. Open PadChat outside combat.';self.voiceProbeDenied=nil end
  if self.voiceRecoveryRequested then mode='RECOVER' end
  if self.testingButtons then
   mode='NORMAL';cmd=nil;label='Controller test active. Close the test to dictate.'
@@ -589,6 +642,10 @@ function CK:ReadVoiceStatus(value)
  words=words:gsub('%%(%x%x)',function(hex) return string.char(tonumber(hex,16)) end)
  if words:find('[%c|]') then return end
  self.voiceProbeDeadline=nil;self.voiceProbeToken=nil;self.voiceCheckDeadline=nil
+ if state~='test' then
+  self.helperBuild=words:match('^helper%-(%d+%.%d+%.%d+%-beta%.%d+)$') or 'legacy / unknown'
+  if words:match('^helper%-') then words='' end
+ end
  self.voiceCompanionStatus='Last check: companion '..state..' | Last reported mic level: '..math.min(100,tonumber(level))..'%'
  if words~='' then self.voiceCompanionStatus=self.voiceCompanionStatus..'\nTest recognised: '..words..' (nothing sent)' end
  if self.voiceInfo then self.voiceInfo:SetText(self.voiceCompanionStatus) end

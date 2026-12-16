@@ -12,7 +12,7 @@ partial class VoicePTT {
   public string microphone,startup,pad,padMod,vocabulary;
   public bool enabled,review;
  }
- static bool voiceEnabled=true,gameSettingsManaged,voiceReview;
+ static bool voiceEnabled=true,gameSettingsManaged,voiceReview=true;
  static string voicePad="SHARE",voicePadMod="NONE",gameSettingsStatus="Not yet configured in game";
  static string watchedSettingsFile="";
  static DateTime watchedSettingsStamp=DateTime.MinValue;
@@ -65,6 +65,7 @@ partial class VoicePTT {
    }
    if(candidate==null||candidate==watchedSettingsFile&&newest==watchedSettingsStamp)return;
    // The most recently saved account is the active one after Save & reload.
+   ReadReliabilitySettings(candidate);
    string wire=ReadGameSettingsRecord(candidate);
    ReadGameAppearance(candidate);
    watchedSettingsFile=candidate;watchedSettingsStamp=newest;

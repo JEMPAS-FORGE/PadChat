@@ -14,6 +14,8 @@ end
 function P.Normalize(value) return string.lower(value or '') end
 function P:InitDB()
  PadChatDB=type(PadChatDB)=='table' and PadChatDB or {};self.db=PadChatDB
+ local action=self.db.lastBlockedAction
+ if type(action)~='string' or #action>96 or not action:match('^[%a_][%w_%.:%(%)]+$') then self.db.lastBlockedAction=nil end
  local entries={}
  if type(self.db.words)=='table' then
   for word,count in pairs(self.db.words) do
@@ -34,6 +36,10 @@ end
 function P:IsOpen() return self.open end
 function P:GetText() return self.model and self.model.text or '' end
 function P:SetText(text)
+ local m=self.model
+ if m.editor and m.text~=text then
+  m.pos=nil;m.anchor=nil;m.back={};m.forward={};m.pair=nil;m.voiceUndo=nil
+ end
  self.model.text=text
  if not self.searchField then self.db.draft=text end
  self:Refresh()

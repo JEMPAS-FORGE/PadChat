@@ -34,7 +34,10 @@ partial class VoicePTT {
   for(int i=keys.Length-1;i>=0;i--)inputs.Add(new Input{type=1,data=new InputUnion{keyboard=new Keyboard{key=keys[i],flags=2}}});
   if(SendInput((uint)inputs.Count,inputs.ToArray(),Marshal.SizeOf(typeof(Input)))!=inputs.Count)throw new Exception("Windows rejected keyboard input");
  }
- static void Bridge(ushort key){Keys(0x11,0x10,key);}
+ static void Bridge(ushort key){
+  if(blockedKeys.Contains((int)key-111)){Status("PadChat shortcut conflict. Check Help > Voice diagnostics and reload.",5000);return;}
+  Keys(0x11,0x10,key);
+ }
  static bool IsGame(IntPtr hwnd){uint pid;GetWindowThreadProcessId(hwnd,out pid);try{using(var p=Process.GetProcessById((int)pid))return WoWClients.IsGame(p);}catch{return false;}}
  static System.Threading.EventWaitHandle stopEvent;
  static Badge badge;static Timer timer;static Process worker;
@@ -43,7 +46,7 @@ partial class VoicePTT {
  static readonly Stopwatch clock=Stopwatch.StartNew();
  static long healthPublishAt;
  static bool ready,latched,released,overlayMicReady;static int sid,stage,level;static long overlayLevelAt;
- static long heldAt,deadline,hideAt,started;static string phase="idle",text,command,label,line,oldClip,marker,preview="",inviteName;static bool characterInvite;
+ static long heldAt,deadline,hideAt,started;static string phase="idle",text,command,label,oldClip,marker,preview="";
  static IntPtr target,pressWindow;static uint joystick=uint.MaxValue;static string inputSource="none",pressSource="",recordSource="";
  static long workerRetryAt;static int workerFailures;
  static long Now{get{return clock.ElapsedMilliseconds;}}
@@ -69,15 +72,7 @@ partial class VoicePTT {
  static void WriteWorker(string cmd){if(worker!=null&&!worker.HasExited){worker.StandardInput.WriteLine(json.Serialize(new {cmd=cmd,id=sid}));worker.StandardInput.Flush();}}
  static bool SameGame(){return target==GetForegroundWindow()&&IsGame(target);}
  static string Clip(){return Clipboard.ContainsText()?Clipboard.GetText():"";}
- static bool ValidPrefix(string value){return Regex.IsMatch(value,@"\A/(?:s|y|p|ra|g|o|i|rw|e|invite|ck voiceinvite|[1-9][0-9]?|search [1-9][0-9]{0,9}|bnw [1-9][0-9]{0,9}\.[1-9][0-9]{0,9}|w [^\s/|;\p{Cc}]{1,100})\z");}
- static bool IsCharacterName(string value){return Regex.IsMatch(value??"",@"\A\p{L}[\p{L}'-]{0,59}\z");}
- static string SpokenInvite(string value){
-  var match=Regex.Match(value??"",@"\Ainvite\s+(.+?)\s*[.!?]*\z",RegexOptions.IgnoreCase);
-  if(!match.Success)return null;
-  string name=Regex.Replace(match.Groups[1].Value,@"\s+to (?:my |the )?(?:party|group)\s*[.!?]*\z","",RegexOptions.IgnoreCase).Trim().TrimEnd('.', '!', '?');
-  if(name.Length==0||name.Length>100||Regex.IsMatch(name,@"[/;|\p{Cc}]"))return "";
-  return name;
- }
+ static bool ValidPrefix(string value){return Regex.IsMatch(value,@"\A/(?:s|y|p|ra|g|o|i|rw|e|[1-9][0-9]?|search [1-9][0-9]{0,9}|bnw [1-9][0-9]{0,9}\.[1-9][0-9]{0,9}|w [^\s/|;\p{Cc}]{1,100})\z");}
  static bool TryDestination(string value,out string destination,out string destinationLabel){
   destination=null;destinationLabel=null;
   bool v2=value.StartsWith("CKPTT_READY2:")||value.StartsWith("CKPTT_READY3:");
@@ -143,10 +138,9 @@ partial class VoicePTT {
  static void Stop(){if(phase!="recording")return;if(!overlayMicReady){Cancel("Released before the microphone was ready; nothing sent.");return;}released=true;phase="processing";speechDeadlines.Processing(Now);WriteWorker("stop");
   Status("Finishing your message locally... Escape cancels."+(preview.Length>0?"\n"+PreviewTail():""),0);}
  static void BeginDelivery(){if(!SameGame()||!released){Cancel("Message cancelled: WoW lost focus");return;}
-  inviteName=recordingCommand!=null && recordingCommand.StartsWith("/search ") ? null : SpokenInvite(text);
-  if(inviteName==""){Cancel("Say invite followed by a friend or character name");return;}
-  characterInvite=inviteName!=null&&IsCharacterName(inviteName);
-  oldClip=Clip();Bridge(inviteName==null?(ushort)0x79:characterInvite?(ushort)0x72:(ushort)0x73);stage=1;deadline=Now+160;phase="delivery";}
+  // Speech is always content. Invitations use the addon's deliberate Invite + Send UI.
+  if(!PlainClipboard()){Cancel("Clipboard holds a file, image or formatted data. Copy plain text first. Nothing sent.");return;}
+  oldClip=Clip();Bridge(0x79);stage=1;deadline=Now+160;phase="delivery";}
  static void AdvanceDelivery(){
   if(!SameGame()){Cancel("Message cancelled: WoW lost focus");return;}
   if(stage>=20){AdvanceDirectVoice();return;}
@@ -156,37 +150,16 @@ partial class VoicePTT {
    if(marker.StartsWith("CKPTT_DENIED:")){string[] p=marker.Split('|');Cancel(p.Length>1?p[1]:"Chat destination unavailable");return;}
    if((!marker.StartsWith("CKPTT_READY:")&&!marker.StartsWith("CKPTT_READY2:")&&!marker.StartsWith("CKPTT_READY3:"))||marker==oldClip){Cancel("Not sent: close any text box or menu and try again");return;}
    if(!TryDestination(marker,out command,out label)){Cancel("Not sent: invalid chat destination");return;}
-   if(inviteName==null&&recordingCommand!=null&&command!=recordingCommand){Cancel("Not sent: chat destination changed while dictating. Message is available to copy.");return;}
-   if(inviteName==null?(command=="/invite"||command=="/ck voiceinvite"):
-      characterInvite?command!="/invite":command!="/ck voiceinvite"){
-    Cancel("Not sent: invite command did not match");return;
-   }
-   if(inviteName!=null)text=inviteName;
+   if(recordingCommand==null||command!=recordingCommand){Cancel("Not sent: chat destination changed while dictating. Message is available to copy.");return;}
+   if(!marker.StartsWith("CKPTT_READY3:")){Cancel("Update the PadChat addon for voice delivery. Nothing sent.");return;}
    text=Clean(text,int.MaxValue);
    if(!FitsDelivery(command,text)){
     Cancel("Message too long. Nothing sent. Use Help > Copy last failed message to recover up to 600 bytes.");return;
    }
    if(text.Length==0){Cancel("No speech recognised; nothing sent");return;}
-   line=command+" "+text;if(BeginDirectVoice(marker))return;Bridge(0x7A);stage=3;deadline=Now+120;return;
+   if(!BeginDirectVoice(marker))Cancel("Incompatible addon. Nothing sent.");
+   return;
   }
-  if(stage==3){Bridge(0x78);stage=4;deadline=Now+180;return;}
-  if(stage==4){Clipboard.SetText(line);Keys(0x11,0x56);stage=5;deadline=Now+180;return;}
-  if(stage==5){Clipboard.SetText("CKPTT_VERIFY:"+sid);Keys(0x11,0x41);Keys(0x11,0x43);stage=6;deadline=Now+140;return;}
-  if(stage==6){
-   string echo=Clip();
-   // Some WoW versions consume the channel prefix as soon as it is pasted.
-   if(echo!=line&&echo!=text){Cancel("Not sent: chat input could not be verified");return;}
-   sendAttempted=true;Keys(0x0D);recognizedForRecovery="";stage=7;deadline=Now+200;Status(inviteName!=null?"Looking up invite: "+inviteName:"Submitted to "+label+": "+text,4500);return;
-  }
-  if(stage==7){Clipboard.SetText("CKPTT_EXIT_WAIT:"+sid);Bridge(0x76);stage=8;deadline=Now+150;return;}
-  if(stage==8){Keys(0x11,0x43);stage=9;deadline=Now+130;return;}
-  if(stage==9){
-   string exitState=Clip();Bridge(0x7A);
-   if(Regex.IsMatch(exitState,@"^CKPTT_EXIT:[0-9.]+\|1$")){stage=10;deadline=Now+120;return;}
-   stage=11;deadline=Now+100;return;
-  }
-  if(stage==10){Bridge(0x75);stage=11;deadline=Now+100;return;}
-  if(stage==11){if(Clip().StartsWith("CKPTT_EXIT")){if(oldClip.Length>0)Clipboard.SetText(oldClip);else Clipboard.Clear();}stage=0;phase="idle";released=false;}
  }
  // Legacy Sony HID reports Square, Cross and Circle in bits 0, 1 and 2.
  static uint NormalizeLegacySony(JoyState s){
@@ -237,7 +210,7 @@ partial class VoicePTT {
      if(update.Length>0){preview=update;RecordingStatus();}
     }
     else if(kind=="result"){
-     if(phase!="processing")continue;speechDeadlines.CancelProcessing();text=(string)data["text"];
+     if(phase!="processing")continue;speechDeadlines.CancelProcessing();text=FinalChatText((string)data["text"],recordingCommand,microphoneTest);
      if(text.Trim().Length==0){Cancel("No clear speech recognised; nothing sent");continue;}
      if(!microphoneTest)recognizedForRecovery=Clean(text,600);
      if(microphoneTest){pendingTestWords=text;BeginVoiceProbe(true);}
@@ -311,11 +284,7 @@ partial class VoicePTT {
    for(int bit=0;bit<16;bit++)if(bit!=5&&Chord(NormalizeXInput((ushort)(1<<bit))))throw new Exception("Non-Share button triggered dictation");
    if(!Chord(0x100)||Chord(0x208)||Chord(0x8)||!ValidPrefix("/p")||ValidPrefix("/run")||ValidPrefix("/w Bad\nName")||Clean("hi\nthere |",100)!="hi there")throw new Exception("PTT safety test failed");
    string testDestination,testLabel;
-   if(SpokenInvite("Invite Friendly Player.")!="Friendly Player"||SpokenInvite("invite Friendly Player to my group!")!="Friendly Player"
-    ||SpokenInvite("Could you invite me?")!=null||SpokenInvite("invite Bad/quit")!=""
-    ||!ValidPrefix("/ck voiceinvite")||!ValidPrefix("/invite")||ValidPrefix("/ck invitekey")
-    ||!IsCharacterName("Radish")||!IsCharacterName("Name-Realm")||IsCharacterName("Friendly Player")
-    ||IsCharacterName("Bad/quit"))throw new Exception("Voice invite parser test failed");
+   TestReliability();
    if(!TryDestination("CKPTT_READY2:1;/w First-Last;Reply to First Last",out testDestination,out testLabel)||testDestination!="/w First-Last"||testLabel!="Reply to First Last"
     ||!TryDestination("CKPTT_READY:1|/p|PARTY",out testDestination,out testLabel)
     ||TryDestination("CKPTT_READY:1|/w First-Lasteply to First Last",out testDestination,out testLabel)

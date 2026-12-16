@@ -38,6 +38,8 @@ def compile(target,sources,extra=()):
 def main():
 
  PAYLOAD.mkdir(exist_ok=True)
+ for filename in ('START-HERE.txt','INSTALL.txt','PadChat/README.txt'):
+  shutil.copyfile(ROOT/'README.md', ROOT/filename)
 
  shutil.copytree(ROOT/'PadChat',PAYLOAD/'PadChat',dirs_exist_ok=True)
 
@@ -85,7 +87,7 @@ def main():
 
  compile(OUT/'PadChat-Setup.exe',[ROOT/'Packaging/Setup.cs',ROOT/'Packaging/Discovery.cs'],('/resource:'+str(archive)+',payload.zip','/resource:'+str(ROOT/'Uninstall.exe')+',Uninstall.exe'))
 
- with zipfile.ZipFile(OUT/'PadChat-0.2.2-preview.19.zip','w',zipfile.ZIP_DEFLATED) as z:
+ with zipfile.ZipFile(OUT/'PadChat-0.2.3-beta.1.zip','w',zipfile.ZIP_DEFLATED) as z:
 
   for p in (ROOT/'PadChat').iterdir():
 
@@ -94,12 +96,13 @@ def main():
  with zipfile.ZipFile(OUT/'PadChat-source.zip','w',zipfile.ZIP_DEFLATED) as z:
   for folder in ('PadChat','Helper','Packaging','Tests','API','docs'):
    for p in (ROOT/folder).rglob('*'):
+    if folder=='API' and p.suffix!='.json':continue
     if p.is_file() and '__pycache__' not in p.parts and p.suffix not in ('.pyc','.exe') and (folder != 'Tests' or p.suffix in ('.py','.cs','.wav','.lua')):
      z.write(p,p.relative_to(ROOT).as_posix())
-  for name in ('portable-build.py','build-candidate.py','build-guide.py','run-tests.py','test-package.py','INSTALL.txt','RELEASE-VALIDATION.json','LICENSE','LICENSE.txt','START-HERE.txt','VALIDATION.md','CHANGELOG.md','README.md','COMPATIBILITY.md','BUILD.md','DEPENDENCIES.json'):
+  for name in ('portable-build.py','build-candidate.py','build-guide.py','run-tests.py','test-package.py','INSTALL.txt','LICENSE','LICENSE.txt','START-HERE.txt','VALIDATION.md','CHANGELOG.md','README.md','COMPATIBILITY.md','BUILD.md','DEPENDENCIES.json'):
    if (ROOT/name).exists():z.write(ROOT/name,name)
 
- with zipfile.ZipFile(OUT/'PadChat-Windows-Voice-0.2.2-preview.19.zip','w',zipfile.ZIP_DEFLATED,compresslevel=1) as z:
+ with zipfile.ZipFile(OUT/'PadChat-Windows-Voice-0.2.3-beta.1.zip','w',zipfile.ZIP_DEFLATED,compresslevel=1) as z:
 
   for name in ('PadChat-Setup.exe','START-HERE.txt','LICENSE.txt','VALIDATION.md'):
 

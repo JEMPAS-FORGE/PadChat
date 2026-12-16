@@ -19,7 +19,8 @@ function P:FitPanel(frame,width,height,bottom)
 end
 function P:RefitPanels()
  for _,frame in ipairs({self.frame,self.optionsFrame,self.voiceOptionsFrame,self.pttNotice}) do
-  if frame and frame.padchatFit then frame.padchatFit() end
+  if frame==self.frame and self.PlaceKeyboard and self.open then self:PlaceKeyboard()
+  elseif frame and frame.padchatFit then frame.padchatFit() end
  end
 end
 function P:ControllerHelp()

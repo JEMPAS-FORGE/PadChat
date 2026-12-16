@@ -1,4 +1,4 @@
-"""Test shipping Lua in TOC order and run the actual shipping transport in isolation."""
+"""Test shipping Lua in TOC order and run the actual current transport in isolation."""
 from pathlib import Path
 from urllib.parse import quote
 import zlib, tempfile, shutil, runpy
@@ -119,7 +119,7 @@ assert(P.pendingVoice.vocabulary:match('^Auberdine, Deadmines') and P.db.voiceOp
 P.voiceHints.scripts.OnClick();P:UXAction('down');P:UXAction('activate');assert(#P.uxModal.controls==2)
 P:UXAction('close')
 assert(P.pendingVoice.vocabulary:match('^Auberdine, Deadmines'))
-P.editHints.scripts.OnClick();P.voiceWordsBox:SetText('/invalid');P:EndVoiceWords(true)
+P.editHints.scripts.OnClick();P.uxModal.controls[1].scripts.OnClick();P.voiceWordsBox:SetText('/invalid');P:EndVoiceWords(true)
 assert(P.voiceWordsEditing and P.voiceWordsStatus:GetText():find('commands'))
 P:EndVoiceWords(false)
 P:SetText('keep this')

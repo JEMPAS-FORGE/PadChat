@@ -1,8 +1,8 @@
 ## Interface: 16001
 ## Title: PadChat
-## Notes: A simple controller chat keyboard with local voice support.
+## Notes: Controller chat, whispers, item links and optional local Windows dictation.
 ## Author: Josh
-## Version: 0.2.2-preview.19
+## Version: 0.2.3-beta.1
 ## SavedVariables: PadChatDB
 Core.lua
 Model.lua
@@ -18,5 +18,9 @@ VoiceField.lua
 VoicePTT.lua
 VoiceDirect.lua
 Invites.lua
+Editor.lua
+Tools.lua
+Studio.lua
+Fields.lua
 Events.lua
 OptionsUX.lua

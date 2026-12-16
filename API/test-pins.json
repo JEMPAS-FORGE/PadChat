@@ -1,0 +1,114 @@
+[
+  {
+    "file": "Blizzard_GamepadSharedUtility-GamepadSharedUtility.lua",
+    "sha": "95f85c270df5c33bfae22cd04aa2724dc35e9c17"
+  },
+  {
+    "file": "Blizzard_GamepadSmartNavigation-Utility.lua",
+    "sha": "426c79bb6e2209754607be0686f32de77a7387ad"
+  },
+  {
+    "file": "Camelot-StackSplitFrame.xml",
+    "sha": "03ddecaf0d1cb5a9d01c101c2e1756ddebc878f5"
+  },
+  {
+    "file": "Classic-Blizzard_AuctionHouseSharedTemplates.lua",
+    "sha": "5c4d7aec621c3a47036ecbc20be949e6b1769a26"
+  },
+  {
+    "file": "Classic-Blizzard_AuctionHouseSharedTemplates.xml",
+    "sha": "8b823edee5fd04c7265fd4f8f4a4a11ffab50591"
+  },
+  {
+    "file": "Classic-Blizzard_AuctionHouseUtil.lua",
+    "sha": "454aed3d0c20acccff93f89f1071e4c481ce39d9"
+  },
+  {
+    "file": "InputBindingStack-InputBindingManager.lua",
+    "sha": "bcb17e5c3d7ebd05e41caad4d7a057b239e4d547"
+  },
+  {
+    "file": "InputBindingStack-InputBindingSet.lua",
+    "sha": "25e1bcbad8dfd971ee67cb1fba3df53dd7fbaa47"
+  },
+  {
+    "file": "InputBindingStack-InputButtonBinding.lua",
+    "sha": "a6597ce0cfbe991096ff2478f0534761520adf01"
+  },
+  {
+    "file": "InputBindingStack-InputFunctionBinding.lua",
+    "sha": "d2faf1a3e57c4dd0999bde60eabe55fd73c27bf5"
+  },
+  {
+    "file": "InputBox-InputBoxTemplates.lua",
+    "sha": "7dd9cb64d6703f95f8df0ccd0fae849cc9ca5dee"
+  },
+  {
+    "file": "InputBox-InputBoxTemplates.xml",
+    "sha": "fa2ac455ad43f6d1d603d2fe201021abb86e6786"
+  },
+  {
+    "file": "Mainline-StackSplitFrame.lua",
+    "sha": "1003b1094b24a92a6ac57dd511e736cb46527944"
+  },
+  {
+    "file": "RestrictedFrames.lua",
+    "sha": "85fef0673ef289c537a01dd5d9e4e52671f15ce7"
+  },
+  {
+    "file": "Shared-Blizzard_AuctionHouseCommoditiesBuyFrame.lua",
+    "sha": "6f7613c5ea5f647522bb9dc57b092023bce372ce"
+  },
+  {
+    "file": "Shared-Blizzard_AuctionHouseCommoditiesBuyFrame.xml",
+    "sha": "3f06704c6011d816d591bf8bb3d6f11126092585"
+  },
+  {
+    "file": "Shared-Blizzard_AuctionHouseCommoditiesSellFrame.lua",
+    "sha": "008ad470d627df78aa984e1b2e6d6091ae7b93e5"
+  },
+  {
+    "file": "Shared-Blizzard_AuctionHouseCommoditiesSellFrame.xml",
+    "sha": "b0979a75d9a94da176a712ba4e877748b5909803"
+  },
+  {
+    "file": "Shared-Blizzard_AuctionHouseFrame.lua",
+    "sha": "cfa7f3aef0f09b22ad535938112819587d68ed90"
+  },
+  {
+    "file": "Shared-Blizzard_AuctionHouseFrame.xml",
+    "sha": "c94cd1850bd5b4cc38e7d3315371e9df328431f2"
+  },
+  {
+    "file": "Shared-Blizzard_AuctionHouseSellFrame.lua",
+    "sha": "e63e652156723f8847718430d83e589b6e929bd8"
+  },
+  {
+    "file": "Shared-Blizzard_AuctionHouseSellFrame.xml",
+    "sha": "16fde493f2c58e046ea2a424f1bd6b32a7e51b76"
+  },
+  {
+    "file": "Shared-Blizzard_AuctionHouseSharedTemplates.lua",
+    "sha": "ed157efac9145cef5f35ccb82add3e551d556310"
+  },
+  {
+    "file": "Shared-Blizzard_AuctionHouseSharedTemplates.xml",
+    "sha": "186ff7751f9bd98db8f457eeb01974fe5cfd5199"
+  },
+  {
+    "file": "Shared-Blizzard_AuctionHouseUtil.lua",
+    "sha": "18a009c14e6a4faa3fcfdf1408c570123eef1fc4"
+  },
+  {
+    "file": "Shared-MoneyInputFrame.lua",
+    "sha": "6ba0021c56fb8a76050bc89c5f1ef92370eb298f"
+  },
+  {
+    "file": "HoldBindings.lua",
+    "sha": "c33a2e2e58f8249131b70204b0480fa4fedcca84"
+  },
+  {
+    "file": "Blizzard_PingUI.lua",
+    "sha": "95008f1284208c614b68104a96515e5f323aaca0"
+  }
+]

@@ -24,7 +24,7 @@ partial class VoicePTT {
    if(deliveryCopySequence==0||current==0||current==deliveryCopySequence)return false;
    string value=Clip();
    if(stage==21||stage==24)return FreshDirectAcknowledgement(stage,deliveryCopySequence,current,value,directVoiceToken,directVoiceId);
-   return FreshDeliveryAcknowledgement(stage,deliveryCopySequence,current,value,oldClip,line,text);
+   return FreshDeliveryAcknowledgement(stage,deliveryCopySequence,current,value,oldClip,null,text);
   }catch(ExternalException){return false;} // Clipboard contention retains the original deadline.
  }
  static bool FreshDirectAcknowledgement(int step,uint copied,uint current,string value,string token,string session){
@@ -65,3 +65,4 @@ partial class VoicePTT {
   Console.WriteLine("PASS: adaptive readback only accepts fresh exact acknowledgements; stale/malformed/unavailable sequences retain original deadlines.");
  }
 }
+

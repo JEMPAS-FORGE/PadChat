@@ -1,3 +1,3 @@
-# Forever compatibility
+# Beta validation
 
-Preview 19 targets WoW Forever 1.60.1.71346, interface 16001. The reference UI commit is 733304ddcbc8d5253be566457fd2e95f59985d76. See VALIDATION.md for test limits.
+Target WoW Forever 1.60.1.71427, interface 16001. The tests use isolated fixtures and bundled synthetic samples. They do not establish live compatibility. Verify installation and repair on a second PC, real controller chords, combat, whisper delivery, field focus and voice before promoting a stable release.

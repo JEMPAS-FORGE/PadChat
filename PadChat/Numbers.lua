@@ -54,7 +54,32 @@ function P:ParseWholeNumber(words)
 end
 
 local function secret(value) return issecretvalue and issecretvalue(value) end
+-- A modal can own the controls before the gamepad cursor moves away.
+-- Check again on each button edge, repeat and delayed voice commit.
+local function visible(frame)
+ if not frame then return false end
+ if frame.IsForbidden and frame:IsForbidden() then return true end
+ if frame.IsVisible then return frame:IsVisible() end
+ return frame.IsShown and frame:IsShown()
+end
+local function obscured()
+ local ah=AuctionHouseFrame
+ if visible(GameMenuFrame) or (ah and (visible(ah.BuyDialog) or visible(ah.DialogOverlay))) then return true end
+ for i=1,(STATICPOPUP_NUMDIALOGS or 4) do
+  if visible(_G['StaticPopup'..i]) then return true end
+ end
+ local popups=GamepadMode and GamepadMode.PopupHandler
+ return popups and popups.visiblePopups and #popups.visiblePopups>0
+end
+function P:StudioModal() return not not obscured() end
+local closedHouse,houseSession=nil,0
+function P:NumberHouseChanged(open)
+ houseSession=houseSession+1
+ closedHouse=not open and AuctionHouseFrame or nil
+ self:EndNumberAdjust()
+end
 local function inspect(box)
+ if obscured() then return end
  if not box or secret(box) or (box.IsForbidden and box:IsForbidden()) or not box.IsObjectType
   or not box:IsObjectType('EditBox') or box:IsProtected() or not box:IsVisible() or not box:IsEnabled()
   or box:IsPassword() or not box:IsNumeric() or box.IsMultiLine and box:IsMultiLine()
@@ -70,13 +95,24 @@ local function inspect(box)
  local function owns(frame) return frame and frame.QuantityInput and frame.QuantityInput.InputBox==box end
  local owner=owns(buy) and buy or ah and (owns(ah.CommoditiesSellFrame) and ah.CommoditiesSellFrame
   or owns(ah.ItemSellFrame) and ah.ItemSellFrame)
+ -- While shopping, leave price, deposit and other unrelated inputs to WoW.
+ local unit,context,subject
+ if not owner and P.MoneyPart then unit,context,subject=P:MoneyPart(box) end
+ if unit==false or P.RestrictedField and P:RestrictedField(box) then return end
  if owner then
-  f.owner=owner;f.min=1;f.label=owner==buy and 'Buy quantity' or 'Sell quantity'
+  if closedHouse==ah or ((ah.IsVisible or ah.IsShown) and not visible(ah)) then return end
+  f.session=houseSession;f.owner=owner;f.min=1;f.label=owner==buy and 'Buy quantity' or 'Sell quantity'
   f.callback=box:GetInputChangedCallback()
   if type(f.callback)~='function' then return end
   if owner==buy then f.buy=true;f.item=owner:GetItemID()
   else f.item=owner:GetItem();f.max=math.min(f.max,owner:GetMaxQuantity()) end
   if secret(f.item) or not f.item then return end
+ elseif unit then
+  if secret(subject) or closedHouse==ah and ah and context=='Listing' then return end
+  f.money=unit;f.item=subject;f.label=context..' '..unit
+  f.session=context=='Listing' and houseSession or nil
+  f.max=math.min(f.max,unit=='Gold' and 9999999 or 99)
+ elseif visible(ah) then return
  elseif box.SetValue and box.GetMinValue and box.GetMaxValue and box.GetValue then
   f.spinner=true
   f.min=math.max(f.min,box:GetMinValue() or 0)
@@ -91,8 +127,8 @@ function P:NumberField(box)
 end
 function P:CurrentNumberField(f)
  local now=self:NumberField(f.box)
- if now and now.original==f.original and now.owner==f.owner and now.item==f.item
-  and now.callback==f.callback and now.spinner==f.spinner then return now end
+ if now and now.session==f.session and now.original==f.original and now.owner==f.owner and now.item==f.item
+  and now.money==f.money and now.label==f.label and now.callback==f.callback and now.spinner==f.spinner then return now end
 end
 function P:WriteNumber(f,text)
  if self.tvActionFailed or InCombatLockdown() then return end
@@ -118,12 +154,13 @@ function P:WriteNumber(f,text)
    -- Programmatic changes skip Blizzard's userInput callback. Notify the
    -- quantity control once so prices and availability follow the new value.
    now.owner.QuantityInput:SetQuantity(n)
-   if box:GetNumber()~=n then return end
+   if P.tvActionFailed or obscured() or box:GetNumber()~=n then return end
    now.callback()
   elseif now.spinner then box:SetValue(n)
   else box:SetText(tostring(n)) end
   return tonumber(box:GetText())
  end)
+ if self.tvActionFailed then return end
  if not ok or not actual then self:VoiceChannelNotice(ok and reason or 'Check the number in WoW before continuing.');return end
  if actual~=n then
   self:VoiceChannelNotice('WoW adjusted the value to '..actual..'. Review before confirming.')
@@ -144,8 +181,7 @@ local function selectedBox()
   or P.open or P.voiceCapture or P.voiceField or P.voiceProbeToken or P.directVoiceToken
   or (P.optionsFrame and P.optionsFrame:IsShown()) or (P.voiceOptionsFrame and P.voiceOptionsFrame:IsShown())
   or InCombatLockdown() then return end
- local popups=GamepadMode.PopupHandler
- if popups and popups.visiblePopups and #popups.visiblePopups>0 then return end
+ if obscured() then return end
  local focus=GetCurrentKeyBoardFocus()
  if focus and focus==P.pttBox then return end
  local nav=SmartNavigation
@@ -184,6 +220,9 @@ end
 
 local function current()
  if not selected or selectedBox()~=selected.box then return end
+ for i=1,(active and #keys or 1) do
+  if not available(keys[i]) then return end
+ end
  return P:CurrentNumberField(selected)
 end
 function P:AdjustingNumber()
@@ -202,9 +241,21 @@ local function change(delta)
  if not now or not active then P:EndNumberAdjust();return end
  local n=tonumber(now.original)+delta
  if n<now.min or n>now.max or not P:WriteNumber(now,tostring(n)) then held=nil;return end
+ if not active or not selected or P.tvActionFailed then held=nil;return end
  selected.original=tostring(n)
  if not current() then P:EndNumberAdjust();return end
  showValue()
+end
+-- A synchronous ADDON_ACTION_BLOCKED can clear selection in the middle of
+-- SetOverrideBindingClick. Stop immediately, even for a partial acquisition.
+local function take(key)
+ local target=selected
+ if not target or P.tvActionFailed or InCombatLockdown() or obscured() then P:EndNumberAdjust();return false end
+ SetOverrideBindingClick(owner,true,key,buttons[key]:GetName(),'LeftButton')
+ if selected~=target or P.tvActionFailed or obscured() then
+  needsClear=true;P:EndNumberAdjust();return false
+ end
+ return true
 end
 local function enter()
  if not current() then P:EndNumberAdjust();return end
@@ -217,7 +268,7 @@ local function enter()
  initial=selected.original;active=true
  for i=2,#keys do
   local key=keys[i]
-  SetOverrideBindingClick(owner,true,key,buttons[key]:GetName(),'LeftButton')
+  if not take(key) then return end
  end
  showValue()
 end
@@ -227,7 +278,7 @@ local function finish(undo)
   if not P:WriteNumber(now,initial) then P:VoiceChannelNotice('Could not restore the original value. Check the quantity.') end
  end
  P:EndNumberAdjust()
- if now and GetCurrentKeyBoardFocus()==now.box and not InCombatLockdown() then now.box:ClearFocus() end
+ if now and not P.tvActionFailed and not obscured() and GetCurrentKeyBoardFocus()==now.box and not InCombatLockdown() then now.box:ClearFocus() end
 end
 
 local function click(button,_,down)
@@ -273,12 +324,13 @@ function P:PollNumberAdjust()
  if not box then return end
  if not selected then
   local field=self:NumberField(box)
-  if not field or not tonumber(field.original) or IsKeyDown and IsKeyDown('PAD1') then return end
+  if not field or field.money or not tonumber(field.original) or IsKeyDown and IsKeyDown('PAD1') then return end
   if not owner then buildControls() end
+  if P.tvActionFailed then return end
   for _,key in ipairs(keys) do if not available(key) then return end end
   for _,button in pairs(buttons) do button.pressed=nil end
   selected=field
-  SetOverrideBindingClick(owner,true,'PAD1',buttons.PAD1:GetName(),'LeftButton')
+  if not take('PAD1') then return end
   if focused then enter() end
  end
  if active and held then

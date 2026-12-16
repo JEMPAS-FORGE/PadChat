@@ -1,27 +1,290 @@
 [
   {
-    "path": "Interface/AddOns/Blizzard_SharedXML/Shared/InputBox/InputBoxTemplates.lua",
-    "sha": "7dd9cb64d6703f95f8df0ccd0fae849cc9ca5dee",
-    "file": "InputBox-InputBoxTemplates.lua"
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Blizzard_AuctionHouseUI.toc",
+    "sha": "3fd3d1ebc6c3257e921b0be71d3ce98e3a6911d8"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Camelot",
+    "sha": "a063face77cfa586a317fbb89fa8dc8d6b076613"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Camelot/Blizzard_AuctionData.lua",
+    "sha": "32dc6e1e9f9d9fbc4cc0c5877cc9dfacf3407305"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Classic",
+    "sha": "ea12acd31e1fe2542cd4bd43538f55a63e460773"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Classic/Blizzard_AuctionData.lua",
+    "sha": "e743bcc641cc08af03f260df5f617b9c7cd8ee56"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Classic/Blizzard_AuctionHouseAuctionsFrame.xml",
+    "sha": "ea67558173d532120b56b7da38807798f915803b"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Classic/Blizzard_AuctionHouseCategoriesList.lua",
+    "sha": "d5c364b4416c5f5f57a24ba15b0b0f6682cbb534"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Classic/Blizzard_AuctionHouseCategoriesList.xml",
+    "sha": "3f155f5a79108db9c4f4a71533190e4aa8b821f6"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Classic/Blizzard_AuctionHouseItemList.xml",
+    "sha": "399252d451a8ed6b27cb32f932a1976e4dd62870"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Classic/Blizzard_AuctionHouseMultisell.xml",
+    "sha": "5e4adcad2a80c1529c7c2a4f17b27703885ac57f"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Classic/Blizzard_AuctionHouseSharedTemplates.lua",
+    "sha": "5c4d7aec621c3a47036ecbc20be949e6b1769a26"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Classic/Blizzard_AuctionHouseSharedTemplates.xml",
+    "sha": "8b823edee5fd04c7265fd4f8f4a4a11ffab50591"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Classic/Blizzard_AuctionHouseTab.xml",
+    "sha": "ee91105d12b727ec915c5f4d1621c856254aef3b"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Classic/Blizzard_AuctionHouseUtil.lua",
+    "sha": "454aed3d0c20acccff93f89f1071e4c481ce39d9"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Localization.lua",
+    "sha": "c4c2b5105cb715990d809e893821324b6ee4fb50"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Mainline",
+    "sha": "9693ed30ca214651d0939e1dc194a73ddc1efb5a"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Mainline/Blizzard_AuctionData.lua",
+    "sha": "02c5e3f9fcbffdb2d184608e145cab352a9d1947"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Mainline/Blizzard_AuctionHouseAuctionsFrame.xml",
+    "sha": "b9729b690188b67fa58d90ce30b83d8db07dfa14"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Mainline/Blizzard_AuctionHouseCategoriesList.lua",
+    "sha": "238652faee0feed552c050e560d835fb5fce2e10"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Mainline/Blizzard_AuctionHouseCategoriesList.xml",
+    "sha": "4f37d0dd558a2b7812c1ed078372fc0f385a2fe1"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Mainline/Blizzard_AuctionHouseItemList.xml",
+    "sha": "ee35d5d78ef9a386ecfb0a6e8cfb1e9494ec44e7"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Mainline/Blizzard_AuctionHouseMultisell.xml",
+    "sha": "536aee5a90ea32fe5bd3d2d484dcd47e743de96d"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Mainline/Blizzard_AuctionHouseSharedTemplates.lua",
+    "sha": "7a67fccdee934feb2257757d9e9190ce9bbce5b1"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Mainline/Blizzard_AuctionHouseSharedTemplates.xml",
+    "sha": "0ecbdf5b0b4c456a137aae8088128b396ee67423"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Mainline/Blizzard_AuctionHouseTab.xml",
+    "sha": "999d383cc6779d4d981becf4c95c537bbd15dc5a"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Mainline/Blizzard_AuctionHouseUtil.lua",
+    "sha": "82aa7ffe229036e9888d9be796720a7228e5cc9d"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Shared",
+    "sha": "975cdf53ff0948788364f15330eccd3b6a69e4af"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionData.lua",
+    "sha": "b456bb070347769197d163aba162e32b4d8a1d8f"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseAuctionsFrame.lua",
+    "sha": "e2cd4e3a3a7e966ec6f7cd067f8be9407e924ce8"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseBrowseResultsFrame.lua",
+    "sha": "d5895f4d503684d5138989e584ecf7c3f5d0a0c6"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseBrowseResultsFrame.xml",
+    "sha": "7374a475a5370512dc10d91646a1e02085968f2b"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseBuyDialog.lua",
+    "sha": "ff9c6b40e5d9f4541c403f4b45dae948b93d81df"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseBuyDialog.xml",
+    "sha": "84a2bb13003a009e4912ee2e7089e697f78ae1f8"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseCategoriesList.lua",
+    "sha": "a26842af8b64b36d19dfa4d12737b442eead874e"
   },
   {
     "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseCommoditiesBuyFrame.lua",
-    "sha": "6f7613c5ea5f647522bb9dc57b092023bce372ce",
-    "file": "Shared-Blizzard_AuctionHouseCommoditiesBuyFrame.lua"
+    "sha": "6f7613c5ea5f647522bb9dc57b092023bce372ce"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseCommoditiesBuyFrame.xml",
+    "sha": "3f06704c6011d816d591bf8bb3d6f11126092585"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseCommoditiesList.lua",
+    "sha": "0bcb990ade40aacd3f668e08cfb51e6e027928e5"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseCommoditiesList.xml",
+    "sha": "d94aad9d0cdfa190f88d319b33f2a73c3f12dac3"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseCommoditiesSellFrame.lua",
+    "sha": "008ad470d627df78aa984e1b2e6d6091ae7b93e5"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseCommoditiesSellFrame.xml",
+    "sha": "b0979a75d9a94da176a712ba4e877748b5909803"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseFrame.lua",
+    "sha": "cfa7f3aef0f09b22ad535938112819587d68ed90"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseFrame.xml",
+    "sha": "c94cd1850bd5b4cc38e7d3315371e9df328431f2"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseItemBuyFrame.lua",
+    "sha": "9c28caf62bd94c670e32b48c515b712a5076a039"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseItemBuyFrame.xml",
+    "sha": "c1537e992fba2465a35d3e2481026229c59f6754"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseItemList.lua",
+    "sha": "2f4633096bb5bac50550886b6156f33a1f2f9978"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseItemSellFrame.lua",
+    "sha": "92eb8ccc85f9dca17415b6bda9e89724fe6c2045"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseItemSellFrame.xml",
+    "sha": "7722475c8c45a1e3650cd614867292a15d341d0f"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseMultisell.lua",
+    "sha": "30a1a1d4e1931703d3a41e065ac39a6145d08cf4"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseSearchBar.lua",
+    "sha": "d7e3a44ec835b5d0d875c166e1ee6c0190246eed"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseSearchBar.xml",
+    "sha": "40b285e28ca0bc9102bf821a06742c42c843c564"
   },
   {
     "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseSellFrame.lua",
-    "sha": "e63e652156723f8847718430d83e589b6e929bd8",
-    "file": "Shared-Blizzard_AuctionHouseSellFrame.lua"
+    "sha": "e63e652156723f8847718430d83e589b6e929bd8"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseSellFrame.xml",
+    "sha": "16fde493f2c58e046ea2a424f1bd6b32a7e51b76"
   },
   {
     "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseSharedTemplates.lua",
-    "sha": "ed157efac9145cef5f35ccb82add3e551d556310",
-    "file": "Shared-Blizzard_AuctionHouseSharedTemplates.lua"
+    "sha": "ed157efac9145cef5f35ccb82add3e551d556310"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseSharedTemplates.xml",
+    "sha": "186ff7751f9bd98db8f457eeb01974fe5cfd5199"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseTab.lua",
+    "sha": "e33c295916a0092ce0e8612de3f6659c07a3f381"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseTableBuilder.lua",
+    "sha": "cd773c1afd8033c4a53739171b9290ac2ed9608e"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseTableBuilder.xml",
+    "sha": "875b7a87c3e96870d9459fc4e56ad798204df4ca"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseUI_Bootstrap.lua",
+    "sha": "b5bfcc02c2551030641bda7709b7b5c7297cb0b5"
   },
   {
     "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseUtil.lua",
-    "sha": "18a009c14e6a4faa3fcfdf1408c570123eef1fc4",
-    "file": "Shared-Blizzard_AuctionHouseUtil.lua"
+    "sha": "18a009c14e6a4faa3fcfdf1408c570123eef1fc4"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseWoWTokenFrame.lua",
+    "sha": "bfa1f3eb4cb286df634d4dda67005d859638e304"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseWoWTokenFrame.xml",
+    "sha": "7f4fe6a74779a487536590401311bcab162876ba"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_FrameXML/Camelot/StackSplitFrame.xml",
+    "sha": "03ddecaf0d1cb5a9d01c101c2e1756ddebc878f5"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_FrameXML/Mainline/StackSplitFrame.lua",
+    "sha": "1003b1094b24a92a6ac57dd511e736cb46527944"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_FrameXML/Mainline/StackSplitFrame.xml",
+    "sha": "878a9e67f2d724989698d51dd23d5f1fc4dd6dcc"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_Gamepad/UI/FrameReforms/StackSplitFrame.lua",
+    "sha": "5f282702bb03ef11d7184d19c80927b47f919764"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_MoneyFrame/Mainline/MoneyInputFrame.lua",
+    "sha": "c0fe381052571e9cb5b565824b0f01fe24cf8021"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_MoneyFrame/Mainline/MoneyInputFrame.xml",
+    "sha": "6ea7a3e00879c7808a8afcaf0074d85bcc89ec41"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_MoneyFrame/Shared/MoneyInputFrame.lua",
+    "sha": "6ba0021c56fb8a76050bc89c5f1ef92370eb298f"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_MoneyFrame/Shared/MoneyInputFrame.xml",
+    "sha": "4acf7b222f2af10e788b5736351d62603d758fd3"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_SharedXML/Shared/InputBox",
+    "sha": "95dd51f77f8939fbb68d276d53296da53b71ce37"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_SharedXML/Shared/InputBox/InputBoxTemplates.lua",
+    "sha": "7dd9cb64d6703f95f8df0ccd0fae849cc9ca5dee"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_SharedXML/Shared/InputBox/InputBoxTemplates.xml",
+    "sha": "fa2ac455ad43f6d1d603d2fe201021abb86e6786"
   }
 ]

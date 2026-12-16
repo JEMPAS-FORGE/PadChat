@@ -1,6 +1,6 @@
-# Build the Forever preview
+# Build 0.2.3 Beta 1
 
-Run python Tests/fetch-ui-fixtures.py once to cache seven hash-verified Gethe/wow-ui-source test inputs. Build the package before running run-tests.py. The context tests load the compiled helper in Payload/App. Run test-package.py against the completed package.
+From a clean source extraction, run python Tests/fetch-ui-fixtures.py to obtain immutable, hash-checked third-party UI references for offline tests. These reference files are not part of the source archive or licensed under PadChat's licence. Run python build-guide.py with ReportLab and pypdf before packaging if changing the PDF. README.md generates all three quick-start copies. Use a matching frozen speech backend as described below.
 
 Use Windows x64, Python 3.12 and .NET Framework 4.8 csc.exe. No personal game
 

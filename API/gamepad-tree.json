@@ -1,0 +1,330 @@
+[
+  {
+    "path": "Interface/AddOns/Blizzard_APIDocumentationGenerated/ConsoleDocumentation.lua",
+    "sha": "c6f7bdec38cabd46597400801cbd4371fb937452"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_APIDocumentationGenerated/ConsoleScriptCollectionDocumentation.lua",
+    "sha": "214f22f7b9379a1298eaf8637078674d361bde7f"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_APIDocumentationGenerated/GamePadConstDocumentation.lua",
+    "sha": "0a882ab24116d7d91cdee51d772b50c256d0d3c4"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_APIDocumentationGenerated/GamePadDocumentation.lua",
+    "sha": "3aa7dc9f8e89ec4db4d86bbb3615179d13dc2861"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_APIDocumentationGenerated/GamepadTargetingDocumentation.lua",
+    "sha": "122455addb1a680eb23718082fdd2c305d82090b"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_APIDocumentationGenerated/GamepadUIDocumentation.lua",
+    "sha": "81135c24c135b6ee359601c041cbd5da68459cb3"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_APIDocumentationGenerated/SimpleEditBoxAPIDocumentation.lua",
+    "sha": "9b82eccc3289f66a2deca9b7f6d62c835a239022"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_CatalogShop/Blizzard_CatalogShop_Gamepad.lua",
+    "sha": "96dff5b5e3b400fccd6ce0439c139e66530760c6"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_ChatFrameBase/Mainline/ChatFrameEditBoxOverrides.lua",
+    "sha": "3fd4ae52c6450a31fc6551f4360a053e5bf4661b"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_ChatFrameBase/Shared/ChatFrameEditBox.lua",
+    "sha": "0fd0fa7a878578b9a2f31f66159c6de357ef9c5e"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_Console/Blizzard_Console.lua",
+    "sha": "8bbad0d71fdf72ed8070fb6cbcc06629d25a904f"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_Console/Blizzard_Console_AutoComplete.lua",
+    "sha": "7d079bb604cb7d3190d80402fa8bd9929be45b0e"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_Gamepad/Core.lua",
+    "sha": "d66e88a762629d0752da28b3277a90933a1d7431"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_Gamepad/SmartNavigationInGame/FrameBoltOns/GamepadItemPickupCursor.lua",
+    "sha": "3470f957f49eae1439e16e33fe764d5fafe5cf62"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_Gamepad/UI/CinematicMovie.lua",
+    "sha": "6c5a0a0d99f54f6363879d35d35c9b0f0af34d7a"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_Gamepad/UI/ConsoleHUD/ConsoleTemplates.lua",
+    "sha": "3164da5790a0034f356ebcbd42c485ffaa6f6fc0"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_Gamepad/UI/FrameReforms/StackSplitFrame.lua",
+    "sha": "5f282702bb03ef11d7184d19c80927b47f919764"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_Gamepad/UI/HUDMode/GamepadHudMode.lua",
+    "sha": "76292adab1657f327fa26e2f0f37cfe5384a06ec"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_Gamepad/UI/PersistentInputLegend/GamepadPersistentInputLegend.lua",
+    "sha": "bf8069533a70107c31c26c959fd6af0f643795b0"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_Gamepad/UI/Radials/GamepadRadial.lua",
+    "sha": "1d84dff7961233817a1d4c5bdaf887333ec1cce1"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_Gamepad/UI/Reticle/GamepadReticle.lua",
+    "sha": "ba545b5ecb5669c58c839b7fe88ae6a1b9dbe2f4"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_Gamepad/Utility/Bindings/HoldBindings.lua",
+    "sha": "c33a2e2e58f8249131b70204b0480fa4fedcca84"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadActionBars/ActionBar.lua",
+    "sha": "6d21b2f09e1386aaa924d3b29fd1270e0a2f1e73"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadActionBars/ActionBarButton.lua",
+    "sha": "91927cd97f88c66e5a1e8c4bb9df55b26a3437ba"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadActionBars/ActionBarEditFrame.lua",
+    "sha": "5fe39225a5766b706528183bcbaac2bb521c27f1"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadActionBars/ActionBarFocusFX.lua",
+    "sha": "656238f2f03a5fb4d1d826eb1883467afc333f33"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadActionBars/ActionBarStyles.lua",
+    "sha": "193bb24053eba968e1664dbca1da8d8a5ba0b373"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadActionBars/ActionBindingUtil.lua",
+    "sha": "a4a63adeddbdba8cd3ff0fee9244d5d680bfdb08"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadActionBars/Camelot/ClassSpellFlyout.lua",
+    "sha": "a073e8bb4733e6258ef2d2e28b629f7bb326bf0d"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadActionBars/Camelot/PetActionFlyout.lua",
+    "sha": "521754fb33de0835f35acb273c5fea5c0ec9dd66"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadActionBars/Camelot/PetActionFlyoutButton.lua",
+    "sha": "feef9654e3f840816f04cdd098103a8f0044156a"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadActionBars/Camelot/PetSpellFlyout.lua",
+    "sha": "97f0b40d5ca69342f53bc600b8f98f27ac187d40"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadActionBars/ClassActionFlyout.lua",
+    "sha": "f56ae3835215960b96249472fb45cd7259cff13b"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadActionBars/FlyoutRadial.lua",
+    "sha": "40e2c93839e081b5337d936f1288c1d70c56c139"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadActionBars/GamepadOverrideBarMixin.lua",
+    "sha": "8bfd63fc9bc3b918cfe3729a6df32adc40f919d9"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadActionBars/IconIntro.lua",
+    "sha": "ab09156b3650239d3f15f864a5ef90766ce7c75f"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadActionBars/MainActionBarFrame.lua",
+    "sha": "ebd3a93778a829d68addb0102c75b038d91879b5"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadActionBars/PageUnit.lua",
+    "sha": "760102d13d7e0f295f53f0b7e69cb77af24f9573"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadActionBars/PossessBar.lua",
+    "sha": "7c30320772a5ab98abd6a0cdbe535f56562c4659"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadActionBars/SpellFlyoutRadial.lua",
+    "sha": "bfedb8584144a19cb7a572fd7fabe87b078f738a"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadActionBars/StanceBar.lua",
+    "sha": "ffe66a135a5adfc32ebc8dafd57fd4798284ff51"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadActionBars/TargetActionBars/FriendlyTargetingActionBar.lua",
+    "sha": "e6b9b5c33e2193d81b7aca58feb204bfe8793500"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadActionBars/TargetActionBars/HostileTargetingActionBar.lua",
+    "sha": "b1ac5a10f3bbac08fbada3bd03c116e6263fe6ff"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadActionBars/TargetActionBars/Shared.lua",
+    "sha": "66c35b2dc31ab214a7b54c15668ca070c0541538"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadActionBars/TargetActionBars/ShortcutsActionBar.lua",
+    "sha": "3940c9dc2bbae975ebd71d3f8bfd3d61d574f19c"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadActionBars/TargetActionBars/StaticOverrideActionBar.lua",
+    "sha": "b46a587adc2dadfd2e051cf7a979a771d4eb26c5"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadSharedUtility/FrameControlsManager.lua",
+    "sha": "31cfdaabfb4617c8a5412c98f3f3d2e2213f921c"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadSharedUtility/FrameReformUtility.lua",
+    "sha": "4bf331b2c2fc03248b6d96db9e034e1e22a80e51"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadSharedUtility/GamepadSharedUtility.lua",
+    "sha": "95f85c270df5c33bfae22cd04aa2724dc35e9c17"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadSharedUtility/InputBindingStack/BindingSetFactory.lua",
+    "sha": "d648b63906345d9316132462346d4f6a34ac924b"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadSharedUtility/InputBindingStack/InputActionBinding.lua",
+    "sha": "f0a1f79d1711504933b8902af7f1cae96370e046"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadSharedUtility/InputBindingStack/InputAxisBinding.lua",
+    "sha": "d5c6230ed92d31742ce0c91b2be1a6a98942a35f"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadSharedUtility/InputBindingStack/InputBindingManager.lua",
+    "sha": "bcb17e5c3d7ebd05e41caad4d7a057b239e4d547"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadSharedUtility/InputBindingStack/InputBindingSet.lua",
+    "sha": "25e1bcbad8dfd971ee67cb1fba3df53dd7fbaa47"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadSharedUtility/InputBindingStack/InputButtonBinding.lua",
+    "sha": "a6597ce0cfbe991096ff2478f0534761520adf01"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadSharedUtility/InputBindingStack/InputFunctionBinding.lua",
+    "sha": "d2faf1a3e57c4dd0999bde60eabe55fd73c27bf5"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadSharedUtility/InputHandlers/InputButtonUtility.lua",
+    "sha": "db519568731769b29a84cbc08658b682ad8891d8"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadSharedUtility/InputPrompts/InputLegendPromptGroup.lua",
+    "sha": "d3fe53a1f38779992f5599c8ce85bc8b8064dde9"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadSharedUtility/InputPrompts/InputPrompts.lua",
+    "sha": "eada86e9fda76659cda32e272ff20524cbfe2f1d"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadSharedUtility/InputPrompts/ScrollBarHint.lua",
+    "sha": "8f1f4e5fc2d3eb0f68498de990fae48bfb109c8d"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadSharedUtility/InputSequence/InputSequence.lua",
+    "sha": "c5108fe5d736e860fdf4995407b3587ef6cf17af"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadSharedUtility/Page/PageIndicators.lua",
+    "sha": "7bad2c3eb08195b50a467406bc2fb8aac18dde26"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadSharedUtility/PromptedBindings/PromptedBinding.lua",
+    "sha": "779ce363c4ba9714952d5b945d9fa5d28f39f185"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadSharedUtility/PromptedBindings/PromptedBindingFooter.lua",
+    "sha": "64ea2203f12a6894c6b57e5d217d023ed9b94f99"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadSharedUtility/Tab/TabIndicators.lua",
+    "sha": "a1c6b00bb5720130698b4399a33d9ff44828f6d7"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadSharedUtility/Templates/BaseDialog.lua",
+    "sha": "ea542dd8290d5eead92569871c59b58f9226ea14"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadSharedUtilitySecure/SecureBaseDialog.lua",
+    "sha": "b94d339af5d4f3f81539e78aaa454d77e7bf449a"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadSmartNavigation/Debug.lua",
+    "sha": "214f694f4989511d894d4e3dea10e00c8816768b"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadSmartNavigation/SecureHelper.lua",
+    "sha": "5c056ff3b86f903e3f43f760a241129e4294bbd7"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadSmartNavigation/SmartNavigation.lua",
+    "sha": "ef0972ebda3c448a9c5432a45b61ffb4db4946d2"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadSmartNavigation/Utility.lua",
+    "sha": "426c79bb6e2209754607be0686f32de77a7387ad"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadSoftCursor/SoftCursor.lua",
+    "sha": "318d411dca776311912d5ad1266f6ba4ea209297"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadTargeting/GroupTargeting.lua",
+    "sha": "ffcc0457b0fdfe467fad08e776d5c4add4bcb48e"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadTargeting/RaidPartyTargeting/RaidTargetDPAD.lua",
+    "sha": "6b7c08f887ed87d345a8e1db70324e1fa086bc72"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadTargeting/RaidPartyTargeting/RaidTargeting.lua",
+    "sha": "bac3f906355336e945e2e8c4cb8da6fd8b69dde0"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_GamepadTargeting/TargetLogic.lua",
+    "sha": "78af84e5a20ca404ede5ab15e6d71223cd9f1294"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_Narration/Blizzard_NarrationEditBox.lua",
+    "sha": "d6cf08e42e8851eca436afc5747d3758edced92d"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_PTRFeedback/Blizzard_PTRFeedback_Gamepad.lua",
+    "sha": "1fb01744810c15639eb90a1340d0cd1f5864f367"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_SettingsDefinitions_Shared/Gamepad.lua",
+    "sha": "20bf5645910082c46799c49b819588c517d598c2"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_SharedXML/Shared/Frame/EventEditBox.lua",
+    "sha": "61309ac0d4a39d61e225237ad2a8604c3e83fd57"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_SharedXML/Shared/GamepadConstants.lua",
+    "sha": "39f982fec76a0b0525a0fb08f46e8897dbba716e"
+  },
+  {
+    "path": "Interface/AddOns/Blizzard_StaticPopup/StaticPopupGamepad.lua",
+    "sha": "9f3694dce5faa6d61530e194fddd3e74f4438e92"
+  }
+]

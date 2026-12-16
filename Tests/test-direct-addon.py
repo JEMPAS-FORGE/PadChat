@@ -84,7 +84,7 @@ for panels, popups in ((1,0),(3,0),(0,1),(0,0)):
  assert l.eval('P.pttBox:GetText()')=='PCVD_ACK1:1;7;ISSUED;'+flag
  l.execute('P:PTTReleaseFocus();P:ReturnPTTToGame()')
  assert l.eval('P.pttBox:GetText()').endswith('|'+flag)
-prepare();l.execute('P:PTTReleaseFocus();P:PreparePTT("character")');assert l.eval('P.pttBox:GetText()').startswith('CKPTT_READY2:')
-result={'passed':True,'actualPublicCandidateBridgeAndNewDirectModule':True,'checks':['Say/party/whisper/channel routing','mock combat input callback','UTF-8 and delimiter checksum','50 repeated W text edits cannot corrupt staged ack','one send per token, no duplicate retry','stale/wrong token, command injection, malformed/oversize input refusal','expiry, changed destination, external draft/menu/keyboard and API error refusal','invite remains legacy'],'noGameInputOrSending':True,'liveApiRestrictionsVerified':False}
+prepare();l.execute('P:PTTReleaseFocus();P.VoiceChannelNotice=function() end;P:PreparePTT("character")');assert not l.eval('P.pttBox:IsShown()')
+result={'passed':True,'actualPublicCandidateBridgeAndNewDirectModule':True,'checks':['Say/party/whisper/channel routing','mock combat input callback','UTF-8 and delimiter checksum','50 repeated W text edits cannot corrupt staged ack','one send per token, no duplicate retry','stale/wrong token, command injection, malformed/oversize input refusal','expiry, changed destination, external draft/menu/keyboard and API error refusal','legacy voice invites refused'],'noGameInputOrSending':True,'liveApiRestrictionsVerified':False}
 (root/'DIRECT-ADDON-TEST.json').write_text(json.dumps(result,indent=2)+'\n')
 print(json.dumps(result,indent=2))
