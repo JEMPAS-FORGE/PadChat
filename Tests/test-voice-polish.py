@@ -138,6 +138,15 @@ for s in [l.eval('packs[%d].value'%i) for i in range(1,7)]+['a'*60+', '+'b'*43,'
     assert len(terms)==total and prompt.startswith('World of Warcraft. '+', '.join(terms[:used])),s
     if used<total: assert terms[used] not in prompt
     if s and len(s)<96: assert used==total
+# Nine bytes remain. Skip the long hint and fit both shorter ones, including separators.
+prefix='a'*60+', '+'é'*17
+hints=prefix+', Scarlet Monastery, DPS, dps, MC'
+prompt=speech['recognition_prompt'](hints)
+assert prompt=='World of Warcraft. '+prefix+', DPS, MC.' and len(prompt.encode('utf-8'))==125
+assert l.eval('function(s) return P:HintBudget(s) end')(hints)==(4,5)
+# Preserve the default Trade prompt. Backfilling "raid" here changed coarse stone to core stone.
+trade='copper ore, coarse stone, linen cloth, lesser healing potion, light leather, silverleaf, peacebloom'
+assert speech['recognition_prompt'](trade)=='World of Warcraft. '+trade+'.'
 print('PASS six hint choices and prompt boundary against speech_vocabulary.py')
 with tempfile.TemporaryDirectory(dir=root) as tmp:
     t=Path(tmp)

@@ -32,14 +32,18 @@ def recognition_prompt(value=''):
     # Prioritise explicit player hints; keep the conditioning text comfortably
     # below the decoder's prompt window. Do not add command prefixes or examples
     # that might turn ordinary speech into an invitation.
-    terms = custom_terms(value) + list(BASE_TERMS)
+    hints = custom_terms(value)
     output, seen = [], set()
-    for term in terms:
+    for index, term in enumerate(hints + list(BASE_TERMS)):
         if term.casefold() in seen:
             continue
         # A long glossary made this small decoder repeat ordinary speech in the
         # shipping regression sample. Cap the complete prompt at 125 UTF-8 bytes.
         if len(('World of Warcraft. ' + ', '.join(output + [term]) + '.').encode('utf-8')) > 125:
-            break
+            # Skip ahead only among supplied hints. Keep the built-in glossary
+            # in its original order and stop at the first one that cannot fit.
+            if index >= len(hints):
+                break
+            continue
         output.append(term); seen.add(term.casefold())
     return 'World of Warcraft. ' + ', '.join(output) + '.'

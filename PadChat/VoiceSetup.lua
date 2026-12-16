@@ -74,8 +74,11 @@ function P:HintBudget(value)
   local key=word:lower()
   if word~='' and not seen[key] then
    seen[key]=true;total=total+1
-   bytes=bytes+#word+(total==1 and 0 or 2)
-   if bytes<=125 then used=total end
+   local cost=#word+(used==0 and 0 or 2)
+   if bytes+cost<=125 then
+    bytes=bytes+cost
+    used=used+1
+   end
   end
  end
  return used,total
@@ -150,14 +153,14 @@ function P:BuildVoiceSetupControls(label,button)
  local shade=edit:CreateTexture(nil,'BACKGROUND');shade:SetAllPoints();shade:SetColorTexture(.035,.054,.082,1)
  local field=edit:CreateTexture(nil,'ARTWORK');field:SetPoint('TOPLEFT',24,-229);field:SetSize(730,46);field:SetColorTexture(.115,.165,.235,1)
  label(edit,'Optional recognition hints',24,-80,690,40,22)
- label(edit,'Separate names or words with commas. Put the most important first.\nUp to 32 terms or 600 bytes can be saved. Only the first words that fit reach the speech model. Enter keeps your edits. Escape cancels.',24,-120,710,96)
+ label(edit,'Separate names or words with commas. Put the most important first.\nUp to 32 terms or 600 bytes can be saved. Hints that do not fit are skipped. Enter keeps your edits. Escape cancels.',24,-120,710,96)
  self.voiceWordsStatus=label(edit,'',24,-285,710,38,15)
  local box=self.NewFrame('EditBox',nil,edit);self.voiceWordsBox=box;box:SetSize(706,40);box:SetPoint('TOPLEFT',36,-232);box:SetFontObject(GameFontNormal);box:SetAutoFocus(false);box:SetMaxLetters(600)
  box:SetScript('OnEnterPressed',function() self:EndVoiceWords(true) end);box:SetScript('OnEscapePressed',function() self:EndVoiceWords(false) end)
  box:SetScript('OnTextChanged',function()
   if not self.voiceWordsStatus then return end
   local used,total=self:HintBudget(box:GetText())
-  self.voiceWordsStatus:SetText(used==total and (total..' custom hints fit') or ('Only the first '..used..' of '..total..' fit. Shorten or reorder the list.'))
+  self.voiceWordsStatus:SetText(used==total and (total..' custom hints fit') or (used..' of '..total..' fit. Shorten or reorder the list.'))
  end)
  button(edit,'Keep hints',24,-325,200,function() self:EndVoiceWords(true) end);button(edit,'Cancel',500,-325,200,function() self:EndVoiceWords(false) end);edit:Hide()
 end
