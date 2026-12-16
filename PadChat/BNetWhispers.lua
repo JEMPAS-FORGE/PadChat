@@ -80,6 +80,6 @@ function P:CommitBNetKeyboardSend()
  if not pending then return end
  if not self.open or InCombatLockdown() or self.tvActionFailed or GetTime()>pending.expires or
   self:VoiceDestination()~=pending.command or self:GetText():gsub('[\r\n|]',' ')~=pending.body then return end
- if self:SendBNetVoice(pending.command,pending.body) then self.justSent=true;self:Learn(pending.body)
+ if self:SendBNetVoice(pending.command,pending.body) then self.justSent=true
  else self.justSent=false;self:Print('Battle.net did not accept the whisper. Your draft was kept; nothing retried.') end
 end
