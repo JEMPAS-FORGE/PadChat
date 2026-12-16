@@ -40,6 +40,6 @@ def recognition_prompt(value=''):
         # A long glossary made this small decoder repeat ordinary speech in the
         # shipping regression sample. Cap the complete prompt at 125 UTF-8 bytes.
         if len(('World of Warcraft. ' + ', '.join(output + [term]) + '.').encode('utf-8')) > 125:
-            break
+            continue  # A shorter hint later in the list may still fit.
         output.append(term); seen.add(term.casefold())
     return 'World of Warcraft. ' + ', '.join(output) + '.'
