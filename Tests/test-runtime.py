@@ -115,6 +115,12 @@ combat=true;P:Open();assert(not P.open);P:PrepareSend();combat=false
 P:SetText('thank you');P:RememberVoiceChannel('GUILD');assert(not P:BuildMacroText())
 P:RememberVoiceChannel('SAY');assert(P:BuildMacroText()=='/s thank you')
 P:Open();P.justSent=true;P.sendButton.scripts.PostClick();assert(not P.open and P:GetText()=='')
+-- Outgoing tells still update the reply destination without training shared suggestions.
+hooks.SendChatMessage('zebracactus','WHISPER',nil,'Friendly-Player')
+assert(P.justSent and P:VoiceDestination()=='/w Friendly-Player')
+assert(not P.db.words.zebracactus,'Whisper vocabulary entered the shared dictionary')
+hooks.SendChatMessage('zebrapublic','SAY')
+assert(P.db.words.zebrapublic==1 and P:VoiceDestination()=='/s')
 -- Exercise the secure action's real press/release decision. WoW falls back to
 -- ActionButtonUseKeyDown when an individual button has no explicit preference.
 -- A release-only Send must execute once with either global preference, for a

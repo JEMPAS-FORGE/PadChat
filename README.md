@@ -17,6 +17,8 @@ An invitation starts in the keyboard's Invite menu. Select the recipient and con
 
 ## Privacy and limitations
 
+PadChat skips character and Battle.net whispers when learning words for keyboard suggestions. Words learned by older versions stay in the shared dictionary because it does not record their source.
+
 Speech recognition runs locally. The helper uses Windows clipboard text and simulated shortcuts to communicate with the addon. Clipboard managers and clipboard history may retain data. Copy plain text before using voice if an image, file or formatted document is on the clipboard. Voice review still uses the handoff. The keyboard works without the helper. No claim of Blizzard approval is made.
 
 During combat WoW can still open ping on L2 + R3. Use an unused combination if needed. Confirm purchases, auction posts and mail yourself. In-game testing on physical controllers is pending. Report issues at https://github.com/JEMPAS-FORGE/PadChat/issues with the redacted report from Help > Voice diagnostics > Copy diagnostics. Do not include private messages or account names.

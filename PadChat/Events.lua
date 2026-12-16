@@ -101,7 +101,10 @@ owner:SetScript('OnUpdate',function(_,dt)
   if P.voiceCheckDeadline and GetTime()>P.voiceCheckDeadline then P.voiceCheckDeadline=nil;if P.voiceInfo then P.voiceInfo:SetText('No companion acknowledgement. Mic audio has not been tested. Start PadChat Voice; close its Windows microphone/binding windows and return to WoW. '..P:VoiceTestInstructions()) end end end)
 local function sent(text,kind,language,target)
  if not P.db then return end
- P.justSent=true;P:Learn(text);P:RememberVoiceChannel(kind,target)
+ P.justSent=true
+ -- Suggestions are shared across channels. Keep private replies out of them.
+ if kind~='WHISPER' and kind~='BN_WHISPER' and kind~='REPLY' then P:Learn(text) end
+ P:RememberVoiceChannel(kind,target)
 end
 SLASH_PADCHAT1='/padchat';SLASH_PADCHAT2='/pc'
 SlashCmdList.PADCHAT=function(text)
