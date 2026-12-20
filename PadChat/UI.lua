@@ -48,6 +48,7 @@ function P:OpenSearch()
  else self:Print('Select a supported search box first.') end
 end
 local function sameField(p,field)
+ if field.cancelled or p.StudioModal and p:StudioModal() then return false end
  local box,label,_,kind=p:FindSearchField(field.box)
  return box==field.box and kind==field.kind and label==field.label and searchText(box,kind)==field.original
   and (not field.kind or p:FieldContext(box)==field.context)
@@ -55,7 +56,7 @@ end
 function P:SearchFieldReady()
  local field=self.searchField
  local focus=GetCurrentKeyBoardFocus()
- return field and not InCombatLockdown() and (not focus or focus==self.pttBox or field.kind=='recipient' and focus==field.box)
+ return field and not field.cancelled and not InCombatLockdown() and (not focus or focus==self.pttBox or field.kind=='recipient' and focus==field.box)
   and (field.number and self:CurrentNumberField(field.number) or not field.number
    and sameField(self,field))
 end
@@ -98,6 +99,100 @@ local function border(parent,inset,r,g,b)
   end
  end
 end
+-- Both shoulders already belong to the open keyboard. Defer their tap
+-- until release so a menu cannot also change channel or jump to words.
+local left,right='PADLSHOULDER','PADRSHOULDER'
+local comboKeys={PADDUP=true,PADDLEFT=true,PADDRIGHT=true,PADDDOWN=true,PAD3=true,PAD4=true}
+local function beginMenu(p,key)
+ if p.menuHold or not p.CanHoldMenus or not p:CanHoldMenus(key) or not p:StudioReady() then return end
+ p.repeatAction=nil
+ p.menuHold={key=key,at=GetTime()}
+ p:Refresh()
+end
+local function finishMenu(p,tap)
+ local h=p.menuHold
+ p.menuHold=nil
+ if not h or not p.open or InCombatLockdown() or p.tool or not p:StudioReady() then return end
+ if tap and not h.used and p:CanHoldMenus(h.key) then
+  if h.key==left and GetTime()-h.at>=.4 then p:Wheel();return end
+  if h.key==left or GetTime()-h.at<.4 then p:Act(actions[h.key]);return end
+ end
+ p:Refresh()
+end
+local function shoulderState()
+ if not C_GamePad or not C_GamePad.GetActiveDeviceID or not C_GamePad.GetDeviceMappedState or not C_GamePad.ButtonBindingToIndex then return end
+ local id=C_GamePad.GetActiveDeviceID()
+ if not id then return end
+ local ok,state=pcall(C_GamePad.GetDeviceMappedState,id)
+ if ok and state and state.buttons then return state end
+end
+local function menuClick(p,b,key,down)
+ if not p.CanHoldMenus then return end
+ local h=p.menuHold
+ if key==left or key==right then
+  -- Windows handles the ordered shoulder hold. Consume both keyboard taps
+  -- even if the user cancels or WoW loses focus before either release.
+  if h and key~=h.key and not p.tool then
+   h.used=true;b.pressed=down or nil;p.repeatAction=nil
+   if h.key==right then p.keyboardHint:SetText('Windows desktop    Hold both until the countdown ends. Release to cancel.') end
+   return true
+  end
+  if down and not b.pressed and not h then beginMenu(p,key);h=p.menuHold end
+  if h and h.key==key then
+   b.pressed=down or nil
+   if not down then
+    -- In release-only mode the shoulder can come up before the other
+    -- button. Consume its pending release so Square cannot delete text.
+    if key==right and not h.used and not p.tool then
+     local state=shoulderState()
+     for k in pairs(comboKeys) do
+      if not p.buttons[k].pressed and p:MappedButtonDown(state,k) then
+       p.buttons[k].pressed=true;h.used=true
+       if p:CanHoldMenus(right) then p:OpenComboMenu(k) end
+       break
+      end
+     end
+    end
+    finishMenu(p,true)
+   end
+   return true
+  end
+ end
+ if not h and comboKeys[key] and not p.tool and not p.searchField and not p.buttons[right].pressed
+  and p:MappedButtonDown(shoulderState(),right) then beginMenu(p,right);h=p.menuHold end
+ if not h or h.used or not down and b.pressed then return end
+ if h.key==right and comboKeys[key] then
+  h.used=true;b.pressed=down or nil;p.repeatAction=nil
+  if p:CanHoldMenus(right) then p:OpenComboMenu(key) end
+  return true
+ end
+ -- A second, unrelated action cancels the pending shoulder tap.
+ h.used=true
+end
+local function updateMenu(p,state)
+ if not p.CanHoldMenus or InCombatLockdown() then return end
+ local h=p.menuHold
+ if h and not h.used and h.key==left and GetTime()-h.at>=.4 then
+  h.used=true
+  if p:CanHoldMenus(left) and p:StudioReady() then p:Wheel() end
+ end
+ -- Release-only clients need the mapped shoulder state. Never treat a
+ -- mapped release as a tap, and ignore buttons held while opening.
+ if not state or not state.buttons or not C_GamePad or not C_GamePad.ButtonBindingToIndex then return end
+ if p.tool or p.searchField or p.invitePicking then return end
+ if h then
+  if p:MappedButtonDown(state,left) and p:MappedButtonDown(state,right) then h.used=true end
+  if p:MappedButtonDown(state,h.key) then h.missing=nil
+  elseif not h.missing then h.missing=GetTime()
+  elseif GetTime()-h.missing>.12 then
+   if h.used then p.buttons[left].pressed=nil;p.buttons[right].pressed=nil end
+   finishMenu(p,false)
+  end
+ elseif not p.buttons[left].pressed and not p.buttons[right].pressed then
+  if p:MappedButtonDown(state,right) then beginMenu(p,right)
+  elseif p:MappedButtonDown(state,left) then beginMenu(p,left) end
+ end
+end
 function P:BuildUI()
  if self.frame then return end
  local f=self.NewFrame('Frame','PadChatKeyboard',UIParent);self.frame=f
@@ -113,7 +208,7 @@ function P:BuildUI()
  local rail=f:CreateTexture(nil,'ARTWORK',nil,1);self.studioRail=rail;rail:SetSize(3,106);rail:SetPoint('TOPLEFT',18,-54);rail:SetColorTexture(.31,.79,.72,1)
  if self.MenuCrest then self:MenuCrest(f,18,-9,36) end
  self.title=label(f,'PadChat',23);self.title:SetPoint('TOPLEFT',62,-15);self.title:SetTextColor(1,.82,.35)
- self.channel=label(f,'Say',18);self.channel:SetPoint('TOPRIGHT',-210,-10);self.channel:SetSize(365,40);self.channel:SetJustifyH('RIGHT');self.channel:SetTextColor(.47,.94,.86)
+ self.channel=label(f,'Say',18);self.channel:SetPoint('TOPRIGHT',-210,-10);self.channel:SetSize(350,40);self.channel:SetJustifyH('RIGHT');self.channel:SetTextColor(.47,.94,.86)
  self.optionsButton=self.NewFrame('Button','PadChatOptionsButton',f)
  self.optionsButton:SetSize(82,30);self.optionsButton:SetPoint('TOPRIGHT',-108,-12)
  local optionsFill=self.optionsButton:CreateTexture(nil,'BACKGROUND');optionsFill:SetAllPoints();optionsFill:SetColorTexture(.13,.19,.26,1)
@@ -173,6 +268,7 @@ function P:BuildUI()
     if not down then P.openingRelease=nil end
     return
    end
+   if menuClick(P,button,key,down) then return end
    -- Some clients dispatch binding clicks only on release, or omit down.
    -- Handle those too, without acting twice on a full down/up sequence.
    if down then
@@ -185,22 +281,44 @@ function P:BuildUI()
    end
   end);self.buttons[key]=b
  end
+ -- The wheel owns the right stick only. Normal keyboard and picker movement
+ -- still use the left stick. Keep separate fallback polling for each stick.
+ local function routeStick(right,x,y)
+  if not P.open or InCombatLockdown() then return end
+  if P.tool and P.tool.wheel then
+   if right then P:ToolStick(x,y) end
+  elseif not right and not P:PartyPickerStick(y) and not (P.ToolStick and P:ToolStick(x,y)) and P.model:Stick(x,y,GetTime()) then
+   P:Refresh()
+  end
+ end
  if f.EnableGamePadStick then
   f:EnableGamePadStick(true)
   f:SetScript('OnGamePadStick',function(_,stick,x,y)
-   if stick=='Left' or stick=='Movement' then P.stickEvents=true;if not P:PartyPickerStick(y) and not (P.ToolStick and P:ToolStick(x,y)) and P.model:Stick(x,y,GetTime()) then P:Refresh() end end
+   if stick=='Right' or stick=='Camera' then
+    if P.tool and P.tool.wheel then P.tool.rightEventAt=GetTime();routeStick(true,x,y) end
+   elseif stick=='Left' or stick=='Movement' then
+    P.stickEvents=true;routeStick(false,x,y)
+   end
   end)
  end
  f:SetScript('OnUpdate',function(_,dt)
   if not P.open then return end
   if P.searchField and not P:SearchFieldReady() then P:Close();return end
+  if P.menuHold then updateMenu(P) end
   if P.PollBagLink then P:PollBagLink() end
   if P.repeatAction and GetTime()>=P.repeatAt then P:Act(P.repeatAction);P.repeatAt=GetTime()+.18 end
   P.pollAt=(P.pollAt or 0)+dt
-  if not P.stickEvents and P.pollAt>=.03 and C_GamePad and C_GamePad.GetDeviceMappedState then
-   P.pollAt=0;local id=C_GamePad.GetActiveDeviceID();local state=id and C_GamePad.GetDeviceMappedState(id)
-   local stick=state and state.sticks and state.sticks[1]
-   if stick and not P:PartyPickerStick(stick.y or 0) and not (P.ToolStick and P:ToolStick(stick.x or 0,stick.y or 0)) and P.model:Stick(stick.x or 0,stick.y or 0,GetTime()) then P:Refresh() end
+  local wheel=P.tool and P.tool.wheel
+  local poll=wheel and (not P.tool.rightEventAt or GetTime()-P.tool.rightEventAt>.15) or not wheel and not P.stickEvents
+  local checkMenus=P.CanHoldMenus and not P.tool and not P.searchField and not P.invitePicking
+  if (poll or checkMenus) and P.pollAt>=.03 and C_GamePad and C_GamePad.GetActiveDeviceID and C_GamePad.GetDeviceMappedState then
+   P.pollAt=0
+   local id=C_GamePad.GetActiveDeviceID()
+   if not id then return end
+   local ok,state=pcall(C_GamePad.GetDeviceMappedState,id)
+   if checkMenus and ok then updateMenu(P,state) end
+   local stick=poll and ok and state and state.sticks and state.sticks[wheel and 2 or 1]
+   if stick then routeStick(wheel,stick.x or 0,stick.y or 0) end
   end
  end)
  f:Hide()
@@ -279,12 +397,12 @@ function P:Refresh()
  local rows=self.model:Rows(search and {} or self.db.words)
  if search and search.kind=='recipient' then
   rows[5][5].label='Set To'
-  if words=='' then self.preview:SetText('Type a character name, hold PTT or choose Names.') end
-  self.hint2:SetText(sony and 'R1 names     L2 shift     Options set To     Circle cancel' or 'RB names     LT shift     Start set To     B cancel')
-  self.keyboardHint:SetText('Set To fills the recipient only. Review and send your mail in WoW.')
+  if words=='' then self.preview:SetText('Choose Friends, type a character name or hold PTT.') end
+  self.hint2:SetText(sony and 'R1 Friends     L2 shift     Options set To     Circle cancel' or 'RB Friends     LT shift     Start set To     B cancel')
+  self.keyboardHint:SetText('Friends fills To. Names includes recent whispers. Review and send in WoW.')
  elseif not search and self.MailBox and self:MailBox() then
   rows[5][4]={label='Mail To',action='mailTo'}
-  self.keyboardHint:SetText('Choose Mail To to enter a recipient. Send posts to chat.')
+  self.keyboardHint:SetText('Choose Mail To, then Friends to address mail. Send posts to chat.')
  end
  if not search and rows[5][4].action~='mailTo' and self.db.voiceOptions and self.db.voiceOptions.enabled then
   local undo=self.model.voiceUndo
@@ -299,7 +417,8 @@ function P:Refresh()
   local preview=words=='' and '' or (self.model.editor and self.model:Preview() or words)..' '
   self.preview:SetText(preview..table.concat(labels,' '))
   self.preview:SetTextColor(1,.96,.83)
-  self.keyboardHint:SetText('Items to remove a link. Closing drops links and keeps your text.')
+  self.keyboardHint:SetText(self:BagRouteBlocked() and 'Choose a WoW channel or character whisper to send item links. Battle.net is selected.'
+   or 'Items to remove a link. Closing drops links and keeps your text.')
  elseif self.model.bagPicker and words=='' and rows[5][4].action~='mailTo' then
   self.keyboardHint:SetText('Choose Battle.net or Friends to whisper. Hold PTT to dictate.')
  end
@@ -311,7 +430,7 @@ function P:Refresh()
    b:SetSize(width,49);b:ClearAllPoints();b:SetPoint('TOPLEFT',(780-total)/2+(c-1)*(width+8),-172-(r-1)*54)
    b.text:SetSize(width-6,46)
    b.text:SetText(key.label)
-   if self.PaintKey then self:PaintKey(b,self.model.row==r and self.model.col==c,key.action=='send' or key.action=='apply' or key.action=='undoVoice' or key.action=='friends' or key.action=='bnetFriends' or key.action=='items' and self.WarcraftTheme and self:WarcraftTheme())
+   if self.PaintKey then self:PaintKey(b,self.model.row==r and self.model.col==c,key.action=='send' or key.action=='apply' or key.action=='undoVoice' or key.action=='friends' or key.action=='mailFriends' or key.action=='bnetFriends' or key.action=='items' and self.WarcraftTheme and self:WarcraftTheme())
    elseif self.model.row==r and self.model.col==c then b.fill:SetColorTexture(1,.76,.23,1);b.text:SetTextColor(.12,.06,.01)
    elseif key.action=='send' or key.action=='apply' or key.action=='undoVoice' then
     b.fill:SetColorTexture(.035,.31,.30,1);b.text:SetTextColor(.88,1,.98)
@@ -321,13 +440,27 @@ function P:Refresh()
  end end
  local send=self.keys[5][5];self.sendButton:ClearAllPoints();self.sendButton:SetPoint('TOPLEFT',send,'TOPLEFT');self.sendButton:SetSize(send:GetSize())
  if self.open and not search and not self.tool then self.sendButton:Show() else self.sendButton:Hide() end
- if self.tool then self:DrawTools() end
+ if self.tool then self:DrawTools()
+ elseif self.open and self.CanHoldMenus and not search and not self.inviteReady and not self.invitePicking then
+  local l,r=sony and 'L1' or 'LB',sony and 'R1' or 'RB'
+  local wheel,menus=self:CanHoldMenus(left),self:CanHoldMenus(right)
+  if wheel or menus then
+   self.hint:SetText('Stick / D-pad    '..first..(sony and '    Circle close' or '    B close'))
+   self.hint2:SetText(l..(wheel and ' channel / hold for wheel' or ' channel')..'    '..r..(menus and ' words / hold for menus' or ' words')..
+    (sony and '    L2 shift    R2 symbols    Options send' or '    LT shift    RT symbols    Start send'))
+  end
+  if self.menuHold and not self.menuHold.used then
+   if self.menuHold.key==right then self:MenuHints(sony)
+   else self.keyboardHint:SetText('Hold '..l..' for the channel wheel. Aim with the right stick.') end
+  end
+ end
  if not InCombatLockdown() then
   local target=not self.tool and not search and self.model.row==5 and self.model.col==5 and not self.invitePicking and self.sendButton:GetName() or self.buttons.PAD1:GetName()
   if self.open then SetOverrideBindingClick(self.keyboardOwner,true,'PAD1',target,'LeftButton') end
  end
 end
 function P:Open(searchBox)
+ if self.reloadPrompt and self.reloadPrompt:IsShown() then return end
  if self.open then return end
  if self.tvActionFailed then self:Print('PadChat paused after a blocked action. Reload the interface when safe.');return end
  if InCombatLockdown() then self:Print('Open the keyboard outside combat. Voice typing remains separate.');return end
@@ -350,6 +483,7 @@ function P:Open(searchBox)
   local context=kind and self:FieldContext(box)
   if context and issecretvalue and issecretvalue(context) then return end
   if focus==box then box:ClearFocus() end
+  if self.tvActionFailed or InCombatLockdown() or self:StudioModal() then return end
   if (GetCurrentKeyBoardFocus() and not (kind=='recipient' and GetCurrentKeyBoardFocus()==box)) or self:FindKeyboardField(box)~=box or searchText(box,kind)~=text or kind and self:FieldContext(box)~=context
    or (number and not self:CurrentNumberField(number)) then return end
   self.searchField={box=box,label=label,original=text,chatModel=self.model,number=number,kind=kind,context=context}
@@ -386,6 +520,7 @@ function P:Close()
  if self.voiceDraft then self.voiceDraft.cancelled=true end
  if self.model then self.model.voiceUndo=nil end
  self.routeConfirm=nil
+ self.menuHold=nil
  self.open=false;self.slotPress=nil;if self.tool then self:CloseTools() end;self.repeatAction=nil;self.invitePicking=nil;self.inviteBattleNet=nil
  if self.searchField then self.model=self.searchField.chatModel;self.searchField=nil end
  if self.frame then self.frame:Hide() end
@@ -432,6 +567,7 @@ function P:Act(action)
    elseif picked=='friends' then self:FriendWhispers();return
    elseif picked=='items' then self:BagItemMenu();return
    elseif picked=='invite' and self.bagLinks then self:VoiceChannelNotice('Remove linked items before inviting.');return
+   elseif picked=='mailFriends' then self:MailFriends();return
    elseif picked=='mailNames' then self:MailNames();return
    elseif picked=='mailTo' then self:OpenRecipient();return
    elseif picked=='invite' then self:ChooseInvite()
@@ -443,7 +579,7 @@ function P:Act(action)
   elseif action=='delete' then self.model:Delete()
   elseif action=='shift' then self.model.shift=not self.model.shift
   elseif action=='symbols' then self.model.numbers=not self.model.numbers
-  elseif action=='suggest' and self.searchField and self.searchField.kind=='recipient' then self:MailNames();return
+  elseif action=='suggest' and self.searchField and self.searchField.kind=='recipient' then self:MailFriends();return
   elseif action=='suggest' then self.model.row=1;self.model.col=1
   elseif action=='channel' and not self.searchField then
    if self.voiceDraft then self.voiceDraft.cancelled=true end

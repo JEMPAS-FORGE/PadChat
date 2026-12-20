@@ -13,8 +13,8 @@ partial class VoicePTT {
  [DllImport("SDL3.dll",CallingConvention=CallingConvention.Cdecl)] static extern void SDL_free(IntPtr memory);
  [DllImport("SDL3.dll",CallingConvention=CallingConvention.Cdecl)] static extern IntPtr SDL_OpenGamepad(uint id);
  [DllImport("SDL3.dll",CallingConvention=CallingConvention.Cdecl)] static extern void SDL_CloseGamepad(IntPtr pad);
- [DllImport("SDL3.dll",CallingConvention=CallingConvention.Cdecl)] static extern ushort SDL_GetGamepadVendor(IntPtr pad);
- [DllImport("SDL3.dll",CallingConvention=CallingConvention.Cdecl)] static extern int SDL_GetGamepadType(IntPtr pad);
+ [DllImport("SDL3.dll",CallingConvention=CallingConvention.Cdecl)] static extern ushort SDL_GetGamepadVendorForID(uint id);
+ [DllImport("SDL3.dll",CallingConvention=CallingConvention.Cdecl)] static extern int SDL_GetGamepadTypeForID(uint id);
  [DllImport("SDL3.dll",CallingConvention=CallingConvention.Cdecl)] [return:MarshalAs(UnmanagedType.I1)] static extern bool SDL_GamepadConnected(IntPtr pad);
  [DllImport("SDL3.dll",CallingConvention=CallingConvention.Cdecl)] [return:MarshalAs(UnmanagedType.I1)] static extern bool SDL_GetGamepadButton(IntPtr pad,int button);
  [DllImport("SDL3.dll",CallingConvention=CallingConvention.Cdecl)] static extern void SDL_QuitSubSystem(uint flags);
@@ -22,6 +22,24 @@ partial class VoicePTT {
  static bool sdlAttempted,sdlReady;static IntPtr sonyPad;static uint sonyId;static int sonyCount;static long sonyScanAt;
  static bool IsSonyGamepad(ushort vendor,int type){return vendor==0x054c&&(type==5||type==6);}
  static uint NormalizeSDL(bool share,bool start,bool triangle){return (share?0x100u:0u)|(start?0x200u:0u)|(triangle?0x8u:0u);}
+ static string voiceDevice="AUTO";
+ static bool UseXInput(string choice){return choice=="XINPUT"||choice=="AUTO";}
+ static bool MatchesSony(string choice,ushort vendor,int type){
+  return IsSonyGamepad(vendor,type)&&(choice=="AUTO"||choice=="PS5"&&type==6||choice=="PS4"&&type==5);
+ }
+ static void ApplyVoiceDevice(string choice){
+  if(choice==voiceDevice)return;
+  // Release stale handles immediately. Poll the new source from a fresh
+  // input edge, without using the old trigger state to start a message.
+  if(sonyPad!=IntPtr.Zero)SDL_CloseGamepad(sonyPad);
+  sonyPad=IntPtr.Zero;sonyId=0;sonyCount=0;sonyScanAt=0;
+  voiceDevice=choice;
+  if(pressSource=="controller"||recordSource=="controller"&&phase!="idle"){
+   if(phase!="idle")Cancel("Controller changed. Nothing resumed.");
+   heldAt=0;latched=true;pressSource="";
+  }
+  inputSource="none";
+ }
  static bool ReadNativeSony(out bool connected,out uint buttons){
   connected=false;buttons=0;
   if(!sdlAttempted){
@@ -41,10 +59,8 @@ partial class VoicePTT {
    try{
     for(int i=0;ids!=IntPtr.Zero&&i<count;i++){
      uint id=unchecked((uint)Marshal.ReadInt32(ids,i*4));
-     IntPtr pad=id==sonyId&&sonyPad!=IntPtr.Zero?sonyPad:SDL_OpenGamepad(id);
-     if(pad==IntPtr.Zero)continue;
-     if(IsSonyGamepad(SDL_GetGamepadVendor(pad),SDL_GetGamepadType(pad))){sonyCount++;candidate=id;}
-     if(pad!=sonyPad)SDL_CloseGamepad(pad);
+     int type=SDL_GetGamepadTypeForID(id);
+     if(MatchesSony(voiceDevice,SDL_GetGamepadVendorForID(id),type)){sonyCount++;candidate=id;}
     }
    }finally{if(ids!=IntPtr.Zero)SDL_free(ids);}
    if(sonyCount!=1||candidate!=sonyId){if(sonyPad!=IntPtr.Zero)SDL_CloseGamepad(sonyPad);sonyPad=IntPtr.Zero;}
@@ -70,6 +86,11 @@ partial class VoicePTT {
   sonyPad=IntPtr.Zero;SDL_QuitSubSystem(0x2000|0x200);sdlReady=false;
  }
  static void TestNativeSony(){
+  if(!UseXInput("AUTO")||!UseXInput("XINPUT")||UseXInput("PS5")||UseXInput("PS4")||
+    MatchesSony("XINPUT",1356,6)||MatchesSony("PS5",1356,5)||MatchesSony("PS4",1356,6)||
+    !MatchesSony("PS5",1356,6)||!MatchesSony("PS4",1356,5)||!MatchesSony("AUTO",1356,5)||
+    MatchesSony("PS5",1118,6))throw new Exception("Controller source isolation failed");
+  Console.WriteLine("PASS: controller family selection");
   if(!IsSonyGamepad(0x054c,5)||!IsSonyGamepad(0x054c,6)||IsSonyGamepad(0x045e,6)||IsSonyGamepad(0x054c,0))throw new Exception("Native controller identity isolation failed");
   for(int mask=0;mask<8;mask++){
    uint normalized=NormalizeSDL((mask&1)!=0,(mask&2)!=0,(mask&4)!=0);

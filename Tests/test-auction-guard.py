@@ -22,6 +22,13 @@ function testPanel(parent,key)
 end
 problems={}
 function expect(label,ok) if not ok then table.insert(problems,label) end end
+frame();cross();local pre=b.text
+o.scripts.OnEvent(o,'GAME_PAD_ACTIVE_CHANGED',false)
+frame();frame()
+expect('mouse releases numeric controls',keysClear() and b.text==pre)
+o.scripts.OnEvent(o,'GAME_PAD_ACTIVE_CHANGED',true)
+frame();expect('pad reacquires only entry',bindings.PAD1 and not bindings.PADDUP)
+P:EndNumberAdjust()
 expect('buy confirmation',testPanel(AuctionHouseFrame,'BuyDialog'))
 expect('posting overlay',testPanel(AuctionHouseFrame,'DialogOverlay'))
 expect('game menu',testPanel(_G,'GameMenuFrame'))

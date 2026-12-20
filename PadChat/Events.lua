@@ -45,7 +45,7 @@ function P:ControllerBindingMode()
  return found
 end
 function P:ApplyOpenBindings()
- if InCombatLockdown() then return end
+ if InCombatLockdown() or (not self.tvActionFailed and self:DeferTradeBindings()) then return end
  ClearOverrideBindings(owner)
  if not P.db or P.tvActionFailed then return end
  if P.db.bindings.keyboard~='NONE' then SetOverrideBindingClick(owner,true,P.db.bindings.keyboard,toggle:GetName(),'LeftButton') end
@@ -55,6 +55,7 @@ function P:ApplyOpenBindings()
  -- Raw hardware IDs distinguish touchpad from Xbox Back, even when glyphs
  -- are overridden. In separate channel mode, the native tap stays available.
  local mode=P:ControllerBindingMode()
+ self.boundControllerMode=mode
  local button,modifier=P:ControllerOpenBinding()
  local openKey=self:ControllerBindingKey(button,modifier)
  if openKey then
@@ -88,6 +89,18 @@ end
 P.openBindingOwner=owner
 owner:SetScript('OnUpdate',function(_,dt)
  if P.db and not P.conflictingAddon then
+  if (P.auctionSettleUntil or P.tradeBindingPending or P.auctionR3Pending)
+   and not P:AuctionBindingBusy() and (P.tradeBindingPending or P.auctionR3Pending)
+   and not P.tvActionFailed and not InCombatLockdown() and not P:TradeActive() then
+   P.auctionR3Pending=nil
+   if not P.tradeBindingPending then P:RecheckR3Bindings()
+   else
+    P.tradeBindingPending=nil
+    bindOpen()
+    if P.refreshVoiceSlots then P.refreshVoiceSlots() end
+    if P.refreshDirectSlots then P.refreshDirectSlots() end
+   end
+  end
   if P.StudioModal and (P.open or P.slotPress) and P:StudioModal() then
    P.slotPress=nil;if P.open then P:Close() end
   end
@@ -99,6 +112,25 @@ owner:SetScript('OnUpdate',function(_,dt)
  if P.directVoiceDeadline and GetTime()>P.directVoiceDeadline then P:AbortDirectVoice() end
  if P.voiceProbeDeadline and GetTime()>P.voiceProbeDeadline then P.voiceProbeDeadline=nil;P:PTTReleaseFocus() end
   if P.voiceCheckDeadline and GetTime()>P.voiceCheckDeadline then P.voiceCheckDeadline=nil;if P.voiceInfo then P.voiceInfo:SetText('No companion acknowledgement. Mic audio has not been tested. Start PadChat Voice; close its Windows microphone/binding windows and return to WoW. '..P:VoiceTestInstructions()) end end end)
+-- A block can be raised indirectly inside Blizzard's controller UI.
+-- Keep only known source locations, never the stack or player input.
+local function blockSource()
+ if type(debugstack)~='function' then return end
+ local ok,stack=pcall(debugstack,2,24,0)
+ if not ok or (issecretvalue and issecretvalue(stack)) or type(stack)~='string' then return end
+ local result={}
+ for _,file in ipairs({'VoiceOptions','Numbers','VoiceField','VoicePTT','VoiceDirect','UI','Tools','Options','InputBindingManager','MainActionBarFrame','FrameControlsManager','SmartNavigation','InputFunctionBinding','InputBindingSet','HoldBindings'}) do
+  local count=0
+  for line in stack:gmatch('[/\\%-]'..file..'%.lua%]?[\"]?%]?:(%d+)') do
+   if #line<=6 then
+    result[#result+1]=file..':'..line;count=count+1
+    if count==3 or #result>=16 then break end
+   end
+  end
+  if #result>=16 then break end
+ end
+ if #result>0 then return table.concat(result,' ') end
+end
 local function sent(text,kind,language,target)
  if not P.db then return end
  P.justSent=true;P:Learn(text);P:RememberVoiceChannel(kind,target)
@@ -110,6 +142,7 @@ SlashCmdList.PADCHAT=function(text)
   if text=='voice' then P:ShowVoiceOptions()
   elseif text=='options' or text=='settings' then P:ShowOptions()
   elseif text=='search' then P:OpenSearch()
+  elseif text=='battery' and P.UpdateBattery then P:UpdateBattery();P:Print('Controller battery: %s',P.batteryLabel)
   elseif text=='bindings' then
    P:Print('Controller: %s. Back: %s. Share/Social: %s.',P:ControllerBindingMode() or 'unknown',GetBindingAction('PADBACK',true) or '',GetBindingAction('PADSOCIAL',true) or '')
    local ctx=Enum and Enum.BindingContext and Enum.BindingContext.GamepadModeInGameCore
@@ -119,6 +152,14 @@ SlashCmdList.PADCHAT=function(text)
    end
    if P.lastBlockedFunction then P:Print('Last blocked function: %s.',P.lastBlockedFunction)
    elseif P.db and P.db.lastBlockedAction then P:Print('Previous session blocked function: %s.',P.db.lastBlockedAction) end
+   local when=P.db and P.db.lastBlockedAt
+   local where=P.db and P.db.lastBlockedContext
+   if type(when)=='number' and when>0 and when<4102444800 and date
+    and (where=='auction open' or where=='auction exit' or where=='other') then
+    P:Print('Recorded %s (%s).',date('%Y-%m-%d %H:%M:%S',when),where)
+   end
+   local src=P.db and P.db.lastBlockedSource
+   if type(src)=='string' and #src<=384 and src:match('^[%a%d: ]+$') then P:Print('Source lines: %s',src) end
   elseif text=='clear' then P:SetText('')
   elseif text=='reply' then P:SelectLastVoiceWhisper()
   elseif text=='channel' then P:CycleVoiceChannel()
@@ -135,25 +176,50 @@ SlashCmdList.PADCHATVOICE=function(text)
  elseif cmd=='reply' and arg~='' then P:SelectVoiceReply(arg)
  else P:Print('Open: /padchat. Voice binding and microphone: /padchat voice.') end
 end
-for _,event in ipairs({'ADDON_LOADED','PLAYER_LOGIN','PLAYER_LOGOUT','PLAYER_REGEN_DISABLED','PLAYER_REGEN_ENABLED','PLAYER_ENTERING_WORLD','GAME_PAD_ACTIVE_CHANGED','GAME_PAD_CONNECTED','GAME_PAD_DISCONNECTED','GROUP_ROSTER_UPDATE','DISPLAY_SIZE_CHANGED','UI_SCALE_CHANGED','AUCTION_HOUSE_SHOW','AUCTION_HOUSE_CLOSED','ADDON_ACTION_BLOCKED','ADDON_ACTION_FORBIDDEN'}) do owner:RegisterEvent(event) end
+for _,event in ipairs({'ADDON_LOADED','PLAYER_LOGIN','PLAYER_LOGOUT','PLAYER_REGEN_DISABLED','PLAYER_REGEN_ENABLED','PLAYER_ENTERING_WORLD','GAME_PAD_ACTIVE_CHANGED','GAME_PAD_CONNECTED','GAME_PAD_DISCONNECTED','TRADE_SHOW','TRADE_CLOSED','DISPLAY_SIZE_CHANGED','UI_SCALE_CHANGED','AUCTION_HOUSE_SHOW','AUCTION_HOUSE_CLOSED','ADDON_ACTION_BLOCKED','ADDON_ACTION_FORBIDDEN'}) do owner:RegisterEvent(event) end
 owner:RegisterEvent('PLAYER_LEAVING_WORLD')
+owner:RegisterEvent('BAG_UPDATE_DELAYED')
 owner:RegisterEvent('MAIL_CLOSED');owner:RegisterEvent('MAIL_SEND_SUCCESS')
 owner:SetScript('OnEvent',function(_,event,addon,blockedFunction)
  if P.conflictingAddon then return end
+ if event=='TRADE_SHOW' then P.tradeOpen=true;return end
+ if event=='TRADE_CLOSED' then P.tradeOpen=nil;return end
+ if event=='PLAYER_LEAVING_WORLD' then
+  P.tradeOpen=nil;P.auctionOpen=nil;P.auctionSettleUntil=nil;P.auctionClosedAt=nil;P.auctionR3Pending=nil
+ end
+ if event=='BAG_UPDATE_DELAYED' then if P.tool and P.RefreshBagDetails then P:RefreshBagDetails() end;return end
  if event=='MAIL_CLOSED' or event=='MAIL_SEND_SUCCESS' then
   P.mailSession=(P.mailSession or 0)+1
   if P.searchField and P.searchField.kind=='recipient' then P:Close() end
   return
  end
  if event=='AUCTION_HOUSE_SHOW' or event=='AUCTION_HOUSE_CLOSED' then
+  P.auctionOpen=event=='AUCTION_HOUSE_SHOW'
+  P.auctionClosedAt=not P.auctionOpen and GetTime() or nil
+  P.auctionSettleUntil=P.auctionClosedAt and P.auctionClosedAt+.25 or nil
   if P.NumberHouseChanged then P:NumberHouseChanged(event=='AUCTION_HOUSE_SHOW') end
   return
  end
+ if event=='GAME_PAD_DISCONNECTED' or event=='PLAYER_LEAVING_WORLD' or event=='GAME_PAD_ACTIVE_CHANGED' then
+  if P.menuHold then
+   P.buttons[P.menuHold.key].pressed=nil;P.menuHold=nil
+   if P.open and not InCombatLockdown() then P:Refresh() end
+  end
+ end
+ if event=='GAME_PAD_ACTIVE_CHANGED' then
+  -- This synchronous event also fires when the last input changes.
+  -- Cancel stale presses, but leave keyboard, mouse and voice slots intact.
+  P.padInactive=addon==false
+  P.slotPress=nil
+  if P.padInactive then
+   P.openDevice=nil;P.openPrimaryDown=nil;P.numberSwitchPending=true
+  end
+ elseif event=='PLAYER_ENTERING_WORLD' or event=='GAME_PAD_CONNECTED' then P.padInactive=nil end
  if event=='GAME_PAD_DISCONNECTED' or event=='PLAYER_LEAVING_WORLD' then P.numberInputSuspended=true
- elseif event=='GAME_PAD_CONNECTED' or event=='GAME_PAD_ACTIVE_CHANGED' or event=='PLAYER_ENTERING_WORLD' then P.numberInputSuspended=nil end
+ elseif event=='GAME_PAD_CONNECTED' or event=='PLAYER_ENTERING_WORLD' then P.numberInputSuspended=nil end
  if event=='GAME_PAD_DISCONNECTED' or event=='PLAYER_LEAVING_WORLD' or event=='PLAYER_REGEN_DISABLED' then P.slotPress=nil end
  if P.EndNumberAdjust and (event=='GAME_PAD_DISCONNECTED' or event=='PLAYER_LEAVING_WORLD'
-  or event=='PLAYER_REGEN_DISABLED' or event=='PLAYER_REGEN_ENABLED' or event=='GAME_PAD_ACTIVE_CHANGED') then
+  or event=='PLAYER_REGEN_DISABLED' or event=='PLAYER_REGEN_ENABLED') then
   P:EndNumberAdjust()
  end
  if event=='ADDON_LOADED' and addon==name then P:InitDB()
@@ -163,6 +229,7 @@ owner:SetScript('OnEvent',function(_,event,addon,blockedFunction)
    P.conflictingAddon=true;P:Print('Disable ControllerKeyboard and ControllerKeyboardTouchpad, then restart WoW to use PadChat.');return
   end
   P:BuildUI();P:InitPTT();bindOpen();P:InitMinimapButton();P:ControllerOnboarding()
+  if P.InitBattery then P:InitBattery() end
   if SendChatMessage then hooksecurefunc('SendChatMessage',sent) end
   if C_ChatInfo and C_ChatInfo.SendChatMessage then hooksecurefunc(C_ChatInfo,'SendChatMessage',sent) end
   if P.db.voiceBlockedKeys and P.db.voiceBlockedKeys~='' then
@@ -179,8 +246,29 @@ owner:SetScript('OnEvent',function(_,event,addon,blockedFunction)
   P:RefitPanels()
   if P.cleanupPending then P.cleanupPending=nil;ClearOverrideBindings(P.keyboardOwner);P.sendButton:Hide() end
   if P.optionOwner then ClearOverrideBindings(P.optionOwner) end
+  if P.reloadPrompt then ClearOverrideBindings(P.reloadPrompt);P.reloadPrompt:Hide() end
   if P.pausePending then pauseBindings() else bindOpen() end
- elseif event=='PLAYER_ENTERING_WORLD' or event=='GAME_PAD_ACTIVE_CHANGED' or event=='GAME_PAD_CONNECTED' or event=='GAME_PAD_DISCONNECTED' or event=='GROUP_ROSTER_UPDATE' then C_Timer.After(.15,function() bindOpen();if P.db then P:InitMinimapButton();P:ControllerOnboarding() end end)
+ elseif event=='GAME_PAD_ACTIVE_CHANGED' then
+  -- Some clients report a different device family on activation. Recheck
+  -- after native navigation has settled, only if the hardware changed.
+  if not P.padInactive and not P.modeCheckPending and not P.tvActionFailed then
+   P.modeCheckPending=true
+   C_Timer.After(.15,function()
+    P.modeCheckPending=nil
+    if P.padInactive or P.tvActionFailed or InCombatLockdown() then return end
+    local mode=P:ControllerBindingMode()
+    if mode and mode~=P.boundControllerMode and not P:DeferTradeBindings() then
+     P.r3CheckOnReturn=nil
+     bindOpen()
+    elseif P.r3CheckOnReturn then P:RecheckR3Bindings() end
+   end)
+  end
+ elseif event=='PLAYER_ENTERING_WORLD' or event=='GAME_PAD_CONNECTED' or event=='GAME_PAD_DISCONNECTED' then
+  C_Timer.After(.15,function()
+   if P.tvActionFailed or P:DeferTradeBindings() then return end
+   bindOpen()
+   if P.db then P:InitMinimapButton();P:ControllerOnboarding() end
+  end)
  elseif (event=='ADDON_ACTION_BLOCKED' or event=='ADDON_ACTION_FORBIDDEN') and addon==name then
   -- Keep only a bounded API identifier. Never store chat, item or field text.
   if P.tvActionFailed then return end
@@ -189,8 +277,21 @@ owner:SetScript('OnEvent',function(_,event,addon,blockedFunction)
    action=blockedFunction:match('^([%a_][%w_%.:]*%(%))') or blockedFunction:match('^([%a_][%w_%.:]*)$')
   end
   P.lastBlockedFunction=action and action:sub(1,96) or 'Unknown'
-  if P.db then P.db.lastBlockedAction=P.lastBlockedFunction end
+  if P.db then
+   P.db.lastBlockedAction=P.lastBlockedFunction
+   P.db.lastBlockedSource=blockSource()
+   P.db.lastBlockedAt=GetServerTime and GetServerTime() or nil
+   P.db.lastBlockedContext=P.auctionOpen and 'auction open'
+    or P.auctionClosedAt and GetTime()-P.auctionClosedAt<=3 and 'auction exit' or 'other'
+  end
   blockedFunction=P.lastBlockedFunction
+  -- A refused reload does not compromise chat or the controller bindings.
+  local api=blockedFunction:gsub('%(%)$','')
+  if api=='Reload' or api=='ReloadUI' or api=='C_UI.Reload' then
+   if P.reloadPrompt and P.reloadPrompt.request=='restart' then P.db.voiceRecoveryWire=nil end
+   P:Print('WoW declined the reload. PadChat is still running. Use /reload when safe.')
+   return
+  end
   if P.r3Writing and type(blockedFunction)=='string' and blockedFunction:find('SetBinding',1,true) then
    P.r3ContextBlocked=true;P:Print('WoW declined the L2 + R3 binding. Voice remains available.');return
   end

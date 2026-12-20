@@ -15,6 +15,9 @@ partial class VoicePTT {
   string contents;
   using(var f=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete))
   using(var reader=new StreamReader(f,Encoding.UTF8,true))contents=reader.ReadToEnd();
+  // The device is independent of the microphone and the versioned PTT wire.
+  var pref=Regex.Matches(contents,@"\[""voiceControllerDevice""\]\s*=\s*""(AUTO|PS4|PS5|XINPUT)""");
+  ApplyVoiceDevice(pref.Count==1?pref[0].Groups[1].Value:"AUTO");
   var keys=Regex.Match(contents,@"\[""voiceBlockedKeys""\]\s*=\s*""([0-9,]{1,40})""");
   foreach(string k in keys.Groups[1].Value.Split(',')){int n;if(int.TryParse(k,out n)&&n>=1&&n<=12)blockedKeys.Add(n);}
   var saved=Regex.Match(contents,@"\[""chatWordPairs""\]\s*=\s*""([a-zA-Z',= -]{1,8000})""");
@@ -40,6 +43,11 @@ partial class VoicePTT {
  static void TestReliability(){
   string path=Path.GetTempFileName();
   try{
+   foreach(var device in new[]{"PS4","PS5","XINPUT","AUTO","invalid"}){
+    File.WriteAllText(path,"[\"voiceControllerDevice\"] = \""+device+"\",");
+    ReadReliabilitySettings(path);
+    if(voiceDevice!=(device=="invalid"?"AUTO":device))throw new Exception("Device preference load failed");
+   }
    File.WriteAllText(path,"[\"voiceBlockedKeys\"] = \"1,12\", [\"chatWordPairs\"] = \"hoard=Horde\"");ReadReliabilitySettings(path);
    if(!VoiceConflict()||!blockedKeys.Contains(12)||ValidPrefix("/invite")||ValidPrefix("/ck voiceinvite"))throw new Exception("Voice routing regression");
    foreach(string phrase in new[]{"Invite please","Invite me!","Invite Alex","Please invite me"})

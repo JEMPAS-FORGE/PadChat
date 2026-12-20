@@ -181,7 +181,7 @@ function P:PollOpeningChord(dt)
  local focus=GetCurrentKeyBoardFocus()
  local search=focus and self:FindKeyboardField(focus)
  if self.WatchVoiceSearchBox and (search or self.CanDictateToField and self:CanDictateToField(focus)) then self:WatchVoiceSearchBox(focus) end
- if not button or not modifier and not search then
+ if self.padInactive or not button or not modifier and not search then
   self.openPrimaryDown=nil;self.openDevice=nil;self.openSearchBox=nil;self.openPoll=0;return
  end
  if not C_GamePad or not C_GamePad.GetDeviceMappedState or not C_GamePad.GetActiveDeviceID then return end
@@ -273,6 +273,95 @@ local function button(parent,value,x,y,width,fn)
  local bg=b:CreateTexture(nil,'BACKGROUND');bg:SetAllPoints();bg:SetColorTexture(.30,.22,.12,1);b.fill=bg
  b.text=text(b,value);b.text:SetPoint('CENTER');P:ConfigureOptionControl(b,x,y,width,fn);return b
 end
+-- Ordinary Lua reloads can be declined on Forever. The only executable
+-- action here is a fixed slash command on a separate hardware-click button.
+-- Keep the settings frames unprotected and never re-use a pooled modal button.
+function P:ReloadReady()
+ return not InCombatLockdown() and not self.voiceCapture and not self.voiceWordsEditing
+  and not (GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()) and not self.directVoicePending
+end
+function P:BuildReloadPrompt()
+ if self.reloadPrompt then return end
+ local f=self.NewFrame('Frame','PadChatReloadPrompt',UIParent,'SecureHandlerStateTemplate')
+ self.reloadPrompt=f;f:Hide();f:SetSize(510,170);self:FitPanel(f,510,170)
+ f:SetFrameStrata('FULLSCREEN_DIALOG');f:EnableMouse(true)
+ local bg=f:CreateTexture(nil,'BACKGROUND');bg:SetAllPoints();bg:SetColorTexture(.065,.047,.038,.99)
+ if self.MenuEdge then self:MenuEdge(f) end
+ local header=text(f,'Reload interface?',21);header:SetPoint('TOP',0,-17)
+ local note=text(f,'',15);note:SetPoint('TOP',0,-48);note:SetSize(472,57)
+ f.header=header;f.note=note
+ local function control(name,x,template)
+  local b=self.NewFrame('Button',name,f,template)
+  b:SetPoint('TOPLEFT',x,-113);b:SetSize(228,38);b:RegisterForClicks('LeftButtonUp')
+  b.fill=b:CreateTexture(nil,'BACKGROUND');b.fill:SetAllPoints()
+  b.text=text(b,'',16);b.text:SetPoint('CENTER')
+  if self.MenuRow then self:MenuRow(b) end
+  if self.PaintKey then self:PaintKey(b,false,x==18)
+  else b.fill:SetColorTexture(.32,.21,.11,1) end
+  b:SetHighlightTexture('Interface\\Buttons\\UI-Common-MouseHilight')
+  return b
+ end
+ local yes=control('PadChatReloadConfirm',18,'SecureActionButtonTemplate')
+ local no=control('PadChatReloadCancel',264)
+ f.confirm=yes;f.cancel=no
+ yes:SetAttribute('useOnKeyDown',false)
+ yes:SetAttribute('type1','macro')
+ yes:SetAttribute('macrotext1','')
+ yes:SetScript('PreClick',function(b,key)
+  if InCombatLockdown() then return end
+  b:SetAttribute('macrotext1','')
+  if key~='LeftButton' or not f:IsShown() or not f.request then return end
+  if not P:ReloadReady() then
+   note:SetText('Close the active text box and finish dictation first.');return
+  end
+  if f.request=='restart' and not P:PrepareReloadRestart() then
+   note:SetText('Restart unavailable. Use Restart voice in the Windows tray.');return
+  end
+  f.executing=true
+  b:SetAttribute('macrotext1','/reload')
+ end)
+ yes:SetScript('PostClick',function(b)
+  if InCombatLockdown() then return end
+  b:SetAttribute('macrotext1','')
+  if f.executing then
+   f.executing=nil
+   note:SetText('If the interface stays open, cancel here and use /reload in WoW.')
+  end
+ end)
+ no:SetScript('OnClick',function() if not InCombatLockdown() then f:Hide() end end)
+ f:SetScript('OnHide',function()
+  f.request=nil;f.executing=nil
+  if not InCombatLockdown() then ClearOverrideBindings(f);yes:SetAttribute('macrotext1','') end
+ end)
+ f:SetAttribute('_onstate-combat',[[if newstate=='active' then self:ClearBindings();self:Hide() end]])
+ RegisterStateDriver(f,'combat','[combat] active; inactive')
+end
+function P:ShowReloadPrompt(reason)
+ if not self:ReloadReady() then
+  local info=self.voiceInfo or self.optionWarning
+  if info then info:SetText('Finish dictation and close any text box before reloading outside combat.') end
+  return false
+ end
+ self:BuildReloadPrompt()
+ local f=self.reloadPrompt
+ self.uxAllowHide=true
+ if self.optionsFrame and self.optionsFrame:IsShown() then self.optionsFrame:Hide() end
+ if self.voiceOptionsFrame and self.voiceOptionsFrame:IsShown() then self.voiceOptionsFrame:Hide() end
+ self.uxAllowHide=nil
+ f.request=reason or 'reload'
+ f.header:SetText(reason=='restart' and 'Restart voice and reload?' or 'Reload interface?')
+ f.note:SetText(reason=='restart' and 'Finish dictation first. Restarting voice discards unfinished speech.'
+  or reason=='saved' and 'Settings saved. Reload to apply them to the voice companion. Your draft is kept.'
+  or 'Finish dictation first. Your saved settings and PadChat draft are kept.')
+ local sony=self:ControllerBindingMode()=='sony'
+ f.confirm.text:SetText((sony and 'Cross' or 'A')..'    Reload UI')
+ f.cancel.text:SetText((sony and 'Circle' or 'B')..(reason=='saved' and '    Later' or '    Cancel'))
+ f:Show()
+ SetOverrideBindingClick(f,true,'PAD1',f.confirm:GetName(),'LeftButton')
+ SetOverrideBindingClick(f,true,'PAD2',f.cancel:GetName(),'LeftButton')
+ SetOverrideBindingClick(f,true,'ESCAPE',f.cancel:GetName(),'LeftButton')
+ return true
+end
 function P:CancelOptionsReload()
  self.optionsReloadConfirm=nil
  if self.optionReload then self.optionReload.text:SetText('Reload UI') end
@@ -291,7 +380,7 @@ function P:RequestOptionsReload()
   self.optionWarning:SetText('Reload the interface now? Saved settings and drafts are kept; unsaved options are discarded. Finish dictation first. Select again within 10 seconds to confirm, or move away / close to cancel.')
   return false
  end
- self:CancelOptionsReload();self.optionsFrame:Hide();ReloadUI();return true
+ self:CancelOptionsReload();return self:ShowReloadPrompt()
 end
 function P:BuildOptions()
  if self.optionsFrame then return end

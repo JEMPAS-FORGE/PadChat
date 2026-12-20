@@ -6,6 +6,8 @@ names=['test-padchat.py','test-runtime.py','test-options.py','test-invites.py','
 names.extend(['test-r3-context.py', 'test-default-input.py'])
 names.extend(['test-review.py','test-quantity.py','test-quantity-step.py','test-voice-polish.py','test-context.py'])
 names.extend(['test-picker.py', 'test-studio.py', 'test-menu-polish.py', 'test-mail-to.py', 'test-bag-links.py', 'test-friend-whispers.py', 'test-bnet-picker.py', 'test-warcraft.py', 'test-radial.py', 'test-auction-guard.py', 'test-reliability.py'])
+names.extend(['test-auction-session.py', 'test-auction-handoff.py', 'test-trade-bindings.py', 'test-physical-r3.py', 'test-mouse-switch.py', 'test-voice-device.py', 'test-menu-combos.py', 'test-battery.py'])
+assert len(names)==len(set(names))
 results=[]
 for name in names:
  p=subprocess.run([sys.executable,str(r/'Tests'/name)],env=env,capture_output=True,text=True,timeout=150)

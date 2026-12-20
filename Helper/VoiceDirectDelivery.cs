@@ -3,7 +3,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Windows.Forms;
 partial class VoicePTT {
- static string directVoiceToken,directVoiceId,directVoiceCopiedAck,directVoiceResult;
+ static string directVoiceToken,directVoiceId,directVoiceCopiedAck,directVoiceResult,directOutcomeUtc;
  static string directVoicePacket;
  static void RestoreDirectVoiceClipboard(){
   if(directVoiceToken==null)return;
@@ -53,6 +53,7 @@ partial class VoicePTT {
   if(stage==24){
    string ack=Clip();Bridge(0x7A);
    var match=Regex.Match(ack,@"\A"+Regex.Escape(DirectVoiceAck())+@"(ISSUED|ERROR|REFUSED);([01])\z");
+   directOutcomeUtc=DateTime.UtcNow.ToString("o");
    directVoiceUIFocus=match.Success&&match.Groups[2].Value=="1";directVoiceCopiedAck=match.Success?ack:null;
    if(match.Success&&match.Groups[1].Value=="ISSUED"){
     directVoiceResult="direct-send-issued";recognizedForRecovery="";bool field=command!=null&&command.StartsWith("/search ",StringComparison.Ordinal);

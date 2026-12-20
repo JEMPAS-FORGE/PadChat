@@ -373,15 +373,41 @@ end
 
 -- Protect the saved native action and any other addon's active override.
 -- Never persist arbitrary action names. The helper only reads numeric slots.
+-- Trade events and frame visibility can change on different frames.
+-- Keep automatic refreshes out of both sides of that transition.
+function CK:TradeActive()
+ local frame=TradeFrame
+ return self.tradeOpen or frame and (frame.IsForbidden and frame:IsForbidden()
+  or frame.IsVisible and frame:IsVisible() or not frame.IsVisible and frame.IsShown and frame:IsShown())
+end
+-- Native navigation may hide the panel before it finishes releasing its
+-- input group. Keep existing shortcuts, and delay only background rebinds.
+function CK:AuctionBindingBusy(physicalPress)
+ if self.auctionOpen then return true end
+ local frame=AuctionHouseFrame
+ if frame and (frame.IsForbidden and frame:IsForbidden() or frame.IsVisible and frame:IsVisible()) then return true end
+ -- Keep the existing physical chord responsive as soon as the native
+ -- gameplay binding group is active. The delay is for background writes.
+ if not physicalPress and self.auctionSettleUntil then
+  local mgr=GamepadMode and GamepadMode.FrameControlsManager
+  if GetTime()<self.auctionSettleUntil or mgr and mgr.isUIFocused then return true end
+  self.auctionSettleUntil=nil
+ end
+ return false
+end
+function CK:DeferTradeBindings()
+ if self:TradeActive() or self:AuctionBindingBusy() then self.tradeBindingPending=true;return true end
+end
 function CK:BridgeSlot(owner,index,button,action)
  local key='CTRL-SHIFT-F'..index
  self.bridgeConflicts=self.bridgeConflicts or {}
- local conflict
+ local conflict,installed
  if GetBindingAction then
   for _,withOverrides in ipairs({false,true}) do
    local ok,v=pcall(GetBindingAction,key,withOverrides)
    if not ok or type(v)~='string' then conflict='unavailable';break end
    local ours=withOverrides and (button and (v=='CLICK '..button..':LeftButton' or v=='CLICK '..button) or action and v==action and self.bridgeOwned and self.bridgeOwned[index])
+   if ours then installed=true end
    if v~='' and not ours then conflict='in use';break end
   end
  end
@@ -393,6 +419,7 @@ function CK:BridgeSlot(owner,index,button,action)
   self.db.voiceBlockedKeys=table.concat(keys,',')
  end
  if conflict then self.bridgeOwned[index]=nil;return end
+ if installed and self.bridgeOwned[index] then return end
  if button then SetOverrideBindingClick(owner,true,key,button,'LeftButton')
  else SetOverrideBinding(owner,true,key,action) end
  self.bridgeOwned[index]=true
@@ -439,7 +466,7 @@ function CK:InitPTT()
     characterInvite:RegisterForClicks('AnyUp');characterInvite:SetScript('OnClick',function() CK:PreparePTT('character') end)
     local probe=CK.NewFrame('Button','PadChatVoiceProbe');probe:RegisterForClicks('AnyUp');probe:SetScript('OnClick',function() CK:PrepareVoiceProbe() end)
     local function bind()
-        if InCombatLockdown() or CK.tvActionFailed then return end
+        if InCombatLockdown() or CK.tvActionFailed or CK:DeferTradeBindings() then return end
         CK:BridgeSlot(owner,2,probe:GetName())
         CK:BridgeSlot(owner,10,prepare:GetName())
         CK:BridgeSlot(owner,11,finish:GetName())
@@ -452,7 +479,6 @@ function CK:InitPTT()
     end
     self.refreshVoiceSlots=bind
     owner:RegisterEvent('PLAYER_ENTERING_WORLD');owner:RegisterEvent('PLAYER_REGEN_ENABLED')
-    owner:RegisterEvent('GAME_PAD_ACTIVE_CHANGED')
     owner:RegisterEvent('CHAT_MSG_WHISPER');owner:RegisterEvent('CHAT_MSG_BN_WHISPER');owner:RegisterEvent('CHAT_MSG_BN_WHISPER_INFORM')
     owner:SetScript('OnEvent',function(_,event,message,sender,...)
         if event=='CHAT_MSG_WHISPER' then CK:RememberIncomingVoiceWhisper(sender)
@@ -484,6 +510,8 @@ end
 -- Listen only on already recognised fields and keep their native scripts intact.
 local voiceSearchBoxes=setmetatable({},{__mode='k'})
 function CK:WatchVoiceSearchBox(box)
+ -- Never attach listeners to a modal confirmation's text field.
+ if self.StudioModal and self:StudioModal() then return end
  if voiceSearchBoxes[box] or InCombatLockdown() or not box.HookScript then return end
  box:HookScript('OnKeyDown',function(field,key)
   if (key=='F2' or key=='F10') and IsControlKeyDown() and IsShiftKeyDown() and not IsAltKeyDown()

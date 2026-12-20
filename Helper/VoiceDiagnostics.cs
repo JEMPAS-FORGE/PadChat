@@ -51,7 +51,7 @@ partial class VoicePTT {
 
    if(probeResult&&!test){RestoreProbeClipboard();probeStage=0;phase="idle";Bridge(0x7A);Status("Microphone test finished; nothing sent.",4000);return;}
    string state=probeResult?"test":!voiceEnabled?"disabled":ready?"ready":"loading";
-   string record=recover?RecoveryRecord(token):VoiceStatusRecord(token,state,level,probeResult?pendingTestWords:"helper-0.2.3-beta.1");
+   string record=recover?RecoveryRecord(token):VoiceStatusRecord(token,state,level,probeResult?pendingTestWords:"helper-0.2.4-beta.1");
    if(Clip()!=value){Cancel("Clipboard changed. Try again.");return;}
    Clipboard.SetText(record);probeOwned=record;Keys(0x11,0x56);
    probeStage=3;probeDeadline=Now+140;return;

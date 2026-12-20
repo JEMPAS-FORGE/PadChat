@@ -213,6 +213,92 @@ function P:LayoutMenu()
  self:Tools('Keyboard layout - saved immediately',entries)
 end
 
+-- Chat keyboard only. Keep these separate from WoW's six named bindings.
+-- Only menu openers are allowed here. No sends, edits or channel changes.
+local comboKeys={'PADDUP','PADDLEFT','PADDRIGHT','PADDDOWN','PAD3','PAD4'}
+local comboLabels={'Up','Left','Right','Down','Square','Triangle'}
+local comboDefaults={'Items','Friends','Battle.net','Quick messages','Edit','Recent'}
+local comboMenus={'Wheel','Friends','Battle.net','Quick messages','Items','Edit','Whisper','Recent','History','Corrections','Layout','Shortcuts'}
+local function menuFor(s,i)
+ local saved=type(s.menus)=='table' and s.menus[i]
+ for _,name in ipairs(comboMenus) do if name==saved then return name end end
+ return comboDefaults[i]
+end
+local function comboLabel(i,sony)
+ if not sony and i>=5 then return i==5 and 'X' or 'Y' end
+ return comboLabels[i]
+end
+local function reserved(p,key,shoulder)
+ shoulder=shoulder or 'PADRSHOULDER'
+ local b=p.db.bindings
+ local v=p.db.voiceOptions
+ local function match(btn,mod)
+  return btn==shoulder or btn==key and (not mod or mod=='NONE' or mod==shoulder)
+ end
+ return match(b.button,b.modifier) or match(b.channelButton,b.channelModifier)
+  or v and v.enabled and match(p:VoicePadButton(v.pad),p:VoicePadButton(v.padMod))
+end
+function P:KeyboardComboMenu()
+ local s=self:Studio()
+ local sony=self:ControllerBindingMode()=='sony'
+ local prefix=sony and 'R1 + ' or 'RB + '
+ local entries={}
+ for i,key in ipairs(comboKeys) do
+  local label=prefix..comboLabel(i,sony)
+  entries[i]=button(label..'    '..(reserved(self,key) and 'Reserved' or menuFor(s,i)),function()
+   if reserved(self,key) then self.keyboardHint:SetText('This button is used in Controls. Change it there first.');return end
+   local choices={}
+   for _,name in ipairs(comboMenus) do
+    choices[#choices+1]=button(name,function()
+     if type(s.menus)~='table' then s.menus={} end
+     s.menus[i]=name
+     self:KeyboardComboMenu()
+    end)
+   end
+   self:Tools(label..'   /   Choose a menu (saves now)',choices,false,function() self:KeyboardComboMenu() end)
+  end)
+ end
+ entries[7]=button('Shortcuts    '..(s.menusOff and 'Off' or 'On'),function()
+  s.menusOff=not s.menusOff;self:KeyboardComboMenu()
+ end)
+ entries[8]=button('Restore defaults...',function()
+  self:Tools('Reset all six keyboard combos?',{
+   button('Keep my choices',function() self:KeyboardComboMenu() end),
+   button('Reset combos',function() s.menus=nil;s.menusOff=nil;self:KeyboardComboMenu() end)
+  },false,function() self:KeyboardComboMenu() end)
+ end)
+ self:Tools('Keyboard combos   /   Hold '..(sony and 'R1' or 'RB')..' while typing',entries,false,function() self:ShortcutMenu() end)
+end
+function P:CanHoldMenus(key)
+ return self.open and not self.searchField and not self.invitePicking and not self.inviteReady and not self.tool
+  and not self.model.numeric and not self:Studio().menusOff and not reserved(self,key,key)
+end
+function P:MenuHints(sony)
+ local s=self:Studio()
+ local function part(i)
+  return comboLabel(i,sony)..'   |cffffd36b'..(reserved(self,comboKeys[i]) and 'Reserved' or menuFor(s,i))..'|r'
+ end
+ self.hint:SetText(part(1)..'        '..part(2)..'        '..part(3))
+ self.hint2:SetText(part(4)..'        '..part(5)..'        '..part(6))
+ local l=sony and 'L1' or 'LB'
+ self.keyboardHint:SetText('Hold '..l..'   |cffffd36bWindows desktop|r   (PC helper)        Controls > Extra shortcuts')
+end
+function P:OpenComboMenu(key)
+ for i,k in ipairs(comboKeys) do
+  if k==key then
+   if not self:StudioReady() or reserved(self,key) then return end
+   local name=menuFor(self:Studio(),i)
+   if name=='Items' then self:BagItemMenu()
+   elseif name=='Whisper' or name=='Recent' then self:Recipients(name)
+   else self:StudioAction(name) end
+   -- A shortcut came straight from typing, even if the same picker is
+   -- normally nested inside another menu.
+   if self.tool then self.tool.back=nil;self:ToolHints(self.tool) end
+   return
+  end
+ end
+end
+
 -- Optional named slots. WoW owns all hardware bindings and dispatches each
 -- edge. No keyboard interception or global controller overrides are added.
 local defaults={'Wheel','Quick messages','Edit','Reply','Next channel','Shortcuts'}
@@ -254,7 +340,8 @@ function P:ShortcutMenu()
  end
  entries[7]=button('Keyboard layout',function() self:LayoutMenu() end)
  entries[8]=button('Voice edits & corrections',function() self:CorrectionOptions() end)
- self:Tools('Assign slots under WoW Key Bindings > PadChat',entries)
+ table.insert(entries,1,button('Keyboard combos',function() self:KeyboardComboMenu() end))
+ self:Tools('Keyboard combos and WoW shortcut slots',entries)
 end
 function P:StudioAction(action)
  if not action or action=='None' or not self:StudioReady() then return end

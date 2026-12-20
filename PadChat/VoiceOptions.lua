@@ -50,6 +50,7 @@ function P:InitVoiceOptions()
  if s.pad=='NONE' then s.padMod='NONE' end
  if s.startup~='ON' and s.startup~='OFF' then s.startup='KEEP' end
  s.vocabulary=type(s.vocabulary)=='string' and s.vocabulary or '';if #s.vocabulary>600 or s.vocabulary:find('[%c/;|]') then s.vocabulary='' end
+ if s.voiceControllerDevice~='PS5' and s.voiceControllerDevice~='PS4' and s.voiceControllerDevice~='XINPUT' then s.voiceControllerDevice='AUTO' end
  s.autoHints=s.autoHints~=false
  s.enabled=s.enabled~=false;s.review=s.review==true;self.db.voiceOptions=s
 end
@@ -137,14 +138,17 @@ function P:RestartVoiceFromGame()
   self.voiceInfo:SetText('Restart cancels unfinished dictation and reloads the UI. Saved settings and drafts stay unchanged; unsaved options are discarded. Click again within 8 seconds when safe. The Windows companion must already be running.')
   return false
  end
+ self.voiceRestartConfirm=nil
+ return self:ShowReloadPrompt('restart')
+end
+function P:PrepareReloadRestart()
  local now=GetServerTime and GetServerTime()
- if type(now)~='number' or now<1000000000 or now>9999999999 then self.voiceInfo:SetText('Restart request could not be created. Use Restart voice in the Windows tray.');return false end
+ if type(now)~='number' or now<1000000000 or now>9999999999 then return false end
  local serial=tonumber(self.db.voiceRecoverySerial) or 0
  serial=math.floor(serial)%999999999+1
  self.db.voiceRecoverySerial=serial
  self.db.voiceRecoveryWire='PCVR1;'..string.format('%.0f',now)..';'..serial
- self:PTTReleaseFocus();self:EndVoiceCapture();self:EndVoiceWords(false)
- self.voiceOptionsFrame:Hide();ReloadUI();return true
+ return true
 end
 function P:GetVoiceMicrophones()
  local result={};local seen={}
@@ -338,10 +342,19 @@ local function updatePhysical()
   if not left and not IsKeyDown('PADRSTICK') then waitForRelease=false end
   return
  end
+ if P.padInactive then releasePhysical();return end
  if not left and not armed then return end
  local stick=IsKeyDown('PADRSTICK')
  if not left and not stick then releasePhysical();return end
  local ctx=Enum.BindingContext.GamepadModeInGameCore
+ local controls=GamepadMode and GamepadMode.FrameControlsManager
+ -- A window can take focus before the game's binding stack changes.
+ -- The explicit chord stays enabled. Plain R3 belongs to the active UI.
+ if P:TradeActive() or (controls and controls.isUIFocused)
+  or P:AuctionBindingBusy(true)
+  or (P.StudioModal and P:StudioModal()) then
+  releasePhysical();return
+ end
  local manager=GamepadSharedUtility and GamepadSharedUtility.InputBindingManager
  local s=P.db and P.db.voiceOptions
  local focus=GetCurrentKeyBoardFocus()
@@ -369,17 +382,18 @@ physicalOwner:SetScript('OnEvent',function()
  releasePhysical()
  waitForRelease=true
 end)
--- Observe the native trigger edge before another button can arrive in the
--- same frame. Polling covers clients without this callback and lost releases.
-local registeredMode
-local function crossbarChanged(_,side)
- if r3OverrideKey and (side=='left' or side=='right') then updatePhysical() end
+-- Wait for the game's modifier dispatch to finish before adjusting R3.
+-- Polling alone misses a trigger and stick arriving in the same frame.
+-- Never register in the native action bar callback list.
+local watchedMode
+local function afterCrossbar(side)
+ if not P.padInactive and r3OverrideKey and (side=='left' or side=='right') then updatePhysical() end
 end
 local function syncR3Override(key)
- if key and IsKeyDown and RegisterStateDriver and GamepadMode and registeredMode~=GamepadMode
-  and GamepadMode.RegisterCrossBarModifierStateChanged then
-  if pcall(GamepadMode.RegisterCrossBarModifierStateChanged,crossbarChanged,physicalOwner) then
-   registeredMode=GamepadMode
+ if key and IsKeyDown and RegisterStateDriver and GamepadMode and watchedMode~=GamepadMode
+  and type(GamepadMode.OnCrossBarModifierChanged)=='function' and hooksecurefunc then
+  if pcall(hooksecurefunc,GamepadMode,'OnCrossBarModifierChanged',afterCrossbar) then
+   watchedMode=GamepadMode
   end
  end
  if r3OverrideKey==key then return end
@@ -401,7 +415,7 @@ local function syncR3Override(key)
  end
 end
 function P:ApplyVoiceBindings()
- if InCombatLockdown() then return end
+ if InCombatLockdown() or (not self.tvActionFailed and self:DeferTradeBindings()) then return end
  ClearOverrideBindings(voiceOwner)
  local nativeKey=self:RefreshR3Context()
  syncR3Override(nativeKey)
@@ -432,14 +446,23 @@ end
 function P:RefreshVoiceBindings() if self.db then self:ApplyVoiceBindings() end end
 voiceOwner:RegisterEvent('PLAYER_LOGIN');voiceOwner:RegisterEvent('PLAYER_REGEN_ENABLED')
 voiceOwner:RegisterEvent('UPDATE_BINDINGS')
-voiceOwner:SetScript('OnEvent',function(_,event)
- if event~='UPDATE_BINDINGS' then P:RefreshVoiceBindings();return end
+function P:RecheckR3Bindings()
  -- A binding reload can replace the context entry after login. Never rewrite
  -- overrides from their own update event. Combat exit uses the full refresh.
  if P.tvActionFailed or P.r3Writing or P.r3CheckPending or InCombatLockdown() then return end
+ if P.padInactive then P.r3CheckOnReturn=true;return end
+ P.r3CheckOnReturn=nil
  P.r3CheckPending=true
  C_Timer.After(0,function()
-  if not P.tvActionFailed and not InCombatLockdown() then syncR3Override(P:RefreshR3Context()) end
+  if P.padInactive then P.r3CheckOnReturn=true
+  elseif not P.tvActionFailed and not InCombatLockdown() and P:AuctionBindingBusy() then
+   P.auctionR3Pending=true
+  elseif not P.tvActionFailed and not InCombatLockdown() and not P:DeferTradeBindings() then
+   syncR3Override(P:RefreshR3Context())
+  end
   P.r3CheckPending=nil
  end)
+end
+voiceOwner:SetScript('OnEvent',function(_,event)
+ if event=='UPDATE_BINDINGS' then P:RecheckR3Bindings() else P:RefreshVoiceBindings() end
 end)

@@ -38,7 +38,9 @@ P.model.row=5;P.model.col=4;P:Act('select')
 assert(P.searchField.box==b);P:SetText('Other');P:Act('close');assert(b.text=='Écho-Realm')
 b=recipient('');b:SetFocus();P:Open()
 C_FriendList={GetNumFriends=function() return 1 end,GetFriendInfoByIndex=function() return {name='Friend-Realm',connected=false} end}
-P:Act('suggest');assert(P.tool);P:Act('select');assert(P:GetText()=='Friend-Realm' and b.text=='')
+-- The existing Names key still stages a name for further editing.
+P.model.row=1;P.model.col=2;assert(P.model.rows[1][2].action=='mailNames')
+P:Act('select');assert(P.tool);P:Act('select');assert(P:GetText()=='Friend-Realm' and b.text=='')
 local setter=b.SetText
 function b:SetText() end
 assert(not P:ApplySearchField() and P.open and P:GetText()=='Friend-Realm')
@@ -52,6 +54,65 @@ P:Open();P:SetText('Test');P.openBindingOwner.scripts.OnEvent(nil,'MAIL_CLOSED')
 assert(not P.open and b.text=='Changed')
 SmartNavigation=nil;GamepadMode=nil
 b=recipient('');b.protected=true;b:SetFocus();P:Open();assert(not P.open and not P:CanDictateToField(b))
+-- The mailbox Friends shortcut writes only the native To field.
+local roster={{name='Zed',connected=false},{name='Aria-Realm',connected=true},{name='Zed'},{name='Invalid#123'}}
+C_FriendList={GetNumFriends=function() return #roster end,GetFriendInfoByIndex=function(i) return roster[i] end}
+function GetRealmID() return 17 end
+WOW_PROJECT_ID=31
+local game={isOnline=true,clientProgram='WoW',isInCurrentRegion=true,wowProjectID=31,characterName='Écho',realmID=17}
+local alt={isOnline=true,clientProgram='WoW',isInCurrentRegion=true,wowProjectID=31,characterName='Friend',realmID=23,realmName='Test Realm'}
+local games={game,alt,{isOnline=false,characterName='Offline'},{isOnline=true,clientProgram='WoW',wowProjectID=20,isInCurrentRegion=true,realmID=17,characterName='WrongClient'}}
+BNGetNumFriends=function() return 1 end
+C_BattleNet.GetFriendAccountInfo=function(i) return {battleTag='Alias#123',gameAccountInfo=game} end
+C_BattleNet.GetFriendNumGameAccounts=function() return #games end
+C_BattleNet.GetFriendGameAccountInfo=function(i,j) return games[j] end
+P.voiceRecentWhispers={{name='NotAFriend',kind='WHISPER'}}
+local function press(key)
+ local button=P.buttons[key]
+ button.scripts.OnClick(button,'LeftButton',true)
+ button.scripts.OnClick(button,'LeftButton',false)
+end
+local function friends(existing)
+ b=recipient(existing);b:SetFocus();P:Open()
+ assert(P.model.rows[1][1].label=='Friends' and P.hint2.text:match('Friends'))
+ press('PADRSHOULDER');assert(P.tool and P.tool.title=='Mail to a friend')
+end
+local function choose(name)
+ for i,v in ipairs(P.tool.items) do if v.name==name then P.tool.index=i;press('PAD1');return end end
+ error('Missing mail character '..name)
+end
+friends('');assert(#P.tool.items==4 and P.tool.items[1].name=='Aria-Realm')
+choose('Zed');assert(not P.open and b.text=='Zed' and P:GetText()=='keep chat')
+friends('');choose('Friend-TestRealm');assert(b.text=='Friend-TestRealm' and not P.open)
+friends('');choose('Écho');assert(b.text=='Écho' and not P.open)
+friends('Existing');choose('Zed');assert(P.open and b.text=='Existing' and P:GetText()=='Zed')
+press('PAD2');assert(not P.open and b.text=='Existing')
+friends('Existing');choose('Zed');P.applySearchButton.scripts.OnClick();assert(b.text=='Zed' and not P.open)
+friends('');alt.characterName='New';choose('Friend-TestRealm');assert(P.tool and b.text=='')
+press('PAD2');assert(not P.tool and P.open)
+P.model.row=1;P.model.col=1;press('PAD1');assert(P.tool)
+b:SetText('Changed');choose('Zed');assert(not P.open and b.text=='Changed')
+friends('');P.openBindingOwner.scripts.OnEvent(nil,'MAIL_CLOSED');assert(not P.open and b.text=='')
+b=recipient('');b:SetFocus();P:Open();C_FriendList.GetNumFriends=function() error('unavailable') end
+BNGetNumFriends=function() return 0 end
+press('PADRSHOULDER');assert(P.tool.items[1].label=='Refresh friends' and b.text=='')
+BNGetNumFriends=function() return 1 end
+games={};game={gameAccountID=42,isOnline=true,clientProgram='WoW',wowProjectID=31,isInCurrentRegion=true}
+C_BattleNet.GetGameAccountInfoByID=function(id)
+ assert(id==42)
+ return {gameAccountID=id,isOnline=true,clientProgram='WoW',characterName='Echo',realmDisplayName='Home Realm',wowProjectID=31,isInCurrentRegion=true}
+end
+press('PAD1');choose('Echo-HomeRealm');assert(not P.open and b.text=='Echo-HomeRealm')
+C_BattleNet.GetGameAccountInfoByID=nil
+game.characterName='Check';game.realmID=nil;game.isInCurrentRegion=nil
+friends('');choose('Check');assert(P.open and not P.tool and P:GetText()=='Check' and b.text=='')
+press('PAD2');assert(not P.open and b.text=='')
+game.isInCurrentRegion=false;friends('');assert(P.tool.items[1].unavailable and not P.tool.items[1].name)
+press('PAD1');assert(b.text=='');P:Close()
+game.isInCurrentRegion=true;game.wowProjectID=42;friends('')
+assert(P.tool.items[1].label:find('Different WoW version'));P:Close()
+game.wowProjectID=31;game.isOnline=false;friends('');assert(P.tool.items[1].unavailable);P:Close()
+assert(#deliveries==0 and P:GetText()=='keep chat')
 function startMail(current)
  b=recipient(current);b:SetFocus();P:PollOpeningChord(.04);b.keys.OnKeyDown(b,'F2')
  assert(P.searchField and P.searchField.box==b and P.voiceProbeMarker:find('%%2Fsearch'))

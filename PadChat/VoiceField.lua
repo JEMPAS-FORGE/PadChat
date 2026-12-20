@@ -7,6 +7,7 @@ local function secret(value)
 end
 
 function P:CanDictateToField(box)
+ if self.StudioModal and self:StudioModal() then return false end
  if not box or secret(box) or box==self.pttBox or InCombatLockdown() then return false end
  if box.IsForbidden and box:IsForbidden() or self.RestrictedField and self:RestrictedField(box) then return false end
  if box.IsNumeric and box:IsNumeric() and self.NumberField and not self:NumberField(box) then return false end
@@ -35,7 +36,8 @@ end
 
 local function accessible(f)
  local box=f.box
- return not InCombatLockdown() and (not box.IsForbidden or not box:IsForbidden())
+ return not P.tvActionFailed and not InCombatLockdown() and not (P.StudioModal and P:StudioModal())
+  and (not box.IsForbidden or not box:IsForbidden())
   and not box:IsProtected() and box:IsEnabled() and not box:IsPassword()
   and (not f.nativeChat or box.chatFrame:IsVisible())
 end
@@ -72,7 +74,7 @@ function P:ParkVoiceField()
  self.pttBox:Show();self.pttBox:SetFocus()
  f.switching=nil
  f.parked=snapshot(f.box)
- if GetCurrentKeyBoardFocus()~=self.pttBox or not f.parked or f.original.text~=f.parked.text then return end
+ if f.cancelled or not accessible(f) or GetCurrentKeyBoardFocus()~=self.pttBox or not f.parked or f.original.text~=f.parked.text then return end
  if not same(f.original,f.parked) and not (f.nativeChat and f.original.text=='') then return end
  return true
 end
@@ -150,6 +152,7 @@ function P:CommitVoiceField(words)
  if bytes>0 and #value>bytes or letters>0 and #value:gsub('[\128-\191]','')>letters then return 'REFUSED' end
  -- Use the captured byte caret even if focus changes cleared native selection.
  box:SetCursorPosition(o.cursor)
+ if not self:VoiceFieldValid() or GetCurrentKeyBoardFocus()~=box then return 'REFUSED' end
  box:Insert(words)
  f.original=snapshot(box)
  if not f.original or f.original.text~=value then return 'REFUSED' end

@@ -64,6 +64,7 @@ partial class VoicePTT {
   // Stream.start() returning is not proof that audio is arriving. A same-session
   // callback level (including silence) confirms samples are already buffered.
   if(kind=="level"){
+   micNeedsCheck=false;
    level=Math.Max(0,Math.Min(100,Convert.ToInt32(data["level"])));
    if(!overlayMicReady)CaptureReadySound();overlayMicReady=true;overlayLevelAt=Now;
   }
@@ -125,7 +126,7 @@ partial class VoicePTT {
   Status(reason,4000);
  }
  static void Start(){
-  target=GetForegroundWindow();if(!IsGame(target))return;recordSource=pressSource;overlayMicReady=false;overlayLevelAt=0;level=0;BeginVoiceProbe(false);Status("Getting ready...\nKeep holding PTT. Wait for the green cue.",0);
+  target=GetForegroundWindow();if(!IsGame(target))return;recordSource=pressSource;overlayMicReady=false;overlayLevelAt=0;level=0;BeginVoiceProbe(false);if(phase=="probe")Status("Getting ready...\nKeep holding PTT. Wait for the green cue.",0);
  }
  static void BeginRecording(){
   target=GetForegroundWindow();if(!IsGame(target))return;
@@ -174,11 +175,14 @@ partial class VoicePTT {
  }
  static uint ReadButtons(out bool connected){
   XState xs;uint xbuttons=0,xindex=0;int xcount=0;
-  for(uint i=0;i<4;i++)if(XInputGetState(i,out xs)==0){xcount++;xindex=i;xbuttons=NormalizeXInput(xs.gamepad.buttons)|(xs.gamepad.leftTrigger>128?0x40u:0u)|(xs.gamepad.rightTrigger>128?0x80u:0u);}
+  if(UseXInput(voiceDevice))for(uint i=0;i<4;i++)if(XInputGetState(i,out xs)==0){xcount++;xindex=i;xbuttons=NormalizeXInput(xs.gamepad.buttons)|(xs.gamepad.leftTrigger>128?0x40u:0u)|(xs.gamepad.rightTrigger>128?0x80u:0u);}
   if(xcount==1){inputSource="XInput:"+xindex;connected=true;return xbuttons;}
   // Do not accidentally dictate using another player's controller.
   if(xcount>1){inputSource="ambiguous";connected=false;return 0;}
+  if(voiceDevice=="XINPUT"){inputSource="none";connected=false;return 0;}
   uint nativeButtons;if(ReadNativeSony(out connected,out nativeButtons))return nativeButtons;
+  // Legacy WinMM cannot reliably distinguish DualSense and DualShock.
+  if(voiceDevice!="AUTO"){inputSource="none";connected=false;return 0;}
   JoyState state=new JoyState{size=(uint)Marshal.SizeOf(typeof(JoyState)),flags=0xFF};
   if(joystick!=uint.MaxValue&&SupportedNativeController(joystick)&&joyGetPosEx(joystick,ref state)==0){inputSource="WinMM:"+joystick;connected=true;return NormalizeLegacySony(state);}
   joystick=uint.MaxValue;uint candidate=0;int count=0;
@@ -194,6 +198,7 @@ partial class VoicePTT {
    if(bindingEvent!=null&&bindingEvent.WaitOne(0))ShowVoiceBindings();
    if(microphoneEvent!=null&&microphoneEvent.WaitOne(0))ShowMicrophones();
    MaintainMicrophoneEnumeration();
+   PollGameSettings();
    string previousSource=inputSource;
    bool connected;uint buttons=ReadButtons(out connected);bool controllerChord=connected&&ControllerVoiceChord(buttons);
    if(MaintainInputContinuity(controllerChord))return;
@@ -201,7 +206,7 @@ partial class VoicePTT {
    Dictionary<string,object> data;while(TryReadVoiceMessage(out data)){
     string kind=(string)data["type"];
     if(kind=="microphones"){ApplyGameMicrophoneList(data);UpdateMicrophones(data);continue;}
-    if(kind=="ready"){ready=true;speechDeadlines.WorkerReady();workerFailures=0;WriteVocabulary();if(micRecoveryPending){micRecoveryPending=false;Status("Speech helper refreshed. Reconnect the same microphone, release PTT and press again. Nothing resumed automatically.",6000);}WriteHealth("ready");continue;}
+    if(kind=="ready"){ready=true;speechDeadlines.WorkerReady();workerFailures=0;WriteVocabulary();if(micRecoveryPending){micRecoveryPending=false;Status("Speech engine loaded. Microphone still needs a check.\nReconnect it or choose the current input in /padchat voice. Release PTT and try again.",6000);}WriteHealth("ready");continue;}
     if(!data.ContainsKey("id")||Convert.ToInt32(data["id"])!=sid)continue;
     if(ApplyCaptureProgress(kind,data))continue;
     if(kind=="partial"){
@@ -222,7 +227,6 @@ partial class VoicePTT {
     }
    }
    if(hideAt!=0&&Now>=hideAt){badge.Hide();hideAt=0;}
-   PollGameSettings();
    if(voiceEnabled)MaintainWorker();
    PollKeyboardToggle(connected,buttons,previousSource==inputSource);
    if(phase=="review"&&connected&&(buttons&2)!=0&&!ControllerVoiceChord(buttons)){Cancel("Review cancelled; nothing sent");return;}

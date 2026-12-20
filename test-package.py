@@ -96,11 +96,11 @@ with zipfile.ZipFile(stage/'shipping-payload.zip') as z:
  assert z.read('App/PadChatVoice.exe')==(APP/'PadChatVoice.exe').read_bytes()
  assert z.read('App/PadChatLauncher.exe')==(APP/'PadChatLauncher.exe').read_bytes()
 
-with zipfile.ZipFile(OUT/'PadChat-Windows-Voice-0.2.3-beta.1.zip') as z:
+with zipfile.ZipFile(OUT/'PadChat-Windows-Voice-0.2.4-beta.1.zip') as z:
 
  assert hashlib.sha256(z.read('PadChat-Setup.exe')).hexdigest()==hashlib.file_digest((OUT/'PadChat-Setup.exe').open('rb'),'sha256').hexdigest()
 
-with zipfile.ZipFile(OUT/'PadChat-0.2.3-beta.1.zip') as addon,zipfile.ZipFile(OUT/'PadChat-source.zip') as source:
+with zipfile.ZipFile(OUT/'PadChat-0.2.4-beta.1.zip') as addon,zipfile.ZipFile(OUT/'PadChat-source.zip') as source:
 
  for name in addon.namelist():assert addon.read(name)==source.read(name),name
 
@@ -108,7 +108,7 @@ results.append({'name':'embedded payload/source/addon/installer bundle consisten
 
 # Exercise the Lua code actually shipped in the addon ZIP, not only its sources.
 shipping=ROOT/'ShippingAddonTest';shipping.mkdir(exist_ok=True)
-with zipfile.ZipFile(OUT/'PadChat-0.2.3-beta.1.zip') as archive:
+with zipfile.ZipFile(OUT/'PadChat-0.2.4-beta.1.zip') as archive:
  for name in archive.namelist():
   target=shipping/name;assert target.resolve().is_relative_to(shipping.resolve())
   target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(archive.read(name))
@@ -125,7 +125,7 @@ shutil.copytree(ROOT/'API',shipping/'API',dirs_exist_ok=True)
 shutil.copytree(ROOT/'Helper',shipping/'Helper',dirs_exist_ok=True,ignore=shutil.ignore_patterns('__pycache__','*.exe'))
 (shipping/'Payload/App').mkdir(parents=True,exist_ok=True)
 shutil.copyfile(APP/'PadChatVoice.exe',shipping/'Payload/App/PadChatVoice.exe')
-for suite in ('test-picker.py', 'test-studio.py', 'test-menu-polish.py', 'test-mail-to.py', 'test-bag-links.py', 'test-friend-whispers.py', 'test-bnet-picker.py', 'test-warcraft.py', 'test-radial.py', 'test-auction-guard.py', 'test-reliability.py')+('test-review.py','test-quantity.py','test-quantity-step.py','test-voice-polish.py','test-context.py','test-unused-default.py','test-voice-setup.py','test-combat-handles.py','test-search-voice.py','test-bnet-whispers.py','test-invites.py','test-options.py','test-runtime.py','test-focused-field.py','test-direct-addon.py','test-r3-context.py'):
+for suite in ('test-auction-session.py', 'test-auction-handoff.py', 'test-trade-bindings.py', 'test-physical-r3.py', 'test-mouse-switch.py', 'test-voice-device.py', 'test-menu-combos.py', 'test-battery.py')+('test-picker.py', 'test-studio.py', 'test-menu-polish.py', 'test-mail-to.py', 'test-bag-links.py', 'test-friend-whispers.py', 'test-bnet-picker.py', 'test-warcraft.py', 'test-radial.py', 'test-auction-guard.py', 'test-reliability.py')+('test-review.py','test-quantity.py','test-quantity-step.py','test-voice-polish.py','test-context.py','test-unused-default.py','test-voice-setup.py','test-combat-handles.py','test-search-voice.py','test-bnet-whispers.py','test-invites.py','test-options.py','test-runtime.py','test-focused-field.py','test-direct-addon.py','test-r3-context.py'):
  check=subprocess.run([sys.executable,str(shipping/'Tests'/suite)],env=lua_env,capture_output=True,text=True,timeout=90)
  results.append({'name':'shipping addon '+suite,'passed':check.returncode==0,'output':check.stdout,'error':check.stderr})
  assert check.returncode==0,check.stdout+check.stderr

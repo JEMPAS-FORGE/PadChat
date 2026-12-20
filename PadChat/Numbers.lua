@@ -76,6 +76,14 @@ local closedHouse,houseSession=nil,0
 function P:NumberHouseChanged(open)
  houseSession=houseSession+1
  closedHouse=not open and AuctionHouseFrame or nil
+ -- A new visit can reuse the same EditBox with identical text, even in
+ -- third-party auction panels. Keep cancelled voice routes until cleanup
+ -- so late transcripts cannot be treated as ordinary chat.
+ if self.voiceField and not self.voiceField.nativeChat then self.voiceField.cancelled=true end
+ if self.searchField then
+  self.searchField.cancelled=true
+  self:Close()
+ end
  self:EndNumberAdjust()
 end
 local function inspect(box)
@@ -177,7 +185,7 @@ local buttons={}
 local selected,active,initial,held,nextStep,needsClear
 local function selectedBox()
  local mgr=GamepadMode and GamepadMode.FrameControlsManager
- if not mgr or not mgr.isUIFocused or not P.db or P.tvActionFailed or P.conflictingAddon or P.numberInputSuspended
+ if P.padInactive or not mgr or not mgr.isUIFocused or P:TradeActive() or not P.db or P.tvActionFailed or P.conflictingAddon or P.numberInputSuspended
   or P.open or P.voiceCapture or P.voiceField or P.voiceProbeToken or P.directVoiceToken
   or (P.optionsFrame and P.optionsFrame:IsShown()) or (P.voiceOptionsFrame and P.voiceOptionsFrame:IsShown())
   or InCombatLockdown() then return end
@@ -318,6 +326,11 @@ end
 
 function P:PollNumberAdjust()
  if InCombatLockdown() then return end
+ if self.numberSwitchPending then
+  self.numberSwitchPending=nil
+  self:EndNumberAdjust()
+  return
+ end
  if needsClear then self:EndNumberAdjust() end
  local box,focused=selectedBox()
  if selected and (box~=selected.box or not current()) then self:EndNumberAdjust();return end

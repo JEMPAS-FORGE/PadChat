@@ -76,7 +76,12 @@ assert(owner)
 deny=false;P.r3FailedKey=nil;map[key]=nil;P:ApplyVoiceBindings()
 map[key]='ACTIONBUTTON3';owner.scripts.OnEvent(owner,'UPDATE_BINDINGS')
 assert(map[key]=='ACTIONBUTTON3' and not bindings[key])
+local ev=P.openBindingOwner.scripts.OnEvent
+ev(P.openBindingOwner,'GAME_PAD_ACTIVE_CHANGED',false)
+local before=writes
 map[key]=nil;owner.scripts.OnEvent(owner,'UPDATE_BINDINGS')
+assert(writes==before and map[key]==nil and not bindings[key])
+ev(P.openBindingOwner,'GAME_PAD_ACTIVE_CHANGED',true)
 assert(map[key]==voice and bindings[key].name==voice and not bindings.PADRSTICK)
 
 """)

@@ -25,7 +25,14 @@ for mode in ('atlas','fallback','missing','reduced'):
  end
  function GetCVarBool(n) return mode=='reduced' end
  P:InitDB();P.openBindingOwner.scripts.OnEvent(P.openBindingOwner,'PLAYER_LOGIN')
- P:Open();P:SetText('saved draft');P:Wheel()
+ P:Open();P:SetText('saved draft')
+ function P.frame:GetRegions()
+  return P.studioBackground,P.studioRail,P.studioPaper,P.title,P.channel,P.hint,P.hint2,P.keyboardHint,P.preview,self.pcPaper,self.pcTrim,self.pcRule
+ end
+ P:Wheel()
+ assert(not P.studioBackground:IsShown() and not P.optionsButton:IsShown() and not P.closeButton:IsShown())
+ assert(not P.title:IsShown() and not P.frame.pcTrim:IsShown() and not P.keyboardHint:IsShown())
+ assert(P.channelDial.help:GetText():find('Right stick',1,true))
  local r=P.channelDial
  local function tick(n) if r.scripts.OnUpdate then r.scripts.OnUpdate(r,n) end end
  assert(r and r:IsShown() and r.index==1 and not P.preview:IsShown() and not P.sendButton:IsShown())
@@ -37,6 +44,20 @@ for mode in ('atlas','fallback','missing','reduced'):
   assert(r.scale<1 and r.scripts.OnUpdate)
   tick(.05);assert(r.scale>.92 and r.scale<1 and r.buttons[1].badge.w>44)
  end
+ local onStick=P.frame.scripts.OnGamePadStick
+ onStick(nil,'Left',1,0);onStick(nil,'Movement',0,-1);assert(r.index==1)
+ onStick(nil,'Camera',-1,0);assert(r.index==7)
+ onStick(nil,'Right',1,0);assert(r.index==3)
+ onStick(nil,'Right',.2,0);assert(r.index==3)
+ C_GamePad={GetActiveDeviceID=function() return 11 end,GetDeviceMappedState=function(id)
+   assert(id==11);return {sticks={{x=1,y=0},{x=0,y=-1}}} end}
+ local update=P.frame.scripts.OnUpdate
+ update(nil,.04);assert(r.index==3)
+ clock=clock+.25;update(nil,.04);assert(r.index==5)
+ C_GamePad.GetDeviceMappedState=function() error('disconnected') end
+ update(nil,.04);assert(r.index==5)
+ C_GamePad=nil
+ onStick(nil,'Camera',0,1);assert(r.index==1)
  local hit=r.buttons[1].point
  P:ToolStick(1,1);assert(r.index==2 and r.target:GetText()=='Party')
  P:ToolStick(0,0);assert(r.index==2 and P.tool.wheel and P:GetText()=='saved draft')
@@ -55,6 +76,9 @@ for mode in ('atlas','fallback','missing','reduced'):
  P:Act('right');assert(r.index==1);P:Act('left');assert(r.index==8)
  r.buttons[7].scripts.OnEnter(r.buttons[7]);assert(r.index==7)
  P:Act('close');assert(not r:IsShown() and not r.scripts.OnUpdate and P.preview:IsShown() and P.frame.pcPaper:IsShown())
+ assert(P.optionsButton:IsShown() and P.closeButton:IsShown() and P.studioBackground:IsShown() and P.frame.pcTrim:IsShown())
+ local row,col=P.model.row,P.model.col
+ onStick(nil,'Right',1,0);assert(row==P.model.row and col==P.model.col)
  P:QuickMenu();P:Wheel();assert(not P.toolHeader:IsShown() and not P.toolButtons[1]:IsShown())
  P:QuickMenu();assert(not r:IsShown() and P.preview:IsShown() and P.toolButtons[1]:IsShown())
  P:CloseTools();P:Wheel()

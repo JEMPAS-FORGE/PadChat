@@ -15,9 +15,10 @@ partial class VoicePTT {
    badge.Location=new Point(-20000,-20000);ResetCue();RecordingStatus();
    CheckCue(!badge.label.Text.Contains("SPEAK NOW")&&badge.label.ForeColor==Color.FromArgb(255,207,105),"Startup invited speech too early");
    badge.SetMicrophoneState(true,false,0,0,1000);badge.ComposeFrame().Save(System.IO.Path.Combine(folder,"getting-ready.png"),ImageFormat.Png);
-   CheckCue(ApplyCaptureProgress("listening",Progress(7,0))&&!overlayMicReady,"Stream open alone gave green cue");
-   CheckCue(ApplyCaptureProgress("level",Progress(6,80))&&!overlayMicReady,"Old session gave green cue");
-   CheckCue(ApplyCaptureProgress("level",Progress(7,0))&&overlayMicReady,"First silent audio callback did not confirm capture");
+   micNeedsCheck=true;
+   CheckCue(ApplyCaptureProgress("listening",Progress(7,0))&&micNeedsCheck&&!overlayMicReady,"Stream open alone gave green cue");
+   CheckCue(ApplyCaptureProgress("level",Progress(6,80))&&micNeedsCheck&&!overlayMicReady,"Old session gave green cue");
+   CheckCue(ApplyCaptureProgress("level",Progress(7,0))&&!micNeedsCheck&&overlayMicReady,"First silent audio callback did not confirm capture");
    CheckCue(badge.label.Text.StartsWith("READY - SPEAK NOW")&&badge.label.ForeColor==Color.FromArgb(103,235,188),"Ready text/colour missing");
    badge.SetMicrophoneState(true,true,0,1000,1000);badge.ComposeFrame().Save(System.IO.Path.Combine(folder,"ready-speak.png"),ImageFormat.Png);
    ApplyCaptureProgress("listening",Progress(7,0));CheckCue(overlayMicReady,"Out-of-order stream-start cleared real readiness");

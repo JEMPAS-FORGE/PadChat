@@ -32,7 +32,7 @@ function Model:Rows(words)
   rows[1][6]=nil
  elseif #rows[1]==0 then rows[1][1]={label='No suggestion',empty=true} end
  if self.mailRecipient then
-  rows[1]={{label='Names',action='mailNames'},{label='Realm  -',char='-'},{label='Clear',action='clear'}}
+  rows[1]={{label='Friends',action='mailFriends'},{label='Names',action='mailNames'},{label='Realm  -',char='-'},{label='Clear',action='clear'}}
  elseif not self.search and (self.friendPicker or self.bagPicker) then
   if rows[1][1].empty then rows[1]={} end
   local limit=5-(self.friendPicker and 2 or 0)-(self.bagPicker and 1 or 0)

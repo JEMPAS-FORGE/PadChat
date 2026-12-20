@@ -14,7 +14,9 @@ assert(P.voiceInfo:GetText():find('OPENALLBAGS'))
 P.voiceOptionsFrame:Hide();P:ShowVoiceOptions();P.pendingVoice.pad='NONE'
 P:SaveVoiceWithWarnings();assert(reloads==0) -- dismissal cannot retain consent
 base.F8='TOGGLEBAG1';P:SaveVoiceWithWarnings();assert(reloads==0 and P.voiceInfo:GetText():find('TOGGLEBAG1'))
-P:SaveVoiceWithWarnings();assert(reloads==1 and base.F8=='TOGGLEBAG1')
+P:SaveVoiceWithWarnings();assert(P.reloadPrompt:IsShown() and P.reloadPrompt.request=='saved')
+P.reloadPrompt.cancel.scripts.OnClick()
+assert(reloads==0 and base.F8=='TOGGLEBAG1')
 P:ShowVoiceOptions();P.pendingVoice.pad='NONE';P.pendingVoice.mods=1
 assert(P:VoiceBindingWarnings(P.pendingVoice)=='') -- Ctrl-F8 is separate
 P.pendingVoice.pad='NORTH';P.pendingVoice.padMod='LTRIGGER';base.PAD4='ACTIONBUTTON3'
@@ -32,7 +34,9 @@ P.pendingVoice.mic='';P:NextVoiceGuide();assert(P.db.voiceGuideStep==1)
 P.pendingVoice.mic='Test Microphone';P:NextVoiceGuide();assert(P.db.voiceGuideStep==2)
 P.pendingVoice.key=27;P:NextVoiceGuide();assert(P.db.voiceGuideStep==2)
 P.pendingVoice.key=119;P:NextVoiceGuide();assert(P.db.voiceGuideStep==3)
-P:SaveVoiceWithWarnings();assert(reloads==2 and P.db.voiceGuideStep==4)
+P:SaveVoiceWithWarnings();assert(P.reloadPrompt:IsShown() and P.reloadPrompt.request=='saved')
+P.reloadPrompt.cancel.scripts.OnClick()
+assert(reloads==0 and P.db.voiceGuideStep==4)
 assert(P.db.voiceSettingsWire:find('Thunder Bluff%%2C Friend%-Realm$'))
 P:InitDB();P:ShowVoiceOptions();assert(P.voiceInfo:GetText():find('Setup 4/4'))
 P:PrepareVoiceProbe();local token=P.voiceProbeToken

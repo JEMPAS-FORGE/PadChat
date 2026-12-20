@@ -62,6 +62,130 @@ function P:SetRecipient(field,text)
  self:VoiceChannelNotice('To filled. Check the recipient before sending in WoW.')
  return true
 end
+-- Keep mail separate from the whisper picker. Mail needs a character
+-- address, including its realm when appropriate, never an account tag.
+local function rosterValue(fn,...)
+ if type(fn)~='function' then return end
+ local ok,v=pcall(fn,...)
+ if ok and not (issecretvalue and issecretvalue(v)) then return v end
+end
+local function rosterCount(fn,...)
+ local n=rosterValue(fn,...)
+ return type(n)=='number' and n>=1 and n<=2000 and math.floor(n) or 0
+end
+local function mailText(s)
+ return not (issecretvalue and issecretvalue(s)) and type(s)=='string' and validName(s)
+  and not s:match('^%s') and not s:match('%s$') and s or nil
+end
+local function gameAddress(g)
+ if not g or g.isAppearOffline or g.isOnline==false then return nil,'Character offline' end
+ if g.clientProgram~=(BNET_CLIENT_WOW or 'WoW') then return nil,'No WoW character' end
+ if g.wowProjectID and WOW_PROJECT_ID and g.wowProjectID~=WOW_PROJECT_ID then return nil,'Different WoW version' end
+ if g.isInCurrentRegion==false then return nil,'Different region' end
+ local name=mailText(g.characterName)
+ if not name then return nil,'Character not available' end
+ local check=not (g.isOnline and WOW_PROJECT_ID and g.wowProjectID==WOW_PROJECT_ID and g.isInCurrentRegion)
+ if name:find('-',1,true) or g.realmID and g.realmID>0 and g.realmID==rosterValue(GetRealmID) then
+  return name,nil,check
+ end
+ local realm=mailText(g.realmName) or mailText(g.realmDisplayName)
+ -- If only a name is available, let the player check the realm and edit
+ -- the draft. Never silently assume it is a same-realm address.
+ if not realm then return name,nil,true end
+ realm=realm:gsub('%s','')
+ local here=rosterValue(GetNormalizedRealmName) or (rosterValue(GetRealmName) or ''):gsub('%s','')
+ if realm~=here then name=name..'-'..realm end
+ return name,nil,check
+end
+local function mailRoster(p)
+ local rows,seen={},{}
+ local function add(name,tag,check)
+  name=mailText(name)
+  if not name or not p.model:Accepts(name) then return false end
+  local key=name:lower()
+  local row=seen[key]
+  if not row then
+   row={name=name,review=check};rows[#rows+1]=row;seen[key]=row
+  elseif not check then row.review=false end
+  if tag then row.tag=tag end
+  row.label=name..(row.tag and '   /   '..row.tag or '')..(row.review and '   (check realm)' or '')
+  return true
+ end
+ local friends=C_FriendList
+ for i=1,rosterCount(friends and friends.GetNumFriends) do
+  local f=rosterValue(friends.GetFriendInfoByIndex,i)
+  if f then pcall(function() add(f.name) end) end
+ end
+ local function account(i)
+  local a=rosterValue(C_BattleNet.GetFriendAccountInfo,i)
+  if a and a.appearOffline then return end
+  local tag=a and a.battleTag
+  tag=not (issecretvalue and issecretvalue(tag)) and type(tag)=='string' and mailText(tag:match('^([^#]+)')) or 'Battle.net'
+  local found,reason=false,nil
+  local function game(g)
+   if not g or g.isAppearOffline or g.isOnline==false then return end
+   local name,why,check=gameAddress(g)
+   if (not name or check) and g.gameAccountID and g.gameAccountID>0 then
+    local detail=rosterValue(C_BattleNet.GetGameAccountInfoByID,g.gameAccountID)
+    if detail and detail.gameAccountID==g.gameAccountID and detail.isOnline and not detail.isAppearOffline
+      and (not g.characterName or g.characterName=='' or g.characterName==detail.characterName)
+      and (not g.wowProjectID or detail.wowProjectID==g.wowProjectID) and g.isInCurrentRegion~=false then
+     local full,_,review=gameAddress(detail)
+     if full and (not name or not review) then name,check=full,review end
+    end
+   end
+   if name then
+    if add(name,tag,check) then found=true else reason='Too long for To' end
+   elseif g.clientProgram==(BNET_CLIENT_WOW or 'WoW') then reason=why end
+  end
+  if a then pcall(game,a.gameAccountInfo) end
+  for j=1,rosterCount(C_BattleNet.GetFriendNumGameAccounts,i) do
+   pcall(game,rosterValue(C_BattleNet.GetFriendGameAccountInfo,i,j))
+  end
+  if not found and a and a.bnetAccountID then
+   local other=rosterValue(C_BattleNet.GetAccountInfoByID,a.bnetAccountID)
+   if other and other.bnetAccountID==a.bnetAccountID and not other.appearOffline then pcall(game,other.gameAccountInfo) end
+  end
+  if not found and reason then rows[#rows+1]={label=tag..'   /   '..reason,unavailable=true} end
+ end
+ if C_BattleNet then for i=1,rosterCount(BNGetNumFriends) do pcall(account,i) end end
+ table.sort(rows,function(a,b)
+  if a.unavailable~=b.unavailable then return not a.unavailable end
+  return a.label:lower()<b.label:lower()
+ end)
+ return rows
+end
+function P:MailFriends()
+ local field=self.searchField
+ if not self.open or not field or field.kind~='recipient' or not self:SearchFieldReady()
+  or self.tvActionFailed or self.voiceField or self:StudioModal() then return end
+ local entries=mailRoster(self)
+ for _,item in ipairs(entries) do
+  item.run=function()
+   if self.searchField~=field or not self:SearchFieldReady() then self:Close();return end
+   if item.unavailable then self:MailFriends();return end
+   -- A roster index can point to somebody else after a login or logout.
+   local found=false
+   for _,current in ipairs(mailRoster(self)) do
+    if current.name==item.name and current.label==item.label then found=true;break end
+   end
+   if not found then
+    self:MailFriends();self:VoiceChannelNotice('Friend changed. Choose the character again.');return
+   end
+   self:CloseTools()
+   if not self:RecipientDraft(item.name) then return end
+   if item.review then
+    self.keyboardHint:SetText('Check the character and realm. Edit the name if needed, then choose Set To.')
+    self:VoiceChannelNotice('Check the realm before choosing Set To. Nothing sent.')
+   elseif field.original=='' or field.original==item.name then self:ApplySearchField()
+   else self:VoiceChannelNotice('Review the replacement and choose Set To. Cancel keeps the original.') end
+  end
+ end
+ if #entries==0 then
+  entries[1]={label='Refresh friends',unavailable=true,run=function() self:MailFriends() end}
+ end
+ self:Tools('Mail to a friend',entries)
+end
 function P:MailNames()
  if not self.searchField or self.searchField.kind~='recipient' or not self:SearchFieldReady() then return end
  local names,seen={},{}
@@ -73,12 +197,7 @@ function P:MailNames()
    self:CloseTools();self:RecipientDraft(n)
   end}
  end
- if C_FriendList and C_FriendList.GetNumFriends and C_FriendList.GetFriendInfoByIndex then
-  for i=1,C_FriendList.GetNumFriends() do
-   local friend=C_FriendList.GetFriendInfoByIndex(i)
-   if friend then add(friend.name) end
-  end
- end
+ for _,friend in ipairs(mailRoster(self)) do if not friend.review then add(friend.name) end end
  for _,v in ipairs(self.voiceRecentWhispers or {}) do if v.kind=='WHISPER' then add(v.name) end end
  if #names==0 then self:VoiceChannelNotice('No character friends or recent whispers. Type the name or hold PTT.');return end
  table.sort(names,function(a,b) return a.label<b.label end)

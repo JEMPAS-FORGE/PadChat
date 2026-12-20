@@ -33,6 +33,8 @@ partial class VoicePTT {
   AtomicVoiceFile(AppearancePath(),json.Serialize(next));appearance=next;
  }
  static bool VoiceSettingsAlreadyApplied(GameVoiceSettings s){
+  // Saving the same input after an error must revalidate the endpoint.
+  if(s==null || (micNeedsCheck && s.enabled && !string.IsNullOrEmpty(s.microphone)))return false;
   if(!gameSettingsManaged||!voiceShortcutConfigured||voiceShortcut==null||voiceShortcut.kind!=s.shortcut.kind||voiceShortcut.key!=s.shortcut.key||voiceShortcut.modifiers!=s.shortcut.modifiers||
    voiceEnabled!=s.enabled||voiceReview!=s.review||voicePad!=s.pad||voicePadMod!=s.padMod||(voiceVocabulary??"")!=(s.vocabulary??""))return false;
   try{var path=GameSettingsPath();if(!File.Exists(path)||new FileInfo(path).Length>8192)return false;

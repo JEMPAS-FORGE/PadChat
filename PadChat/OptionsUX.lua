@@ -2,8 +2,8 @@ local _,P=...
 local function copy(t) local r={} for k,v in pairs(t or {}) do r[k]=v end return r end
 local function same(a,b,keys) for _,k in ipairs(keys) do if a[k]~=b[k] then return false end end return true end
 local openingKeys={'keyboard','button','modifier','separateChannel','channelKey','channelButton','channelModifier'}
-local voiceKeys={'kind','key','mods','keyName','mic','enabled','startup','pad','padMod','review','vocabulary','autoHints','correctChat','draftFirst'}
-local appearanceKeys={'size','position','meter','sound','keyboardSize','anchor','theme','opacity','compact'}
+local voiceKeys={'voiceControllerDevice','kind','key','mods','keyName','mic','enabled','startup','pad','padMod','review','vocabulary','autoHints','correctChat','draftFirst'}
+local appearanceKeys={'size','position','meter','sound','keyboardSize','anchor','theme','opacity','compact','battery'}
 local openNames={PAD1='Cross / A',PAD2='Circle / B',PAD3='Square / X',PAD4='Triangle / Y',PADDUP='D-pad Up',PADDDOWN='D-pad Down',PADDLEFT='D-pad Left',PADDRIGHT='D-pad Right',AUTO='Automatic',NONE='None',PADBACK='Touchpad / Back',PADSOCIAL='Share / Create',PADFORWARD='Options / Start',PADLSTICK='L3 / left stick',PADRSTICK='R3 / right stick',PADLTRIGGER='L2 / LT',PADRTRIGGER='R2 / RT',PADLSHOULDER='L1 / LB',PADRSHOULDER='R1 / RB'}
 local padNames=P.voiceButtonNames
 local function choices(values,names) local r={} for _,v in ipairs(values) do r[#r+1]={value=v,label=names and names[v] or tostring(v)} end return r end
@@ -15,6 +15,7 @@ function P:AppearanceSettings()
  if s.keyboardSize~=.8 and s.keyboardSize~=1.15 and s.keyboardSize~=1.3 then s.keyboardSize=1 end
  if s.opacity~=.70 and s.opacity~=.80 and s.opacity~=.90 then s.opacity=.98 end
  if s.anchor~='TOP' and s.anchor~='CENTER' and s.anchor~='LEFT' and s.anchor~='RIGHT' then s.anchor='LOW' end
+ if s.battery~='Off' and s.battery~='Low only' then s.battery='Always' end
  s.compact=s.compact~=false
  s.meter=s.meter~=false;s.sound=s.sound==true;return s
 end
@@ -51,7 +52,9 @@ local function deviceLabel(value,mode)
  if left=='L3' or left=='R3' then return mode=='sony' and left or right..' click' end
  return mode=='sony' and left or right
 end
+local deviceNames={AUTO='Auto',PS5='PS5 DualSense',PS4='PS4 DualShock 4',XINPUT='Xbox / XInput'}
 function P:ShortcutHint(b)
+ if b==self.voiceDevice then return 'Choose the controller for voice and tap-to-cycle. Save & reload to apply. A specific choice waits for that type and never switches to another.' end
  if not b or not b.bindingRow then return genericHint end
  local row=b.bindingRow
  local key,pad,mod=self[row[1]],self[row[2]],self[row[3]]
@@ -107,7 +110,8 @@ function P:UXRefresh()
  self.optionModifier.text:SetText(deviceLabel(openNames[o.modifier] or 'None',mode))
  self.voicePadMod.text:SetText(deviceLabel(padNames[v.padMod] or 'None',mode))
  self.channelModifier.text:SetText(deviceLabel(openNames[o.channelModifier] or 'None',mode))
- self.channelMode.text:SetText('Tap push-to-talk to change channels  '..(o.separateChannel and 'Off' or 'On'))
+ self.voiceDevice.text:SetText('Voice controller: '..(deviceNames[v.voiceControllerDevice] or 'Auto'))
+ self.channelMode.text:SetText('Tap PTT to change channel: '..(o.separateChannel and 'Off' or 'On'))
  if self.uxPage=='Controls' then self.bindingLabels:Show() else self.bindingLabels:Hide() end
  self.voiceMic.text:SetText(v.mic=='@windows-default' and 'Microphone: follow Windows default' or v.mic=='' and 'Microphone: keep companion choice' or 'Microphone: '..v.mic)
  self.voiceEnabled.text:SetText('Voice: '..(v.enabled and 'On' or 'Off'));self.voiceStartup.text:SetText('Windows startup: '..(v.startup=='KEEP' and 'Keep current' or v.startup))
@@ -131,6 +135,8 @@ function P:UXRefresh()
  self.voiceHints.text:SetText('Spelling hints   /   '..(total==0 and 'Built-in' or n..' of '..total..' fit'))
  if self.uxPage=='Appearance' then
   self.uxSample:Show()
+  self.batteryChoice.text:SetText('Battery icon: '..a.battery)
+  self.batteryStatus:SetText('Controller: '..(self.batteryLabel or 'No controller'))
   self.uxSampleText:SetFont('Fonts\\FRIZQT__.TTF',a.size,'OUTLINE')
   self.uxSampleText:SetText('READY - SPEAK NOW')
   for i,bar in ipairs(self.uxSampleBars) do
@@ -224,6 +230,7 @@ function P:UXSave()
  local saved,reason=self:SaveVoiceOptions(v)
  if not saved then self.db.bindings=old;self.voiceInfo:SetText(reason);return false end
  self.db.appearance=copy(self.pendingAppearance)
+ if self.UpdateBattery then self:UpdateBattery() end
  local a=self.db.appearance;self.db.appearanceWire=table.concat({'PCA1',a.size,a.position,a.meter and '1' or '0',a.sound and '1' or '0'},';')
  if self.db.voiceGuideStep==3 then self.db.voiceGuideStep=4 end
  self:ApplyOpenBindings();return true
@@ -238,7 +245,7 @@ function P:UXSaveReload(accepted)
  end
  self.uxAcceptWarnings=nil
  if not self:UXSave() then return end
- self.uxAllowHide=true;self.optionsFrame:Hide();ReloadUI()
+ self:ShowReloadPrompt('saved')
 end
 function P:UXLeave(after)
  if not self:UXDirty() then after();return end
@@ -251,14 +258,12 @@ function P:UXClose()
  self:UXLeave(function() self.uxAllowHide=true;self.optionsFrame:Hide() end)
 end
 function P:UXReload()
- self:UXLeave(function() self:UXDialog('Reload UI?','The interface will reload. Finish dictation first. Saved settings and drafts are kept.',{
-  {'Reload UI',function() if GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus() then self.voiceInfo:SetText('Close the active text box first.');return end;self.uxAllowHide=true;self.optionsFrame:Hide();ReloadUI() end},
-  {'Stay',function() end}}) end)
+ self:UXLeave(function() self:ShowReloadPrompt() end)
 end
 function P:UXSetPage(page)
  self.uxPage=page;self.uxIndex=({Controls=1,Voice=2,Appearance=3,Help=4})[page] or 1;self.uxAnchor=nil;self.voiceRecoveryRequested=nil;self:UXDismissModal();self:UXRefresh()
  self.uxTitle:SetText('PadChat   /   '..page)
- self.voiceInfo:SetText(page=='Appearance' and 'Overlay changes apply with Save & reload. Speech model, microphone and recognition speed are kept.' or page=='Help' and 'Voice tests send nothing. Recovery copies the last failed message from this companion session; check chat before sending it again.' or page=='Voice' and 'Automatic hints adapt to trade, dungeon and quest activity. Your custom words come first. Change push-to-talk shortcuts under Controls.' or genericHint)
+ self.voiceInfo:SetText(page=='Appearance' and 'Battery shows at the top right of the screen and beside the keyboard title. A plug means wired. A ? means WoW has no reading. Save & reload to apply.' or page=='Help' and 'Voice tests send nothing. Recovery copies the last failed message from this companion session; check chat before sending it again.' or page=='Voice' and 'Automatic hints adapt to trade, dungeon and quest activity. Your custom words come first. Change push-to-talk shortcuts under Controls.' or genericHint)
  self.uxHint=page=='Controls' and genericHint or nil
 end
 function P:UXAction(action)
@@ -287,6 +292,7 @@ function P:BuildVoiceOptions() self:BuildSettingsUX() end
 function P:ShowOptions() self:ShowSettingsUX('Controls') end
 function P:ShowVoiceOptions() self:ShowSettingsUX('Voice') end
 function P:ShowSettingsUX(page)
+ if self.reloadPrompt and self.reloadPrompt:IsShown() then return end
  if InCombatLockdown() then self:Print('Open Options outside combat.');return end
  if self.conflictingAddon then self:Print('Disable older keyboard add-ons first.');return end
  if self.EndNumberAdjust then self:EndNumberAdjust() end
@@ -445,12 +451,15 @@ function P:BuildSettingsUX()
    if self.pendingOptions.channelButton=='NONE' then self.voiceInfo:SetText('Choose a channel button first to add a held modifier.');return end
    self:UXPickField('Cycle channel: hold first',heldButtons,self.pendingOptions,'channelModifier',openNames)
   end)
- add('channelMode','',20,-288,740,function()
+ add('channelMode','',20,-288,350,function()
   self.pendingOptions.separateChannel=not self.pendingOptions.separateChannel;self:UXRefresh()
   local o=self.pendingOptions
   self.uxHint=not o.separateChannel and 'Tap your voice shortcut to switch channels. Hold it to dictate.' or
    (o.channelButton=='NONE' and o.channelKey=='NONE' and 'A tap now leaves the channel alone. To add a separate shortcut, choose a key or button in Cycle chat channel.' or 'A quick tap leaves the channel alone. Use your Cycle chat channel shortcut to switch.')
   self.voiceInfo:SetText(self.uxHint)
+ end,'Controls')
+ add('voiceDevice','',380,-288,380,function()
+  self:UXPickField('Controller for push-to-talk',{'AUTO','PS5','PS4','XINPUT'},self.pendingVoice,'voiceControllerDevice',deviceNames)
  end,'Controls')
  add('optionReset','Reset opening keys',20,-334,242,function() self:UXDialog('Reset opening controls?','This changes the pending opening controls to F9 and Automatic. Voice controls stay unchanged.',{{'Reset',function() self.pendingOptions={keyboard='F9',button='AUTO',modifier='NONE',separateChannel=self.pendingOptions.separateChannel,channelButton=self.pendingOptions.channelButton,channelModifier=self.pendingOptions.channelModifier,channelKey=self.pendingOptions.channelKey};self:UXRefresh() end},{'Stay',function() end}}) end,'Controls')
  add('studioOptions','Extra shortcuts',269,-334,242,function()
@@ -479,7 +488,7 @@ function P:BuildSettingsUX()
  add('voiceHints','',20,-280,360,function() self:ChooseVoiceHints() end,'Voice')
  add('editHints','Words & corrections',400,-280,360,function()
   local v=self.pendingVoice
-  self:UXDialog('Words and corrections','Hints help recognition. Saved corrections replace whole English words in drafts. Optionally use them for direct chat before review with the 0.2.3 helper. Fields and recipients stay unchanged. Save and reload after editing.',{
+  self:UXDialog('Words and corrections','Hints help recognition. Saved corrections replace whole English words in drafts. Optionally use them for direct chat before review with the 0.2.4 helper. Fields and recipients stay unchanged. Save and reload after editing.',{
    {'Edit hints',function() self:BeginVoiceWords() end},
    {v.correctChat and 'Use in drafts only' or 'Use in chat too',function() v.correctChat=not v.correctChat;self:UXRefresh();self.voiceInfo:SetText(v.correctChat and 'Saved corrections will also apply to direct chat after Save & reload.' or 'Corrections now apply to PadChat drafts only.') end},
    {'Cancel',function() end}})
@@ -495,18 +504,26 @@ function P:BuildSettingsUX()
  add('appearanceSound','',400,-180,360,function() self.pendingAppearance.sound=not self.pendingAppearance.sound;self:UXRefresh() end,'Appearance')
  add('themeChoice','',20,-238,242,function() self:UXPickField('Colour theme',{'Warcraft','Classic','Dark','Contrast'},self.pendingAppearance,'theme',{Warcraft='Warcraft',Dark='Dark',Classic='Classic',Contrast='High contrast'}) end,'Appearance')
  add('keyScale','',269,-238,242,function() self:UXPickField('Keyboard scale',{.8,1,1.15,1.3},self.pendingAppearance,'keyboardSize',{[.8]='Small (80%)',[1]='Normal (100%)',[1.15]='Large (115%)',[1.3]='TV (130%)'}) end,'Appearance')
- add('appearanceReset','Restore appearance',518,-238,242,function() self.pendingAppearance={size=16,position='TOP',meter=true,sound=false,theme='Warcraft',keyboardSize=1,anchor='LOW',compact=true,opacity=.98};self:UXRefresh() end,'Appearance')
+ add('appearanceReset','Restore appearance',518,-238,242,function() self.pendingAppearance={size=16,position='TOP',meter=true,sound=false,theme='Warcraft',keyboardSize=1,anchor='LOW',compact=true,opacity=.98,battery='Always'};self:UXRefresh() end,'Appearance')
+ add('batteryChoice','',20,-291,255,function()
+  local a=self.pendingAppearance
+  a.battery=({Always='Low only',['Low only']='Off',Off='Always'})[a.battery]
+  self:UXRefresh()
+ end,'Appearance')
  local sample=self.NewFrame('Frame',nil,f);self.uxSample=sample
  sample:SetSize(740,70);sample:SetPoint('TOPLEFT',20,-296)
- label(sample,'Preview',0,-14,130,26,16)
- self.uxSampleText=label(sample,'',140,-8,460,34,16);self.uxSampleText:SetJustifyH('CENTER');self.uxSampleText:SetTextColor(.46,1,.57)
+ self.batteryStatus=label(sample,'',3,-40,266,25,15)
+ label(sample,'Mic preview',278,-15,128,26,15)
+ self.uxSampleText=label(sample,'',390,-8,350,34,16);self.uxSampleText:SetJustifyH('CENTER');self.uxSampleText:SetTextColor(.46,1,.57)
  self.uxSampleBars={}
  for i=1,20 do
-  local bar=sample:CreateTexture(nil,'ARTWORK');bar:SetPoint('TOPLEFT',251+(i-1)*12,-48);bar:SetSize(9,6)
+  local bar=sample:CreateTexture(nil,'ARTWORK');bar:SetPoint('TOPLEFT',446+(i-1)*12,-48);bar:SetSize(9,6)
   bar:SetColorTexture(.25,.93,.58,i<=13 and 1 or .22);self.uxSampleBars[i]=bar
  end
  add('voiceTest','Test saved PTT / microphone',20,-130,360,function() self.voiceRecoveryRequested=nil;self.voiceCheckDeadline=GetTime()+12;self.voiceInfo:SetText(self:VoiceTestInstructions()) end,'Help')
- add('voiceRestart','Restart voice + reload UI',400,-130,360,function() self:UXLeave(function() self:UXDialog('Restart voice?','Finish dictation first. This restarts the companion and reloads the UI.',{{'Restart',function() self.voiceRestartConfirm=GetTime()+8;self.uxAllowHide=true;self:RestartVoiceFromGame();self.uxAllowHide=nil end},{'Stay',function() end}}) end) end,'Help')
+ add('voiceRestart','Restart voice + reload UI',400,-130,360,function()
+  self:UXLeave(function() self:ShowReloadPrompt('restart') end)
+ end,'Help')
  add('voiceRecover','Copy last failed message',20,-180,740,function() self.voiceRecoveryRequested=true;self.voiceInfo:SetText('Hold your saved PTT now to retrieve and copy the last failed message. No microphone recording or message sending. Recovery lasts only for this companion session.');end,'Help')
  -- Reuse the established binding-capture and vocabulary editor implementations.
  self.voiceControls={};self:BuildVoiceSetupControls(label,function(parent,title,x,y,w,fn) return self:UXButton(parent,title,x,y,w,fn,'Help') end)

@@ -30,7 +30,7 @@ function P:SaveVoiceWithWarnings()
  end
  local ok,why=self:SaveVoiceOptions(s);if not ok then self.voiceInfo:SetText(why);return end
  if self.db.voiceGuideStep then self.db.voiceGuideStep=4 end
- self:EndVoiceCapture();self.voiceOptionsFrame:Hide();ReloadUI()
+ self:EndVoiceCapture();self:ShowReloadPrompt('saved')
 end
 function P:VoiceGuideText()
  local step=self.db.voiceGuideStep

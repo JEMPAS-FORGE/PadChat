@@ -78,7 +78,47 @@ local function hold()
 end
 local saved=P.db.voiceOptions
 saved.pad='RSTICK';saved.padMod='LTRIGGER';saved.enabled=true;saved.autoDefault=nil
+local register=GamepadMode.RegisterCrossBarModifierStateChanged
+local dispatch=GamepadMode.OnCrossBarModifierChanged
+local inside=false
+GamepadMode.OnCrossBarModifierChanged=function(...)
+ inside=true
+ dispatch(...)
+ inside=false
+end
+local write=SetOverrideBinding
+function SetOverrideBinding(...)
+ assert(not inside,'R3 binding modified during native dispatch')
+ return write(...)
+end
+local writes=0
+GamepadMode.RegisterCrossBarModifierStateChanged=function(...)
+ writes=writes+1
+ return register(...)
+end
 P:Close();focus=nil;P:ApplyVoiceBindings()
+assert(writes==0,'PadChat registered inside the native modifier dispatcher')
+GamepadMode.FrameControlsManager={isUIFocused=true}
+trigger(true);assert(not bindings.PADRSTICK);trigger(false)
+GamepadMode.FrameControlsManager.isUIFocused=false
+AuctionHouseFrame={IsVisible=function() return true end}
+trigger(true);assert(not bindings.PADRSTICK);trigger(false)
+local ahOwner=P.openBindingOwner
+ahOwner.scripts.OnEvent(ahOwner,'AUCTION_HOUSE_SHOW')
+AuctionHouseFrame=nil
+trigger(true);assert(not bindings.PADRSTICK);trigger(false)
+ahOwner.scripts.OnEvent(ahOwner,'AUCTION_HOUSE_CLOSED')
+trigger(true);assert(bindings.PADRSTICK,'L2+R3 lost during return to gameplay');trigger(false)
+assert(not bindings.PADRSTICK)
+local function input(on)
+ P.openBindingOwner.scripts.OnEvent(P.openBindingOwner,'GAME_PAD_ACTIVE_CHANGED',on)
+end
+input(false);trigger(true);assert(not bindings.PADRSTICK);trigger(false)
+input(true);trigger(true);assert(bindings.PADRSTICK)
+input(false);poll();assert(not bindings.PADRSTICK);trigger(false);input(true)
+TradeFrame={IsVisible=function() return true end}
+trigger(true);assert(not bindings.PADRSTICK);trigger(false)
+TradeFrame=nil
 press(true);press(false);assert(plain==1)
 press(true);hold();press(false);assert(wheels==1 and wheelRelease==1)
 for i=1,5 do

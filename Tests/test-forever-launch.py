@@ -18,14 +18,27 @@ with tempfile.TemporaryDirectory(prefix='ForeverLaunch-',dir=root/'Tests') as te
 using System;using System.IO;using System.Linq;using System.Diagnostics;using System.Windows.Forms;
 class LaunchAudit {
  static void Check(bool ok,string why){if(!ok)throw new Exception(why);}
+
+ static void Valid(Engine e,string path) {
+  Check(WoWClients.IsForeverFolder(path),"Expected a version-checked Forever client");
+  try{e.ValidateGame(path);}catch(IOException ex){if(!ex.Message.Contains("Close WoW")||!WoWClients.AnyClientRunning())throw;}
+ }
  [STAThread]static int Main(string[] args){
   string root=args[0],valid=Path.Combine(root,"forever","Wow.exe"),retail=Path.Combine(root,"retail","Wow.exe"),classic=Path.Combine(root,"classic","Wow.exe");
   var engine=new Engine(Path.Combine(root,"unused-profile"),false);
-  engine.ValidateGame(Path.GetDirectoryName(valid));
-  foreach(string bad in new[]{retail,classic}){bool refused=false;try{engine.ValidateGame(Path.GetDirectoryName(bad));}catch(IOException){refused=true;}Check(refused,"Wrong Wow.exe version accepted");}
+  Valid(engine,Path.GetDirectoryName(valid));
+  foreach(string bad in new[]{retail,classic}){bool refused=false;try{engine.ValidateGame(Path.GetDirectoryName(bad));}catch(IOException ex){refused=ex.Message.Contains("1.60.x");}Check(refused,"Wrong Wow.exe version accepted");}
   string parent=Path.Combine(root,"World of Warcraft"),launch=Path.Combine(parent,"_forever_"),beta=Path.Combine(parent,"_classic_beta_");
   Directory.CreateDirectory(launch);Directory.CreateDirectory(beta);File.Copy(valid,Path.Combine(launch,"Wow.exe"));File.Copy(valid,Path.Combine(beta,"WowB.exe"));
-  engine.ValidateGame(launch);engine.ValidateGame(beta);
+
+  Valid(engine,launch);Valid(engine,beta);
+  foreach(var other in new[]{retail,classic}){
+   string wrong=Path.Combine(root,"wrong"+Path.GetFileName(Path.GetDirectoryName(other)));
+   Directory.CreateDirectory(wrong); File.Copy(other,Path.Combine(wrong,"WowB.exe"));
+   Check(!WoWClients.IsForeverFolder(wrong),"Foreign legacy version accepted");
+   bool versionRefused=false;try{engine.ValidateGame(wrong);}catch(IOException ex){versionRefused=ex.Message.Contains("1.60.x");}
+   Check(versionRefused,"Expected specific version refusal for foreign WowB");
+  }
   Check(InstallerDiscovery.Choose(InstallerDiscovery.Candidates(new string[0],new string[0],beta),WoWClients.IsForeverFolder)==launch,"Stale beta install did not migrate to sibling launch");
   Check(InstallerDiscovery.Choose(InstallerDiscovery.Candidates(new[]{root},new string[0],null),WoWClients.IsForeverFolder)==launch,"Default launch discovery failed");
   Check(InstallerDiscovery.Choose(InstallerDiscovery.Candidates(new string[0],new[]{parent},null),WoWClients.IsForeverFolder)==launch,"Custom drive registry discovery failed");

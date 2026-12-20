@@ -16,6 +16,7 @@ function P:QuickText(i)
  return safe(s) and not s:match('^%s*/') and s or quick[i]
 end
 function P:CloseTools()
+ self:HideBagDetail()
  self:HideChannelDial()
  self.tool=nil;self.repeatAction=nil
  if self.toolHeader then self.toolHeader:Hide();self.toolHub:Hide() end
@@ -132,6 +133,8 @@ local function buildDial(p)
  title:SetText('CHANNEL');title:SetTextColor(.91,.75,.47)
  r.target=toolText(r,136,179,108,32,18,'CENTER')
  r.target:SetTextColor(1,.9,.62)
+ r.help=toolText(r,-170,389,720,26,16,'CENTER')
+ r.help:SetTextColor(1,.91,.67)
  r.buttons={}
  for i=1,8 do
   local b=p.NewFrame('Button',nil,r)
@@ -161,7 +164,11 @@ function P:HideChannelDial()
  r:SetScript('OnUpdate',nil);r:Hide()
  r.index=nil;r.session=nil
  for _,obj in ipairs(r.hidden) do obj:Show() end
+ self.frame:EnableMouse(true)
  r.hidden=nil
+ if self.keyboardBattery and self.UpdateBattery then
+  self.batteryState=nil;self:UpdateBattery()
+ end
 end
 function P:ShowChannelDial(t)
  if self.channelDial==nil then self.channelDial=buildDial(self) end
@@ -171,9 +178,19 @@ function P:ShowChannelDial(t)
  if opening then
   self:HideChannelDial()
   r.hidden={}
-  for _,obj in pairs({self.preview,self.studioPaper,self.studioRail,self.frame.pcPaper}) do
+  -- Hide only the keyboard's own artwork and header. The dial is a
+  -- separate child, so all its sectors remain visible and clickable.
+  local function mask(obj)
    if obj:IsShown()~=false then obj:Hide();r.hidden[#r.hidden+1]=obj end
   end
+  if self.frame.GetRegions then
+   for _,obj in ipairs({self.frame:GetRegions()}) do mask(obj) end
+  else
+   for _,obj in pairs({self.preview,self.studioPaper,self.studioRail,self.frame.pcPaper,self.studioBackground,self.frame.pcTrim,self.frame.pcRule,self.title,self.channel,self.hint,self.hint2,self.keyboardHint}) do mask(obj) end
+  end
+  mask(self.optionsButton);mask(self.closeButton)
+  if self.keyboardBattery then self.keyboardBattery:Hide() end
+  self.frame:EnableMouse(false)
   if self.toolHeader then self.toolHeader:Hide();self.toolHub:Hide() end
   for _,b in ipairs(self.toolButtons or {}) do b:Hide() end
   r.session=t;r.elapsed=0;r.scale=nil
@@ -230,6 +247,7 @@ function P:ToolChrome(t)
 end
 function P:DrawTools()
  local t=self.tool
+ if not t.items[t.index].bagItem then self:HideBagDetail() end
  for _,row in ipairs(self.keys) do for _,button in ipairs(row) do button:Hide() end end
  self.sendButton:Hide()
  if not t.wheel then self:HideChannelDial() end
@@ -268,6 +286,7 @@ function P:DrawToolRows(t)
   end
   local j=first+i-1;button.index=j
   local item=t.items[j]
+  if button.itemArt then button.itemArt:Hide() end
   if not item then button:Hide() else
    local w,h,x,y=364,43,202+376*((i-1)%2),223+48*math.floor((i-1)/2)
    if t.wheel then
@@ -276,25 +295,41 @@ function P:DrawToolRows(t)
     w,h=160,44
    end
    button:ClearAllPoints();button:SetPoint('CENTER',self.frame,'TOPLEFT',x,-y)
-   button:SetSize(w,h);button.text:SetSize(w-24,h-2);button.text:SetJustifyH(t.wheel and 'CENTER' or 'LEFT')
+   button:SetSize(w,h);button.text:ClearAllPoints()
+   button.text:SetPoint('CENTER',item.bagItem and 19 or 0,0)
+   button.text:SetSize(w-(item.bagItem and 62 or 24),h-2);button.text:SetJustifyH(t.wheel and 'CENTER' or 'LEFT')
    button.text:SetText(short(item.label,t.wheel and 15 or 52))
    self:PaintKey(button,t.index==j,false)
+   if item.bagItem then self:DrawBagIcon(button,item.bagItem) end
    button:Show()
   end
  end
 end
 function P:ToolHints(t)
+ local item=t.items[t.index].bagItem
+ if item then self:ShowBagDetail(item,t.index) end
  self.hint:SetTextColor(1,.9,.64)
  local wheelHint=({Whisper='Choose a character to whisper.', ['Battle.net']='Choose a Battle.net friend.',Recent='Pick a recent conversation.'})[t.items[t.index].label]
  self.hint:SetText(t.wheel and (wheelHint or 'Switch your draft to '..t.items[t.index].label..'.') or short(t.items[t.index].label,78))
  local ps=self:ControllerBindingMode()=='sony'
  local controls=self:PadGlyph('PAD1',ps and 'Cross' or 'A')..' choose     '..self:PadGlyph('PAD2',ps and 'Circle' or 'B')..' back'
  local pages=#t.items>10 and (ps and 'L1 / R1 page     ' or 'LB / RB page     ') or ''
- self.hint2:SetText((t.wheel and 'Stick to point     D-pad to rotate     ' or 'D-pad to move     '..pages)..controls)
+ if t.wheel and self.channelDial and self.channelDial.session==t then
+  self.channelDial.help:SetText('Right stick     '..controls)
+ end
+ self.hint2:SetText((t.wheel and 'Right stick to point     D-pad to rotate     ' or 'D-pad to move     '..pages)..controls)
  local help
  if t.title=='Whisper a friend' or t.title=='Battle.net whispers' then
   help=self:GetText():match('^%s*/') and 'Clear the slash command before typing a private message.' or 'Choose a recipient, then type or hold PTT. Only Send posts the whisper.'
- elseif t.title=='Link a bag item' then help='Select to change your draft. Items stay in your bags.'
+ elseif t.title=='Link a bag item' then
+  if item and self.bagChanged then help='Item moved. Reopen Items to refresh the list.'
+  elseif self:BagRouteBlocked() then help='Battle.net selected. Choose a WoW chat or character whisper to send item links.'
+  else help='Highlight to inspect. Choose to link in your draft. Items stay in your bags.' end
+ elseif t.title=='Mail to a friend' then
+  local row=t.items[t.index]
+  help=row.unavailable and 'Select to refresh. Mail needs a WoW character on this version and region.'
+   or row.review and 'Choose to review this character. Check the realm before setting To.'
+   or 'Choose a character to fill To. Only WoW sends the mail.'
  elseif t.title=='Mail to a character' then help='Choose the name, then confirm with Set To.'
  elseif t.wheel then help='Selecting a destination does not send your message.'
  elseif t.title=='Quick messages' then
@@ -610,8 +645,87 @@ local function sameSlot(v)
  local now=bagSlot(v.bag,v.slot)
  return now and now.link==v.link
 end
+function P:BagRouteBlocked()
+ local v=self.voiceLastChannel
+ return v and (v.chatType=='BN_WHISPER' or v.chatType=='REPLY' and v.replyType=='BN_WHISPER')
+end
+-- Rows are shared with Friends, Edit, and other menus. Reuse one small
+-- icon frame per visible row, with its own count and quality border.
+local function bagArtwork(v)
+ if not sameSlot(v) then return end
+ local info=C_Container.GetContainerItemInfo and C_Container.GetContainerItemInfo(v.bag,v.slot)
+ if secretItem(info) or type(info)~='table' then info={} end
+ local icon,count,q=info.iconFileID,info.stackCount,info.quality
+ if secretItem(icon) or not icon then
+  icon=C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(tonumber(v.link:match('item:(%d+)')))
+ end
+ local color=not secretItem(q) and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
+ return not secretItem(icon) and icon,not secretItem(count) and type(count)=='number' and count,color
+end
+function P:DrawBagIcon(button,v)
+ local f=button.itemArt
+ if not f then
+  f=self.NewFrame('Frame',nil,button);button.itemArt=f
+  f:SetSize(34,34);f:SetPoint('LEFT',10,0)
+  f.rim=f:CreateTexture(nil,'BACKGROUND');f.rim:SetAllPoints()
+  f.icon=f:CreateTexture(nil,'ARTWORK');f.icon:SetPoint('CENTER');f.icon:SetSize(30,30)
+  if f.icon.SetTexCoord then f.icon:SetTexCoord(.07,.93,.07,.93) end
+  f.count=f:CreateFontString(nil,'OVERLAY');f.count:SetFont('Fonts\\FRIZQT__.TTF',13,'THICKOUTLINE')
+  f.count:SetPoint('BOTTOMRIGHT',1,0);f.count:SetTextColor(1,1,1)
+ end
+ local ok,icon,count,c=pcall(bagArtwork,v)
+ f.icon:SetTexture(ok and icon or 134400)
+ f.count:SetText(ok and count and count>1 and tostring(count) or '')
+ if ok and c then f.rim:SetColorTexture(c.r,c.g,c.b,1)
+ else f.rim:SetColorTexture(.65,.55,.37,1) end
+ f:Show()
+end
+function P:HideBagDetail()
+ if self.bagTooltip then self.bagTooltip:Hide() end
+ self.bagDetail=nil;self.bagChanged=nil
+end
+local function renderDetail(p,v,index)
+ local tip=p.bagTooltip
+ if not tip then
+  tip=p.NewFrame('GameTooltip','PadChatBagTooltip',UIParent,'GameTooltipTemplate')
+  p.bagTooltip=tip
+  tip:SetFrameStrata('TOOLTIP');tip:SetClampedToScreen(true)
+ end
+ local f=p.frame
+ tip:SetOwner(f,'ANCHOR_NONE');tip:ClearLines()
+ -- Use the exact slot so enchantments, binding and other per-item details
+ -- come from the same game tooltip method as the native bag.
+ if tip.SetBagItem then tip:SetBagItem(v.bag,v.slot)
+ else tip:SetHyperlink(v.link) end
+ tip:Show()
+ local scale=f:GetEffectiveScale()/tip:GetEffectiveScale()
+ local left=f:GetLeft()*scale
+ local right=UIParent:GetWidth()*UIParent:GetEffectiveScale()/tip:GetEffectiveScale()-f:GetRight()*scale
+ local w=tip:GetWidth()+12
+ tip:ClearAllPoints()
+ if right>=w or left>=w then
+  if right>=left then tip:SetPoint('LEFT',f,'RIGHT',10,0)
+  else tip:SetPoint('RIGHT',f,'LEFT',-10,0) end
+ -- Narrow viewports: cover only the opposite column, never the selection.
+ elseif index%2==1 then tip:SetPoint('LEFT',f,'CENTER',6,0)
+ else tip:SetPoint('RIGHT',f,'CENTER',-6,0) end
+end
+function P:ShowBagDetail(v,index)
+ if self.bagDetail==v and self.bagTooltip and self.bagTooltip:IsShown() then return end
+ self:HideBagDetail()
+ if not self.open or self.tvActionFailed or InCombatLockdown() then return end
+ if not sameSlot(v) then self.bagChanged=true;return end
+ if pcall(renderDetail,self,v,index) then self.bagDetail=v else self:HideBagDetail() end
+end
+function P:RefreshBagDetails()
+ local t=self.tool
+ if not t or not self.open or t.title~='Link a bag item' or InCombatLockdown() then return end
+ self:HideBagDetail()
+ -- Do not reorder a live selection as inventory changes.
+ self:DrawTools()
+end
 function P:CanAddItem()
- return self.open and not self.invitePicking and not self.searchField and not self.inviteReady and not self.tool
+ return self.open and not (CursorHasItem and CursorHasItem()) and not self.invitePicking and not self.searchField and not self.inviteReady and not self.tool
   and not self.tvActionFailed and not InCombatLockdown() and not self:StudioModal() and not GetCurrentKeyBoardFocus()
 end
 function P:AttachItem(v)
@@ -643,13 +757,16 @@ function P:BagItemMenu()
     local v=bagSlot(bag,slot)
     if v and not seen[v.link] then
      seen[v.link]=true
-     list[#list+1]=entry(v.label,function() self:CloseTools();self:AttachItem(v) end)
+     local row=entry(v.label:sub(2,-2),function() self:CloseTools();self:AttachItem(v) end)
+     row.bagItem=v;list[#list+1]=row
     end
    end
   end
  end
  self:Tools('Link a bag item',list)
 end
+-- Keep item linking entirely within PadChat. The native More Actions
+-- menu also owns destructive bag actions and controller focus.
 function P:ItemMacro(prefix,text)
  if not prefix or prefix:match('^/bnw ') or text:match('^%s*/') then
   self:VoiceChannelNotice('Choose a WoW chat channel and clear any slash command first.');return
@@ -667,7 +784,8 @@ end
 -- dedicated click target over the hovered native slot only during Shift.
 local function linkMode(p)
  return IsShiftKeyDown and IsShiftKeyDown() and not IsControlKeyDown() and not IsAltKeyDown()
-  and p:CanAddItem() and not (CursorHasItem and CursorHasItem())
+  and not (IsKeyDown and (IsKeyDown('PADLTRIGGER') or IsKeyDown('PADRTRIGGER')))
+  and p:CanAddItem()
 end
 local function hoveredItem(b)
  if not b or secretItem(b) or b.IsForbidden and b:IsForbidden() or not b.GetBagID or not b.GetID or not b.IsMouseOver or not b.GetRect or not b.GetEffectiveScale
@@ -696,7 +814,7 @@ function P:PollBagLink()
   text:SetPoint('CENTER');text:SetText('Link');text:SetTextColor(1,.9,.6)
   cover:SetScript('OnHide',function(b) b.owner=nil;b.slot=nil end)
   cover:SetScript('OnClick',function(b)
-   if not b.slot or not linkMode(self) then return end
+   if not b.slot or not linkMode(self) then b:Hide();return end
    local item=hoveredItem(b.owner)
    if item and item.bag==b.slot.bag and item.slot==b.slot.slot and item.link==b.slot.link then self:AttachItem(item)
    else b:Hide() end

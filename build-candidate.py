@@ -87,7 +87,7 @@ def main():
 
  compile(OUT/'PadChat-Setup.exe',[ROOT/'Packaging/Setup.cs',ROOT/'Packaging/Discovery.cs'],('/resource:'+str(archive)+',payload.zip','/resource:'+str(ROOT/'Uninstall.exe')+',Uninstall.exe'))
 
- with zipfile.ZipFile(OUT/'PadChat-0.2.3-beta.1.zip','w',zipfile.ZIP_DEFLATED) as z:
+ with zipfile.ZipFile(OUT/'PadChat-0.2.4-beta.1.zip','w',zipfile.ZIP_DEFLATED) as z:
 
   for p in (ROOT/'PadChat').iterdir():
 
@@ -102,7 +102,7 @@ def main():
   for name in ('portable-build.py','build-candidate.py','build-guide.py','run-tests.py','test-package.py','INSTALL.txt','LICENSE','LICENSE.txt','START-HERE.txt','VALIDATION.md','CHANGELOG.md','README.md','COMPATIBILITY.md','BUILD.md','DEPENDENCIES.json'):
    if (ROOT/name).exists():z.write(ROOT/name,name)
 
- with zipfile.ZipFile(OUT/'PadChat-Windows-Voice-0.2.3-beta.1.zip','w',zipfile.ZIP_DEFLATED,compresslevel=1) as z:
+ with zipfile.ZipFile(OUT/'PadChat-Windows-Voice-0.2.4-beta.1.zip','w',zipfile.ZIP_DEFLATED,compresslevel=1) as z:
 
   for name in ('PadChat-Setup.exe','START-HERE.txt','LICENSE.txt','VALIDATION.md'):
 

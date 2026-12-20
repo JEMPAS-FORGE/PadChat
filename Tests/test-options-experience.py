@@ -53,11 +53,14 @@ P:OptionsAction('close');assert(P:UXDirty())
 -- Combat hide retains pending edits without protected binding writes.
 combat=true;P.optionsFrame:Hide();assert(not P.optionsFrame:IsShown() and P.pendingAppearance.size==20);combat=false
 P:ShowOptions();assert(P.pendingAppearance.size==20 and P.pendingVoice.mic=='Mic 07')
-P.db.voiceGuideStep=3;P:UXSaveReload();assert(reloads==1 and P.db.appearanceWire=='PCA1;20;CENTER;1;1' and P.db.voiceGuideStep==4)
+P.db.voiceGuideStep=3;P:UXSaveReload()
+assert(P.reloadPrompt:IsShown() and P.reloadPrompt.request=='saved')
+P.reloadPrompt.cancel.scripts.OnClick()
+assert(reloads==0 and P.db.appearanceWire=='PCA1;20;CENTER;1;1' and P.db.voiceGuideStep==4)
 assert(P.db.voiceOptions.mic=='Mic 07' and P.db.bindings.button=='NONE' and P:GetText()=='preserved draft' and not P.optionsFrame:IsShown())
 P:ShowOptions();assert(not P:UXDirty())
 P.pendingAppearance.size=24;P:UXClose();P.uxModal.index=2;P:OptionsAction('activate')
-assert(not P.optionsFrame:IsShown() and P.db.appearance.size==20 and reloads==1)
+assert(not P.optionsFrame:IsShown() and P.db.appearance.size==20 and reloads==0)
 -- Picker/dialog controls are pooled: repeated opens do not grow native frames.
 P:ShowVoiceOptions();P.voiceMic.scripts.OnClick();P:OptionsAction('close');local count=#widgets
 for i=1,40 do P.voiceMic.scripts.OnClick();P:OptionsAction('right');P:OptionsAction('close') end

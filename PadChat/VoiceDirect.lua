@@ -191,16 +191,18 @@ function P:InitPTT()
  abort:RegisterForClicks('AnyUp');abort:SetScript('OnClick',function() self:AbortDirectVoice() end)
  self.pttBox:SetScript('OnEscapePressed',function() self:AbortDirectVoice() end)
  local function bind()
-  if not InCombatLockdown() and not self.tvActionFailed then
+  if not InCombatLockdown() and not self.tvActionFailed and not self:DeferTradeBindings() then
    self:BridgeSlot(self.pttOwner,1,button:GetName())
    self:BridgeSlot(self.pttOwner,5,abort:GetName())
   end
  end
  self.refreshDirectSlots=bind
  local events=self.pttOwner:GetScript('OnEvent')
- self.pttOwner:SetScript('OnEvent',function(...)
-  if events then events(...) end
-  C_Timer.After(.1,bind)
+ self.pttOwner:SetScript('OnEvent',function(frame,event,...)
+  if events then events(frame,event,...) end
+  if event=='PLAYER_ENTERING_WORLD' or event=='PLAYER_REGEN_ENABLED' then
+   C_Timer.After(.1,bind)
+  end
  end)
  bind()
 end

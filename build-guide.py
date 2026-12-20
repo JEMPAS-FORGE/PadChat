@@ -11,15 +11,15 @@ from pypdf import PdfReader
 r=Path(__file__).resolve().parent
 for name,file in [('UI','segoeui.ttf'),('Bold','segoeuib.ttf')]:pdfmetrics.registerFont(TTFont(name,str(Path('C:/Windows/Fonts')/file)))
 path=r/'docs/PadChat-Installation-Guide.pdf';path.parent.mkdir(exist_ok=True)
-c=canvas.Canvas(str(path),pagesize=A4);c.setTitle('PadChat 0.2.3 Beta 1 - installation and voice startup');c.setAuthor('PadChat')
+c=canvas.Canvas(str(path),pagesize=A4);c.setTitle('PadChat 0.2.4 Beta 1 - installation and voice startup');c.setAuthor('PadChat')
 w,h=A4;ink=HexColor('#183545');gold=HexColor('#B07C2C')
 body=ParagraphStyle('body',fontName='UI',fontSize=10.5,leading=16,textColor=ink)
 heading=ParagraphStyle('heading',parent=body,fontName='Bold',fontSize=13,leading=18)
-release='https://github.com/JEMPAS-FORGE/PadChat/releases'
+release='https://github.com/JEMPAS-FORGE/PadChat/releases/tag/v0.2.4-beta.1'
 installer=release
 def page(n,title,sub):
  c.setFillColor(ink);c.rect(0,h-153,w,153,fill=1,stroke=0)
- c.setFillColor(HexColor('#E3B76E'));c.setFont('Bold',12);c.drawString(46,h-35,'PADCHAT  /  0.2.3 BETA 1')
+ c.setFillColor(HexColor('#E3B76E'));c.setFont('Bold',12);c.drawString(46,h-35,'PADCHAT  /  0.2.4 BETA 1')
  c.setFillColor(HexColor('#FFFFFF'));c.setFont('Bold',25);c.drawString(46,h-82,title)
  c.setFont('UI',10);c.drawString(46,h-108,sub)
  c.setFillColor(gold);c.rect(46,h-171,46,3,fill=1,stroke=0)
@@ -52,9 +52,9 @@ y=section('If the companion exits unexpectedly','The launcher retries with a bou
 y=section('If you deliberately exit voice','Choosing <b>Exit PadChat voice</b> in the tray also stops automatic recovery for that Windows session. Open <b>PadChat Voice</b> from Windows Start to resume. If you disabled startup in Task Manager &gt; Startup apps, enable it there or start PadChat manually.',y)
 y=section('If you see PC-VOICE-BRIDGE','Close chat/search and binding dialogs and keep WoW selected. After an addon-only update, close WoW and run the <b>matching current Setup</b> with voice enabled. It replaces old managed startup/menu shortcuts. Avoid launching old companion copies. Re-running Setup repairs missing installed files without deleting preferences.',y)
 y=para(f'Technical state: <b>%LOCALAPPDATA%\\PadChat\\launcher-status.json</b>. If it says <b>another-companion-running</b>, exit the older companion from its tray menu and open the current Start-menu entry. For help, use <link href="https://github.com/JEMPAS-FORGE/PadChat/issues" color="#A16F23">GitHub issues</link>; share the release and error code, not private chat text.',y)
-y=para('Preview status: tested with automated and isolated Windows process checks against Forever 1.60.1.71427 / Interface 16001. Physical controller, search-field and Battle.net delivery await live confirmation. Reboot and clean second-PC checks remain outstanding.',y,ParagraphStyle('small',parent=body,fontSize=9,leading=13))
+y=para('Preview status: tested with automated and isolated Windows process checks against Forever 1.60.1.71542 / Interface 16001. Physical controller, search-field and Battle.net delivery await live confirmation. Reboot and clean second-PC checks remain outstanding.',y,ParagraphStyle('small',parent=body,fontSize=9,leading=13))
 c.showPage()
-y=page(4,'Quantities and voice drafts','PadChat 0.2.3 Beta 1')
+y=page(4,'Quantities and voice drafts','PadChat 0.2.4 Beta 1')
 y=section('Change an amount', 'Outside combat, highlight a supported quantity. Press Cross on PlayStation or A on Xbox to start adjusting. Tap D-pad Up or Down for one step, or hold to repeat. Press Cross or A to finish. Circle or B restores the starting value if still available. Moving away keeps the current value. Check the total before choosing Buy or Post yourself.',y)
 y=section('Edit before you send','Open the PadChat keyboard and use push-to-talk. Wait for READY before speaking. Dictate more to add another phrase. If Review first is on, press push-to-talk again to accept the phrase. Immediately after adding it, use R1 then Cross or RB then A to undo it. Check the destination and choose Send.',y)
 y=section('Speech and spelling','Under Voice, open Words &amp; corrections to use saved English corrections in direct chat too. Save and reload. Dictation uses the clipboard and simulated shortcuts, even in review mode. Invite through the keyboard. Saying “invite me” is ordinary text.',y)
