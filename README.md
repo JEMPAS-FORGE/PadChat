@@ -1,10 +1,18 @@
-# PadChat 0.2.4 Beta 2 for WoW Forever
+# PadChat 0.2.4 Beta 3 for WoW Forever
 
 Type with your controller, dictate a message, or start a whisper with a WoW or Battle.net friend. Use the keyboard to link items, pick a channel on the wheel or prepare an invitation.
 
+## What changed in Beta 3
+
+- PadChat leaves the native controller chat box in WoW's hands. Finish any text you have already typed there. To switch from an empty character whisper, press Esc, open PadChat within six seconds and check the recipient before sending.
+- After a whisper closes, select the recipient or channel in PadChat before dictating. This helps prevent a delayed voice request from going to your previous channel.
+- Reload UI now tells you what is blocking it. A popup, an active text box or pending dictation can stop a reload even outside combat.
+
+If controls stop responding, close any WoW popup first. When out of combat and safe, type /reload in WoW chat. Controller conflicts and blocked actions can still occur. These changes were tested offline and still need live gameplay verification.
+
 ## Getting started
 
-[Windows installer and setup guide](https://github.com/JEMPAS-FORGE/PadChat/releases/tag/v0.2.4-beta.2)
+[Windows installer and setup guide](https://github.com/JEMPAS-FORGE/PadChat/releases/tag/v0.2.4-beta.3)
 
 - Keyboard only. Install the PadChat folder from the addon ZIP under Interface/AddOns. Open with F9 or the minimap button. Set your controller shortcuts in Options > Controls.
 - Optional English voice typing requires the matching Windows x64 companion. Close WoW, run PadChat-Setup.exe and select the Forever folder containing Wow.exe. Install both components together for this beta. Repair voice only preserves an existing addon. The installer also keeps newer or unrecognised versions.
@@ -23,7 +31,7 @@ With an empty chat draft and another player targeted, choose Target to whisper, 
 
 After closing PadChat or Settings, PadChat checks for leftover controls belonging to its closed windows. In supported addon windows, moving vertically through wide rows remembers your column. Moving sideways chooses a new column.
 
-After clicking a player in chat, use your normal shortcut. If Tell closed, check the name on Confirm whisper. If you came back later, look for From chat on the empty keyboard or in Whisper for up to a minute. Verify the name before sending.
+After clicking a player in chat, close the empty Tell with Esc and use your normal shortcut. Check the name on Confirm whisper. If you came back later, look for From chat on the empty keyboard or in Whisper for up to a minute. Verify the name before sending.
 
 At the personal bank the craft list shows the first known slot when available. Check the stack size before pressing Square / X. PadChat flags extra items on withdrawal and shows how many you can spare when depositing. Use WoW's split control for an exact quantity.
 
@@ -205,7 +213,7 @@ Choose Options > Controls > Extra shortcuts > Keyboard combos to change these si
 
 ## Whisper from Trade chat
 
-Click a player's name and open PadChat while WoW shows Tell. If Confirm whisper appears, choose the player's name with Cross / A. Check the name in PadChat before typing or dictating, then choose Send. If both editors have different drafts for that player, PadChat leaves the WoW whisper alone.
+Click a player's name. If you already typed a draft in WoW, finish it there. For an empty Tell, press Esc and open PadChat. If Confirm whisper appears, choose the player's name with Cross / A. Check the name in PadChat before typing or dictating, then choose Send.
 
 If WoW closes an empty Tell during the switch, open PadChat within six seconds and confirm the name. If the name has disappeared, hold L1 / LB, choose Whisper and look for From chat. An empty character whisper can appear there for up to a minute. You can also type just the full character name, open the same wheel and choose Whisper, then Use typed name. Check the recipient before writing your message.
 
@@ -256,7 +264,7 @@ Choose Always, Low only or Off in Options > Appearance and save. PadChat shows a
 
 ## Choose how to send
 
-New setups use Review first. Speak, release and check the words, then press push-to-talk again. Escape cancels. Existing saved choices are kept. Options > Voice also offers Send on release and Draft in PadChat. Draft mode requires the keyboard outside combat. Choose Send yourself. An already focused supported field keeps its own behaviour, including whisper delivery. Check the destination before speaking.
+New setups use Review first. Speak, release and check the words, then press push-to-talk again. Escape cancels. Existing saved choices are kept. Options > Voice also offers Send on release and Draft in PadChat. Draft mode requires the keyboard outside combat. Choose Send yourself. For controller chat, finish editing in WoW first and select a destination in PadChat before speaking.
 
 Choose Edit > More tools > Invite. Select the recipient and confirm with Send. “Invite me” is ordinary chat with this helper. For repeated mistakes, select the wrong word in a draft, replace it and remember the correction under Edit > More tools > Voice & dictionary. Under Voice > Words & corrections choose Use in chat too, then Save and reload. English whole-word corrections apply before direct chat review. Save and reload again after changing the dictionary. Corrections leave field inputs, numbers and recipient addresses alone.
 

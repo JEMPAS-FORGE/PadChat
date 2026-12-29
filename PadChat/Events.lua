@@ -597,7 +597,7 @@ function P:TraceCore(stage)
  local list=self.db.coreTransitions
  if type(list)~='table' or #list>32 then list={};self.db.coreTransitions=list end
  if #list>=32 then table.remove(list,1) end
- list[#list+1]={at=GetServerTime and GetServerTime() or 0,stage=stage,status=status,build='0.2.4-beta.2',
+ list[#list+1]={at=GetServerTime and GetServerTime() or 0,stage=stage,status=status,build='0.2.4-beta.3',
   owner=not clean and addonLabel(origin) or nil,
   auction=not not self.auctionOpen,keyboard=not not self.open}
 end
@@ -831,7 +831,7 @@ local function recordControllerBlock(addon,action,event)
  local ok,panel=pcall(panelSnapshot)
  local sourceOK,source=pcall(blockSource)
  lastReportTime=now
- lastReported={build='0.2.4-beta.2',at=GetServerTime and GetServerTime() or 0,owner=ownerLabel,
+ lastReported={build='0.2.4-beta.3',at=GetServerTime and GetServerTime() or 0,owner=ownerLabel,
   kind=kind,visible=panels,source=sourceOK and source or nil,coreOwner=coreOrigin and addonLabel(coreOrigin) or nil,
   overrides=not not P.keyboardBindingsActive,guides=not not P.navUsed,
   context=context,count=1,panel=ok and panel or 'unavailable',coreBefore=coreStatus,
@@ -1450,7 +1450,7 @@ handlePadEvent=function(_,event,addon,blockedFunction,spellID)
   if P.nativeIsolation then P.db.controllerBlockSeen=true;trace('native-isolation') end
   if not P.db.detailDisabled then trace(setDetail(true) and 'detail-on' or 'detail-unverified') end
  elseif event=='PLAYER_LOGIN' then
-  trace('login');P:TraceCore('login');P.db.diagnosticBuild='0.2.4-beta.2'
+  trace('login');P:TraceCore('login');P.db.diagnosticBuild='0.2.4-beta.3'
   local loaded=C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
   if loaded and (loaded('ControllerKeyboard') or loaded('ControllerKeyboardTouchpad')) then
    P.conflictingAddon=true;P:Print('Disable ControllerKeyboard and ControllerKeyboardTouchpad, then restart WoW to use PadChat.');return
@@ -1548,7 +1548,7 @@ handlePadEvent=function(_,event,addon,blockedFunction,spellID)
    if not P.firstBlockRecorded and not P.db.detailDisabled then
     P.firstBlockRecorded=true
     local sampled,snapshot=pcall(panelSnapshot)
-    appendTrace('firstBlocks',{at=GetServerTime and GetServerTime() or 0,build='0.2.4-beta.2',
+    appendTrace('firstBlocks',{at=GetServerTime and GetServerTime() or 0,build='0.2.4-beta.3',
      panel=sampled and snapshot or 'unavailable',action=label,source=source,auction=not not P.auctionOpen,keyboard=not not P.open,
      private=not not P.browseKeys,overrides=not not P.keyboardBindingsActive,sending=not not P.directChatSending,
      route=P.auctionRoute,filled=not not P.auctionFilled,previous=P.previousAuctionRoute,
@@ -1566,7 +1566,7 @@ handlePadEvent=function(_,event,addon,blockedFunction,spellID)
    appendTrace('blockedHistory',{at=GetServerTime and GetServerTime() or 0,action=label,source=source,
     sending=not not P.directChatSending,
     context=P.auctionOpen and 'auction open' or P.auctionClosedAt and GetTime()-P.auctionClosedAt<=3 and 'auction exit' or 'other',
-    paused=P.tvActionFailed==true,scope=scoped and 'auction' or nil,build='0.2.4-beta.2'},24)
+    paused=P.tvActionFailed==true,scope=scoped and 'auction' or nil,build='0.2.4-beta.3'},24)
   end
   -- Later errors go to history without displacing the first cause of a pause.
   if P.tvActionFailed then return end

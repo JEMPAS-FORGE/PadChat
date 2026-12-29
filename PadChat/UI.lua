@@ -1423,6 +1423,7 @@ function P:Open(searchBox,fromToggle,headingMark)
   searchBox=searchBox or adjusting
  end
  local tell
+ if focus and self:NativeChatOwnsFocus(focus) then self:ExplainNativeChat(focus);return end
  if fromToggle and not searchBox and focus and self:IsWhisperEditor(focus) then
   local ok,selected=pcall(self.ReadWhisperEditor,self,focus)
   if not ok or not selected or not selected.command then

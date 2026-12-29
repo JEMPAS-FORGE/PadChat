@@ -11,15 +11,15 @@ from pypdf import PdfReader
 r=Path(__file__).resolve().parent
 for name,file in [('UI','segoeui.ttf'),('Bold','segoeuib.ttf')]:pdfmetrics.registerFont(TTFont(name,str(Path('C:/Windows/Fonts')/file)))
 path=r/'docs/PadChat-Installation-Guide.pdf';path.parent.mkdir(exist_ok=True)
-c=canvas.Canvas(str(path),pagesize=A4);c.setTitle('PadChat 0.2.4 Beta 2 - installation and voice startup');c.setAuthor('PadChat')
+c=canvas.Canvas(str(path),pagesize=A4);c.setTitle('PadChat 0.2.4 Beta 3 - installation and voice startup');c.setAuthor('PadChat')
 w,h=A4;ink=HexColor('#183545');gold=HexColor('#B07C2C')
 body=ParagraphStyle('body',fontName='UI',fontSize=10.5,leading=16,textColor=ink)
 heading=ParagraphStyle('heading',parent=body,fontName='Bold',fontSize=13,leading=18)
-release='https://github.com/JEMPAS-FORGE/PadChat/releases/tag/v0.2.4-beta.2'
+release='https://github.com/JEMPAS-FORGE/PadChat/releases/tag/v0.2.4-beta.3'
 installer=release
 def page(n,title,sub):
  c.setFillColor(ink);c.rect(0,h-153,w,153,fill=1,stroke=0)
- c.setFillColor(HexColor('#E3B76E'));c.setFont('Bold',12);c.drawString(46,h-35,'PADCHAT  /  0.2.4 BETA 2')
+ c.setFillColor(HexColor('#E3B76E'));c.setFont('Bold',12);c.drawString(46,h-35,'PADCHAT  /  0.2.4 BETA 3')
  c.setFillColor(HexColor('#FFFFFF'));c.setFont('Bold',25);c.drawString(46,h-82,title)
  c.setFont('UI',10);c.drawString(46,h-108,sub)
  c.setFillColor(gold);c.rect(46,h-171,46,3,fill=1,stroke=0)
@@ -43,7 +43,7 @@ y=section('Open Guided setup','Click PadChat beside the minimap, then <b>Help &g
 y=section('Choose your controls','Open <b>Options &gt; Controls &gt; Push to talk</b>. Press the key or supported mouse button you want. New keyboard users prefer F10 or another unused key shown in Options; existing F8/custom bindings are kept. Controllers use Share/Create/Back or the saved button and modifier.',y)
 y=section('Save, reload, then test safely','Save the settings and reload when safe. In Help, run the microphone/PTT test; it records for the test but sends nothing to chat. Close any Windows microphone/binding dialog before trying PTT in game.',y)
 y=section('Tap to choose, hold to talk','Tap PTT to cycle available channels, or select a separate channel shortcut under Controls. Hold it and wait for green <b>READY - SPEAK NOW</b>. The meter responds to the microphone. New setups use Review first. Release, check the words, then press PTT again. You can choose direct sending or a PadChat draft instead.',y)
-y=section('Search and reply','Focus the Auction House search box before speaking. Review the text and use Search. For a blue whisper, use <b>/padchat reply</b> to select the sender before dictating.',y)
+y=section('Search and reply','Focus the Auction House search box before speaking. Review the text and use Search. For an empty character whisper, press Esc in WoW and open PadChat within six seconds. Check the recipient before dictating.',y)
 y=section('Find the other options','<b>Controls:</b> keyboard, push-to-talk and channel shortcuts, plus Reload UI. <b>Voice:</b> PTT, microphone and send mode. <b>Appearance:</b> overlay size, position and meter. <b>Help:</b> tests, restart and explicit failed-message recovery. D-pad moves between buttons; X/A activates.',y)
 c.showPage()
 y=page(3,'Startup and recovery','No ChatGPT required to keep voice running')
@@ -54,7 +54,7 @@ y=section('If you see PC-VOICE-BRIDGE','Close chat/search and binding dialogs an
 y=para(f'Technical state: <b>%LOCALAPPDATA%\\PadChat\\launcher-status.json</b>. If it says <b>another-companion-running</b>, exit the older companion from its tray menu and open the current Start-menu entry. For help, use <link href="https://github.com/JEMPAS-FORGE/PadChat/issues" color="#A16F23">GitHub issues</link>; share the release and error code, not private chat text.',y)
 y=para('Preview status: tested with automated and isolated Windows process checks against Forever 1.60.1.71619 / Interface 16001. Physical controller, search-field and Battle.net delivery await live confirmation. Reboot and clean second-PC checks remain outstanding.',y,ParagraphStyle('small',parent=body,fontSize=9,leading=13))
 c.showPage()
-y=page(4,'Quantities and voice drafts','PadChat 0.2.4 Beta 2')
+y=page(4,'Quantities and voice drafts','PadChat 0.2.4 Beta 3')
 y=section('Change an amount', 'Outside combat, highlight a supported quantity. Press Cross on PlayStation or A on Xbox to start adjusting. Tap D-pad Up or Down for one step, or hold to repeat. Press Cross or A to finish. Circle or B restores the starting value if still available. Moving away keeps the current value. Check the total before choosing Buy or Post yourself.',y)
 y=section('Edit before you send','Open the PadChat keyboard and use push-to-talk. Wait for READY before speaking. Dictate more to add another phrase. If Review first is on, press push-to-talk again to accept the phrase. Immediately after adding it, use R1 then Cross or RB then A to undo it. Check the destination and choose Send.',y)
 y=section('Speech and spelling','Under Voice, open Words &amp; corrections to use saved English corrections in direct chat too. Save and reload. Dictation uses the clipboard and simulated shortcuts, even in review mode. Invite through the keyboard. Saying “invite me” is ordinary text.',y)
@@ -66,7 +66,7 @@ y=section('Choose a section','Point the right stick and release it, or use the D
 y=section('Find a recipe or its finished item','Choose Recipes. Highlight Filter recipes and press Cross / A to type. Hold Square / X for voice and wait for green. The helper briefly reads a single line of pixels at the centre of the game to recognise this prompt. From a recipe, press Left and choose Search AH for the finished item.',y)
 y=section('Check stock and prices','Choose the number of crafts. Review bag, bank and mail counts. Use Check all to price the open profession. Saved prices can be old. Refresh them before making decisions. Listed prices do not guarantee a sale.',y)
 y=section('Review before buying','Open an ingredient to see prices. For supported commodities choose Check total. Check the quantity and cost before you confirm Buy. You can back out with Circle / B.',y)
-y=section('Return to gameplay','Close the windows. If Jump stays unavailable, use Options &gt; Controls &gt; Release controls. When safe, reload the UI if needed.',y)
+y=section('Return to gameplay','Close the windows. If Jump stays unavailable, use Options &gt; Controls &gt; Release controls. Resolve any popup. When safe and out of combat, type /reload if needed.',y)
 c.save()
 pdf=PdfReader(path);assert len(pdf.pages)==5
 assert len([a for p in pdf.pages for a in p.get('/Annots',[])])>=3

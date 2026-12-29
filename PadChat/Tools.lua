@@ -1149,10 +1149,12 @@ end
 function P:ChooseRoute(kind,target,reply,consume)
  if not self.open or self.searchField or self.tvActionFailed or InCombatLockdown() then return end
  local previous,old=self.voiceLastChannel,self.displayRoute
+ local pending=self.pendingNativeWhisper
  self:RememberVoiceChannel(kind,target,reply)
  local command,label=self:VoiceDestination()
  local chosen=self.voiceLastChannel
  if not command or not chosen or chosen.target~=target or chosen.chatType~=kind and not (chosen.chatType=='REPLY' and chosen.replyType==kind) then
+  self.pendingNativeWhisper=pending
   self.voiceLastChannel=previous;self:RefreshDestination();self:VoiceChannelNotice(label or 'Destination unavailable.');return
  end
  local mode=chosen.chatType=='REPLY' and chosen.replyType or chosen.chatType
@@ -1163,7 +1165,7 @@ function P:ChooseRoute(kind,target,reply,consume)
   table.insert(recent,1,{key=key,generation=chosen.bnGeneration});recent[11]=nil
   self.friendHistory=recent
  end
- if self:SwitchDraft(old,previous,consume)==false then return end
+ if self:SwitchDraft(old,previous,consume)==false then self.pendingNativeWhisper=pending;return end
  self.routeConfirm=nil;self:CloseTools();self:VoiceChannelNotice(label);return true
 end
 -- A snapshot keeps selection stable while WoW reorders the friends list.

@@ -1,3 +1,11 @@
+# PadChat 0.2.4 Beta 3 for WoW Forever 1.60.1
+
+- PadChat leaves the native controller chat box in WoW's hands. Finish any text you have already typed there. To switch from an empty character whisper, press Esc, open PadChat within six seconds and check the recipient before sending.
+- After a whisper closes, select the recipient or channel in PadChat before dictating. This helps prevent a delayed voice request from going to your previous channel.
+- Reload UI now tells you what is blocking it. A popup, an active text box or pending dictation can stop a reload even outside combat.
+
+If controls stop responding, close any WoW popup first. When out of combat and safe, type /reload in WoW chat. Controller conflicts and blocked actions can still occur. These changes were tested offline and still need live gameplay verification.
+
 # PadChat 0.2.4 Beta 2 for WoW Forever
 
 - Open the Auction House on your terms. Use your shortcut for Market, Recipes, Sales, Recent and Bags. Review a fresh quote before confirming an eligible commodity purchase.

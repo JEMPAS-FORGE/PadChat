@@ -19,6 +19,7 @@ function CK:RememberVoiceChannel(kind, target, replyType)
         target=bn.id
     end
     local previous=self.voiceLastChannel
+    self.pendingNativeWhisper=nil
     -- Keep the selected Reply destination after our own successful whisper.
     if previous and previous.chatType=='REPLY' and previous.target==target and previous.replyType==kind and (not bn or previous.bnGeneration==bn.generation) then return end
     self.voiceLastChannel = {chatType=kind, target=target, replyType=replyType, bnGeneration=bn and bn.generation}
@@ -75,6 +76,22 @@ end
 
 -- Keep native chat out of the generic search editor. A controller shortcut
 -- must bind the displayed recipient before WoW resets the edit box on blur.
+-- On Forever, chat focus loss calls ClearGamepadFocus. Changing focus from
+-- addon Lua can move the native binding stack into an insecure context.
+-- Keep the edit box under WoW's control even during a controller mode change.
+function CK:NativeChatOwnsFocus(box)
+ if not box or issecretvalue and issecretvalue(box) or box.IsForbidden and box:IsForbidden() then return false end
+ local frame=box.chatFrame
+ return frame and frame.editBox==box and (frame.ClearGamepadFocus or GamepadMode and GamepadMode.FrameControlsManager) and true or false
+end
+function CK:ExplainNativeChat(box)
+ self:ObserveTell(box)
+ if self:RecentTell(6) then
+  self:VoiceChannelNotice('Press Esc in WoW, then open PadChat.\nCheck the whisper recipient before sending.')
+ else
+  self:VoiceChannelNotice('Finish chat in WoW first.\nThen open PadChat and choose a recipient.')
+ end
+end
 function CK:IsWhisperEditor(box)
  if not box or issecretvalue and issecretvalue(box) or box.IsForbidden and box:IsForbidden()
   or not box.chatFrame or box.chatFrame.editBox~=box or not box.GetChatType or not box.GetTellTarget then return end
@@ -115,6 +132,7 @@ local function emptyCharacterTell(p,box)
  if kind=='WHISPER' and text=='' and whisperAddress(name) and not name:find('#',1,true) then return name end
 end
 function CK:ObserveTell(box)
+ if self:NativeChatOwnsFocus(box) and self:IsWhisperEditor(box) then self.pendingNativeWhisper=true end
  if self.open or self.auctionOpen or self:TradeActive() or self.voiceField or self.voiceProbeToken
   or self.voiceDraft or self.directVoicePending or self.tvActionFailed or InCombatLockdown() then
   self.recentTell=nil;return
@@ -175,6 +193,7 @@ function CK:SelectNativeVoiceWhisper(name)
         if kind~='WHISPER' or not selected or selected:lower()~=address:lower() then return end
     elseif not SLASH_WHISPER1 or draft~=SLASH_WHISPER1..' '..name..' ' then return
     else self.nativeTellPrefix={box=box,text=draft,name=name} end
+    if self:NativeChatOwnsFocus(box) then self:ExplainNativeChat(box);return end
     self:ObserveTell(box)
     self:RememberVoiceChannel('WHISPER',name)
     self:VoiceChannelNotice('Whisper to '..name..'\nOpen PadChat to type or hold PTT to dictate.')
@@ -447,6 +466,7 @@ function CK:ReturnPTTToGame()
     -- binding only when necessary. Never call protected navigation from Lua.
     local focus=GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
     if issecretvalue and issecretvalue(focus) or focus and focus.IsForbidden and focus:IsForbidden() then return end
+    if self:NativeChatOwnsFocus(focus) then return end
     if focus and focus~=self.pttBox then
         local name=focus.GetName and focus:GetName()
         if not name or not name:match('^ChatFrame%d+EditBox$') or focus:GetText()~='' then return end
@@ -503,6 +523,11 @@ function CK:VoiceTransportDestination()
     end
     local field=self.searchField
     if not field then
+        -- Losing native focus must not redirect a delayed PTT to the last
+        -- public channel. Only a new selection or actual send clears the flag.
+        if self.pendingNativeWhisper then
+            return nil,'Open PadChat and select the recipient or channel before dictating.'
+        end
         -- Mouse and controller focus can vanish before a voice request arrives.
         -- An auction edit must never become an implicit send to the last channel.
         if self.auctionOpen then
@@ -794,6 +819,7 @@ end
 -- Listen only on already recognised fields and keep their native scripts intact.
 local voiceSearchBoxes=setmetatable({},{__mode='k'})
 function CK:WatchVoiceSearchBox(box)
+ if self:NativeChatOwnsFocus(box) then return end
  -- Never attach listeners to a modal confirmation's text field.
  if self.StudioModal and self:StudioModal() then return end
  if voiceSearchBoxes[box] or InCombatLockdown() or not box.HookScript then return end
@@ -858,6 +884,8 @@ function CK:SpeechHintProfile(label)
  return 'General'
 end
 function CK:PrepareVoiceProbe()
+ local chat=GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
+ if self:NativeChatOwnsFocus(chat) then self:ExplainNativeChat(chat);return end
  local trade=self.tradeGeneration
  if self:TradeActive() then
   self.tradeVoiceInterrupted=true

@@ -44,6 +44,7 @@ local function accessible(f)
 end
 
 function P:BeginVoiceField(box)
+ if self:NativeChatOwnsFocus(box) then return end
  local visit=self.auctionVisit
  if not self:CanDictateToField(box) or GetCurrentKeyBoardFocus()~=box then return end
  local original=snapshot(box)
@@ -71,6 +72,7 @@ end
 
 function P:ParkVoiceField()
  local f=self.voiceField
+ if f and self:NativeChatOwnsFocus(f.box) then return end
  if not f or f.cancelled or not accessible(f) or GetCurrentKeyBoardFocus()~=f.box or
   not same(f.original,snapshot(f.box)) then return end
  -- Record only changes made synchronously by Blizzard's own focus-loss handler.
@@ -98,6 +100,7 @@ end
 
 function P:ResumeVoiceField()
  local f=self.voiceField
+ if f and self:NativeChatOwnsFocus(f.box) then return end
  if not f or not f.original or not f.parked or not self:VoiceFieldValid() then return end
  local box,original=f.box,f.original
  if f.nativeChat and original.text=='' then

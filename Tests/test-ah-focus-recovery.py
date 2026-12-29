@@ -39,7 +39,7 @@ for i=1,500 do
  assert(P.auctionPaused and not P.tvActionFailed and not P.browseKeys and not P.open)
  assert(writes==0 and P:GetText()=='old draft')
 end
-assert(#P.db.firstBlocks==1 and not P.db.firstBlocks[1].auction and P.db.firstBlocks[1].build=='0.2.4-beta.2')
+assert(#P.db.firstBlocks==1 and not P.db.firstBlocks[1].auction and P.db.firstBlocks[1].build=='0.2.4-beta.3')
 assert(#P.db.blockedHistory==24 and #P.db.auctionTrace==96)
 assert(P.db.blockedHistory[24].scope=='auction' and P.db.blockedHistory[24].context=='auction open')
 -- Recovery must not swallow an unfamiliar action. Further notifications
@@ -68,7 +68,7 @@ event('GAME_PAD_ACTIVE_CHANGED',false);event('GAME_PAD_ACTIVE_CHANGED',true)
 block(false);assert(P.auctionPaused and not P.tvActionFailed,'idle exit')
 block(true);assert(not P.tvActionFailed and writes==0,'refocus')
 assert(P.db.blockedHistory[#P.db.blockedHistory].scope=='auction')
-assert(P.db.blockedHistory[#P.db.blockedHistory].build=='0.2.4-beta.2')
+assert(P.db.blockedHistory[#P.db.blockedHistory].build=='0.2.4-beta.3')
 PadChat_Toggle();assert(not P.open)
 visit('CLOSED');visit('SHOW');PadChat_Toggle();assert(not P.open)
 P:PrepareVoiceProbe();assert(not P.voiceProbeToken and not P:VoiceTransportDestination())

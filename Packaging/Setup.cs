@@ -32,7 +32,7 @@ class InstallState { public string Game,Version; public bool Voice,Startup,Exter
 
 class Engine {
 
-  public const string Version="0.2.4-beta.2";
+  public const string Version="0.2.4-beta.3";
 
  public readonly string Root; public readonly bool Test;
 
@@ -578,7 +578,7 @@ class Program {
   string addon=Path.Combine(game,"Interface","AddOns","PadChat");Check(File.Exists(Path.Combine(addon,"PadChat.toc")),"Addon installed");Check(File.Exists(Path.Combine(data,"test-os","Startup","PadChat.lnk")),"Startup registered");
 
   string toc=Path.Combine(addon,"PadChat.toc"),initialToc=File.ReadAllText(toc);
-  File.WriteAllText(toc,"## Version: 0.2.4-beta.1\n");
+  File.WriteAllText(toc,"## Version: 0.2.4-beta.2\n");
   e.Install(game,true,true,payload,uninstaller,false);
   Check(!e.ReadState().ExternalAddon&&File.ReadAllText(toc)==initialToc,"Earlier beta did not upgrade");
   foreach(string keep in new[]{"0.2.4-beta.10","0.2.4-beta.1-local.custom"}){

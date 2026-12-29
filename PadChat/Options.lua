@@ -353,9 +353,20 @@ function P:ReloadBlockReason()
   if not self:SettingsAfterAuction() then return 'Close other windows and release the controls. Try Reload UI again.' end
  end
 end
+-- Use the same checks when showing and confirming the prompt. A Blizzard
+-- warning is a separate blocker from combat and must be handled by the player.
+local function reloadWaitReason(p)
+ if InCombatLockdown() then return 'WoW is in combat lockdown. Wait for combat to end, then try Reload UI again.' end
+ if p:TradeActive() then return 'Finish or close the trade before reloading.' end
+ if p:TransferVisible() then return 'Resolve the transfer dialog before reloading.' end
+ if p:StudioModal() then return 'Close the WoW popup or menu first. Then try Reload UI again or type /reload when safe.' end
+ if p.voiceCapture then return 'Finish or cancel shortcut recording before reloading.' end
+ if p.voiceWordsEditing then return 'Finish editing voice words before reloading.' end
+ if p.directVoicePending then return 'Finish or cancel dictation before reloading.' end
+ if GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus() then return 'A text box is active. Finish editing and close it before reloading.' end
+end
 function P:ReloadReady()
- return not self:TradeActive() and not self:TransferVisible() and not self:StudioModal() and not InCombatLockdown() and not self.voiceCapture and not self.voiceWordsEditing
-  and not (GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()) and not self.directVoicePending
+ return reloadWaitReason(self)==nil
 end
 function P:BuildReloadPrompt()
  if self.reloadPrompt then return end
@@ -388,11 +399,8 @@ function P:BuildReloadPrompt()
   if InCombatLockdown() then return end
   b:SetAttribute('macrotext1','')
   if key~='LeftButton' or not f:IsShown() or not f.request then return end
-  local reason=P:ReloadBlockReason()
+  local reason=P:ReloadBlockReason() or reloadWaitReason(P)
   if reason then note:SetText(reason);return end
-  if not P:ReloadReady() then
-   note:SetText('Close the active text box and finish dictation first.');return
-  end
   if f.request=='restart' and not P:PrepareReloadRestart() then
    note:SetText('Restart unavailable. Use Restart voice in the Windows tray.');return
   end
@@ -417,14 +425,10 @@ function P:BuildReloadPrompt()
  RegisterStateDriver(f,'combat','[combat] active; inactive')
 end
 function P:ShowReloadPrompt(reason)
- local blocked=self:ReloadBlockReason()
+ local blocked=self:ReloadBlockReason() or reloadWaitReason(self)
  if blocked then
-  if self.voiceInfo then self.voiceInfo:SetText(blocked) end
-  return false
- end
- if not self:ReloadReady() then
   local info=self.voiceInfo or self.optionWarning
-  if info then info:SetText('Finish dictation and close any text box before reloading outside combat.') end
+  if info then info:SetText(blocked) end
   return false
  end
  self:BuildReloadPrompt()
