@@ -1,8 +1,25 @@
-# PadChat 0.2.4 Beta 3 for WoW Forever
+# PadChat 0.2.4 Beta 4 for WoW Forever 1.60.1
 
-Type with your controller, dictate a message, or start a whisper with a WoW or Battle.net friend. Use the keyboard to link items, pick a channel on the wheel or prepare an invitation.
+[Download Beta 4](https://github.com/JEMPAS-FORGE/PadChat/releases/download/v0.2.4-beta.4/PadChat-0.2.4-beta.4.zip)
 
-## What changed in Beta 3
+
+## New in Beta 4
+
+When a WoW player menu opens, PadChat steps aside. If controls stay stuck after you close the menu, finish combat and type /pc release in WoW chat. This releases PadChat's temporary controls and keeps your saved shortcuts. It cannot reset another add-on or WoW's own controller focus.
+
+Chat and settings hints follow the last input you used. Click with the mouse or start typing for keyboard and mouse instructions. Use a controller button or move the stick for controller prompts. You can leave the controller connected.
+
+No controller or voice companion is needed for chat. Outside combat, press F9 (or your saved shortcut) or right-click the PadChat minimap icon. Left-click the icon for settings. Click the message area to type or paste a single line. You can also type /pc type in WoW chat. PadChat only takes keyboard focus when you ask it to.
+
+Press Enter to finish editing. Check the recipient at the top and click Send. Press Esc or click Close to keep the draft without sending. Click the channel at the top to change destinations. You can still click the on-screen keys or use a controller. Finish typing before dictating or adding item links.
+
+In Recipes, click any Top 5 result to see the recipe and its ingredients. If the current filter hides it, PadChat switches to All. Use Search AH separately to look up listings.
+
+On the Auction House Buy page, choose Market beside the other tabs. You can switch between Market and WoW search above the keys without losing what you typed. Search checks prices in Market. Apply fills the WoW search box. Switching views alone never runs a search.
+
+Beta 4 adds direct typing to ordinary chat and whisper drafts. Other panels, including the Auction House, use their existing controls. Live gameplay verification is still needed.
+
+## Previous changes in Beta 3
 
 - PadChat leaves the native controller chat box in WoW's hands. Finish any text you have already typed there. To switch from an empty character whisper, press Esc, open PadChat within six seconds and check the recipient before sending.
 - After a whisper closes, select the recipient or channel in PadChat before dictating. This helps prevent a delayed voice request from going to your previous channel.
@@ -12,10 +29,10 @@ If controls stop responding, close any WoW popup first. When out of combat and s
 
 ## Getting started
 
-[Windows installer and setup guide](https://github.com/JEMPAS-FORGE/PadChat/releases/tag/v0.2.4-beta.3)
+[Optional Beta 3 Windows voice installer and guide](https://github.com/JEMPAS-FORGE/PadChat/releases/tag/v0.2.4-beta.3)
 
-- Keyboard only. Install the PadChat folder from the addon ZIP under Interface/AddOns. Open with F9 or the minimap button. Set your controller shortcuts in Options > Controls.
-- Optional English voice typing requires the matching Windows x64 companion. Close WoW, run PadChat-Setup.exe and select the Forever folder containing Wow.exe. Install both components together for this beta. Repair voice only preserves an existing addon. The installer also keeps newer or unrecognised versions.
+- Addon only. Install the PadChat folder from the addon ZIP under Interface/AddOns. Set your shortcuts in Options > Controls.
+- Optional English voice typing requires the matching Windows x64 companion. Close WoW, run PadChat-Setup.exe and select the Forever folder containing Wow.exe. If you already use the Beta 3 companion, keep it. For a new voice setup, run the Beta 3 installer first, then update the addon to Beta 4. Repair voice only preserves an existing addon. The installer also keeps newer or unrecognised versions.
 - Open Help > Guided setup. Check your microphone and push-to-talk shortcut. New installs follow the Windows default microphone. Save and reload, then use the mic test. A test sends nothing.
 - Wait for the green READY cue before speaking. With shared tap controls, tap your voice shortcut to open the wheel while typing in chat or Market. Outside PadChat a tap cycles channels. Separate channel bindings keep their own behaviour. Choose an unused key if an action overlaps. Check Help > Voice diagnostics for conflicts. Resolve them and reload before using voice.
 

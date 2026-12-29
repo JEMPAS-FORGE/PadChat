@@ -1,9 +1,9 @@
 ## Interface: 16001
 ## Title: PadChat
 ## IconTexture: Interface\AddOns\PadChat\PadChatIconWarcraft.tga
-## Notes: Controller chat, whispers, item links and optional local Windows dictation.
+## Notes: Keyboard, mouse and controller chat, whispers, item links and optional local Windows dictation.
 ## Author: Josh
-## Version: 0.2.4-beta.3
+## Version: 0.2.4-beta.4
 ## SavedVariables: PadChatDB
 Core.lua
 Model.lua

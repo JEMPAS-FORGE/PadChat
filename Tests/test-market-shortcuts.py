@@ -6,8 +6,8 @@ exec(src.read_text().split('\ncases={')[0],g)
 setup=g['setup']+"""
 local function checkRow()
  local m=P.model
- local n=m.market and 3 or 2
- assert(not m.market or m.rows[1][3].action=='ahMarket')
+ local n=m.showMarket and 3 or 2
+ assert(not m.showMarket or m.rows[1][3].action=='ahMarket' and m.rows[1][3].label==(m.market and 'WoW search' or 'Market'))
  assert(#m.rows[1]==n and m.rows[1][2].action=='findRecipes' and m.rows[1][1].action=='ahWheel' and P.keys[1][1].text.text=='Auction wheel')
  local x,w=m:KeyGeometry(1,1)
  local r=m:KeyGeometry(1,n)
@@ -24,6 +24,13 @@ local function wheel()
 end
 """
 cases={
+ 'switch both ways':"""market();P:SetText('Frost Oil');P:Refresh()
+ for i=1,4 do
+  checkRow()
+  assert(P.channel.text==(P.searchField.market and 'Auction House  /  Market' or 'Auction House  /  WoW search'))
+  hit('PADDRIGHT');hit('PADDRIGHT');hit('PAD1')
+  assert(P.searchField.market==(i%2==0) and P:GetText()=='Frost Oil' and b.text=='ore' and #queries==0)
+ end""",
  'regular':"P:Open(b,true);checkRow();listAndBack();assert(P.searchField.market)",
  'market':"market();checkRow();listAndBack();assert(P.searchField.market)",
  'completion':"""market();P:RememberAuctionSearch('Silver Ore');P:SetText('si');P:Refresh();checkRow()

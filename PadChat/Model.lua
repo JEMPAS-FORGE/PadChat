@@ -126,8 +126,8 @@ function Model:Rows(words)
   if self.text:match('%S') and C_TradeSkillUI and C_TradeSkillUI.GetRecipeInfo and P.FindRecipes then
    rows[1][2]={label='Find recipe',action='findRecipes'}
   end
-  if self.market and self.showMarket then
-   rows[1][#rows[1]+1]={label='WoW search',action='ahMarket'}
+  if self.showMarket then
+   rows[1][#rows[1]+1]={label=self.market and 'WoW search' or 'Market',action='ahMarket'}
   end
  elseif self.mailRecipient then
   rows[1]={{label='Friends',action='mailFriends'},{label='Names',action='mailNames'},{label='Realm  -',char='-'},{label='Clear',action='clear'}}

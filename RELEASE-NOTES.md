@@ -1,14 +1,17 @@
-# PadChat 0.2.4 Beta 3 for WoW Forever 1.60.1
+# PadChat 0.2.4 Beta 4 for WoW Forever 1.60.1
 
-[Windows installer](https://github.com/JEMPAS-FORGE/PadChat/releases/download/v0.2.4-beta.3/PadChat-Setup.exe) · [Addon only](https://github.com/JEMPAS-FORGE/PadChat/releases/download/v0.2.4-beta.3/PadChat-0.2.4-beta.3.zip) · [Installation guide](https://github.com/JEMPAS-FORGE/PadChat/releases/download/v0.2.4-beta.3/PadChat-Installation-Guide.pdf)
+[Download the addon](https://github.com/JEMPAS-FORGE/PadChat/releases/download/v0.2.4-beta.4/PadChat-0.2.4-beta.4.zip)
 
-- PadChat leaves the native controller chat box in WoW's hands. Finish any text you have already typed there. To switch from an empty character whisper, press Esc, open PadChat within six seconds and check the recipient before sending.
-- After a whisper closes, select the recipient or channel in PadChat before dictating. This helps prevent a delayed voice request from going to your previous channel.
-- Reload UI now tells you what is blocking it. A popup, an active text box or pending dictation can stop a reload even outside combat.
+- Type or paste chat and whisper drafts with a physical keyboard. Click the message area or use /pc type. Press Enter to review, then click Send.
+- Chat and settings hints follow your keyboard, mouse or controller. You can leave the controller connected.
+- PadChat releases temporary controls when a player menu opens. If controls stay stuck, close the menu and type /pc release outside combat. Saved shortcuts are preserved.
+- Click a Top 5 result in Recipes to see its ingredients. If the recipe is hidden by your filter, PadChat switches to All.
+- Market now fits the Auction House tabs. Switch between Market and WoW search without losing your text or starting a search.
 
-If controls stop responding, close any WoW popup first. When out of combat and safe, type /reload in WoW chat. Controller conflicts and blocked actions can still occur. These changes were tested offline and still need live gameplay verification.
+This update is for the addon only. Existing Beta 3 voice users can keep their Windows companion. Physical typing is available for ordinary chat and whisper drafts. Auction House fields keep their existing controls.
 
-CurseForge installs the addon only. For optional voice typing, close WoW and install the matching Windows companion. It uses local speech recognition, the clipboard and simulated shortcuts.
+Tested offline. Live gameplay is unverified and other controller conflicts may still occur.
 
-**Offline checks**  
-All 145 source suites, 53 package checks and 19 settings cases passed. In the recorded vocabulary test, the companion heard Whaling Caverns for Wailing Caverns. Review names before sending.
+For a new voice setup, install the [optional Windows companion](https://github.com/JEMPAS-FORGE/PadChat/releases/tag/v0.2.4-beta.3) first, then update the addon to Beta 4. The Beta 3 installer bundles the older addon.
+
+All 137 offline addon test suites passed on the packaged files.

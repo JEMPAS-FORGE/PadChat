@@ -1,15 +1,13 @@
 {
-  "version": "0.2.4-beta.3",
-  "checkedAt": "2026-12-29T09:27:59.431020+00:00",
+  "version": "0.2.4-beta.4",
+  "checkedAt": "2026-12-29T12:00:32.245753+00:00",
   "gameBuild": "1.60.1.71619",
   "interface": 16001,
   "foreverSourceRef": "2b3f09328bec9bc7ccc08aa3a15090d0307d86ac",
-  "sourceSuites": 145,
-  "packageChecks": 53,
-  "settingsCases": 19,
+  "addonSuites": 137,
+  "addonFiles": 27,
+  "releaseType": "Beta",
   "liveGameplayVerified": false,
-  "freshPcAvailable": false,
-  "outstandingKnownTestFailures": 0,
-  "releaseAllowed": true,
-  "releaseType": "Beta"
+  "windowsCompanion": "0.2.4-beta.3 (unchanged, distributed separately)",
+  "releaseAllowed": true
 }

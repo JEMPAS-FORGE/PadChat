@@ -98,6 +98,61 @@ local function sell(n,c,at)
 end
 """
 cases={
+ 'mouse jumps across all rankings':"""local t,s=openRecipes()
+ t.book.items[1].parts[2].qty=3;finish()
+ local b,p=t.book,P.recipePanel
+ event('GAME_PAD_ACTIVE_CHANGED',false);P:RefreshInputHints()
+ assert(p.hold.text=='Click to type' and P.hint.text:find('Top 5') and P.hint2.text:find('Right%-click'))
+ for mode=1,3 do
+  for i=1,5 do
+   local btn=p.rank.lines[i].button
+   local r=s.best[i].r
+   assert(btn:IsShown() and btn.w>=230 and btn.h>=44)
+   btn.scripts.OnEnter(btn);assert(p.rank.note.text:find('view ingredients'))
+   btn.scripts.OnMouseDown(btn,'LeftButton')
+   P:DrawTools()
+   btn.scripts.OnClick(btn,'LeftButton')
+   assert(b.items[b.row].id==r.id and P.searchField.recipeID==r.id and p.product.output==r.output)
+   assert(b.right and t.index==1 and btn.mark:IsShown() and #t.items==#r.parts)
+   btn.scripts.OnLeave(btn);assert(p.rank.note.text==p.rank.info)
+  end
+  p.ranking.scripts.OnClick(p.ranking,'LeftButton')
+ end
+ event('GAME_PAD_ACTIVE_CHANGED',true);P:RefreshInputHints()
+ assert(not P.hint.text:find('Click') and p.hold.text:find('Type') and not p.hold.text:find('Click'))
+ assert(scans==0 and not P.order)""",
+ 'mouse outside filter':"""local t,s=openRecipes();finish()
+ local b,p=t.book,P.recipePanel
+ P:TypeRecipeFilter('Potion')
+ assert(b.filter and b.items[b.row].id~=11459)
+ local box=p.recipeInput;box:SetFocus()
+ local btn=p.rank.lines[1].button
+ btn.scripts.OnMouseDown(btn,'LeftButton');btn.scripts.OnClick(btn,'LeftButton')
+ assert(not b.filter and not focus and b.tabs[b.tab].key=='all' and b.right and b.items[b.row].id==11459)
+ P:BookAction(t,'pin');P:BookAction(t,'tab2')
+ assert(b.tabs[b.tab].key=='pins')
+ local pick=p.rank.lines[4].button
+ pick.scripts.OnMouseDown(pick,'LeftButton');pick.scripts.OnClick(pick,'LeftButton')
+ assert(b.tab==1 and b.items[b.row].id==s.best[4].r.id and b.state.pins[11459] and scans==0)""",
+ 'stale and blocked mouse picks':"""local t,s=openRecipes();finish()
+ local b,p=t.book,P.recipePanel
+ local first=b.items[b.row].id
+ local btn=p.rank.lines[4].button
+ local function down()btn.scripts.OnMouseDown(btn,'LeftButton')end
+ local function up()
+  btn.scripts.OnClick(btn,'LeftButton')
+  assert(not b.right and b.items[b.row].id==first and scans==0)
+ end
+ down();P:BookAction(t,'ranking');up()
+ down();btn.scripts.OnLeave(btn);up()
+ down();combat=true;up();combat=false
+ down();P.auctionVisit=P.auctionVisit+1;up();P.auctionVisit=P.auctionVisit-1
+ down();P:BookAction(t,'plan');assert(not btn:IsShown());up();P:BookAction(t,'close')
+ btn.scripts.OnMouseDown(btn,'RightButton');up()
+ down();P:Close();up()""",
+ 'mouse empty rankings':"""lots={};local t,s=openRecipes();finish()
+ assert(#s.best==0)
+ for i=1,5 do local b=P.recipePanel.rank.lines[i].button;assert(not b:IsShown() and not b.pick) end""",
  'automatic sale':receipts+"""local s=inputs()
  assert(#s.receipts==2 and s.nextPO==2 and #s.costLots==2)
  craft('cast-1');craft('cast-1')

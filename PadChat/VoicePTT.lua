@@ -884,6 +884,7 @@ function CK:SpeechHintProfile(label)
  return 'General'
 end
 function CK:PrepareVoiceProbe()
+ if self.physicalTyping then return end
  local chat=GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
  if self:NativeChatOwnsFocus(chat) then self:ExplainNativeChat(chat);return end
  local trade=self.tradeGeneration

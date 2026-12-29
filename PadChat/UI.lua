@@ -358,6 +358,7 @@ local function channelAvailable(p)
   and not p.auctionOpen and not p.tvActionFailed and not InCombatLockdown()
 end
 local function showChannels(p)
+ p:EndPhysicalTyping()
  if not channelAvailable(p) or p.topKey=='cursor' or (p.StudioModal and p:StudioModal()) or GetCurrentKeyBoardFocus() then return end
  p.topKey=nil;p.repeatAction=nil;p:Wheel()
 end
@@ -408,7 +409,7 @@ end
 local function voiceShortcut(p,mode)
  local v=p.db.voiceOptions
  if not v or not v.enabled then return end
- if not mode or p.padInactive or v.pad=='NONE' then
+ if not mode or not p:PadHints() or v.pad=='NONE' then
   if v.keyName and v.keyName~='' and v.mods then return p:VoiceBindingKey(v) end
   return
  end
@@ -604,6 +605,7 @@ function P:BeginBrowseInput()
   frame:SetAllPoints(self.frame)
   frame:SetScript('OnGamePadButtonDown',function(_,key)
    if not P.browseKeys or not P.open or InCombatLockdown() then return end
+   P:NoteInput(true)
    if P.browseKeys[key] or P.openingRelease==key then return end
    if P.tool and P.tool.auctionWheel and P.tool.aimed then
     P.tool.aimed=nil;P.tool.waitForCenter=true
@@ -698,6 +700,92 @@ function P:BeginBrowseInput()
  self.browseInput:Show()
  if self.TraceCore then self:TraceCore('browse-input') end
 end
+-- Only an explicit click or /pc type may give this edit box focus. The
+-- ordinary draft model still owns undo, byte limits, recipients and sending.
+local function canType(p)
+ return channelAvailable(p) and p.model.editor and not p.topKey and not p.bagLinks
+  and not p.voiceField and not p.voiceProbeToken and not p.directVoicePending
+  and not p.menuHold and not p.pendingNativeWhisper and not p:StudioModal() and not p:TradeActive()
+  and not p.testingButtons and not p.voiceWordsEditing and not p:AuctionReturning()
+end
+local function sameDraft(p,s)
+ if not s or not canType(p) or s.model~=p.model or s.text~=p:GetText() then return false end
+ local command=p:VoiceDestination()
+ return command==s.command and p:ChannelIdentity(command)==s.channel
+end
+local function syncCaret(box,m)
+ local pos=box.GetCursorPosition and box:GetCursorPosition() or #m.text
+ if type(pos)=='number' and pos>=0 and pos<=#m.text then m.pos=pos;m.anchor=nil end
+end
+function P:EndPhysicalTyping()
+ local s=self.physicalTyping
+ if not s then return end
+ self.physicalTyping=nil
+ local box=self.typeBox
+ if self.model==s.model and s.text==self:GetText() and box:GetText()==s.text then
+  syncCaret(box,s.model)
+  if s.text~='' then self.preview:SetText(s.model:Preview()) end
+ end
+ if GetCurrentKeyBoardFocus()==box then box:ClearFocus() end
+ box:Hide();box:SetText('')
+ self.preview:Show()
+ if canType(self) then self.typeButton:Show() end
+end
+function P:BeginPhysicalTyping()
+ if GetCurrentKeyBoardFocus() or not self.typeButton or not canType(self) then return end
+ self:NoteInput(false)
+ local command=self:VoiceDestination()
+ if not command or self.InvalidDraft(self:GetText()) or self:HasVoiceRecord(self:GetText()) then return end
+ local box,m=self.typeBox,self.model
+ self.physicalTyping={model=m,text=m.text,command=command,channel=self:ChannelIdentity(command)}
+ self.repeatAction=nil;self.routeConfirm=nil
+ self.typeButton:Hide();self.preview:Hide()
+ box:SetText(m.text);box:Show()
+ if not GetCurrentKeyBoardFocus() and sameDraft(self,self.physicalTyping) then box:SetFocus() end
+ if GetCurrentKeyBoardFocus()~=box then self:EndPhysicalTyping();return end
+ if box.SetCursorPosition then box:SetCursorPosition(m.pos or #m.text) end
+end
+local function buildPhysicalTyping(p,f)
+ local button=p.NewFrame('Button',nil,f)
+ p.typeButton=button
+ button:SetPoint('TOPLEFT',22,-57);button:SetSize(736,100);button:Hide()
+ button:SetScript('OnClick',function() p:BeginPhysicalTyping() end)
+ local hover=button:CreateTexture(nil,'OVERLAY')
+ hover:SetPoint('BOTTOMLEFT',6,0);hover:SetSize(724,2);hover:SetColorTexture(.5,.9,.81,1);hover:Hide()
+ button:SetScript('OnEnter',function() hover:Show() end)
+ button:SetScript('OnLeave',function() hover:Hide() end)
+ local box=p.NewFrame('EditBox',nil,f)
+ p.typeBox=box
+ box:SetAutoFocus(false);box:Hide();box:EnableMouse(true)
+ box:SetPoint('TOPLEFT',32,-84);box:SetSize(716,42)
+ box:SetFont('Fonts\\FRIZQT__.TTF',18,'OUTLINE');box:SetTextColor(1,.98,.90)
+ local rule=box:CreateTexture(nil,'ARTWORK')
+ rule:SetPoint('BOTTOMLEFT');rule:SetSize(716,2);rule:SetColorTexture(.5,.9,.81,1)
+ local title=label(box,'Keyboard     /     Edit message',15)
+ title:SetPoint('BOTTOMLEFT',box,'TOPLEFT',0,2);title:SetTextColor(1,.82,.43)
+ local tip=label(box,'Enter to review     •     Click Send when ready     •     Esc to close and keep your draft',14)
+ tip:SetPoint('TOPLEFT',box,'BOTTOMLEFT',0,-6);tip:SetTextColor(.85,.9,.96)
+ box:SetScript('OnTextChanged',function(input,user)
+  if not user then return end
+  local s=p.physicalTyping
+  if GetCurrentKeyBoardFocus()~=input or not sameDraft(p,s) then p:EndPhysicalTyping();return end
+  local value=input:GetText()
+  if value==s.text then return end
+  if p.InvalidDraft(value) or p:HasVoiceRecord(value) or not s.model:Replace(value,0,#s.text) then
+   input:SetText(s.text)
+   if input.SetCursorPosition then input:SetCursorPosition(s.model.pos or #s.text) end
+   p:VoiceChannelNotice('Edit skipped. Use one line within the message limit, without pipes or voice codes.')
+   return
+  end
+  s.text=value;syncCaret(input,s.model)
+  s.model.retryVoice=nil;p.routeConfirm=nil
+  p:Refresh()
+ end)
+ box:SetScript('OnEditFocusLost',function() p:EndPhysicalTyping() end)
+ box:SetScript('OnEnterPressed',function() p:EndPhysicalTyping() end)
+ box:SetScript('OnEscapePressed',function() if p.physicalTyping then p:Close() end end)
+ box:SetScript('OnHide',function() p:EndPhysicalTyping() end)
+end
 function P:BuildUI()
  if self.frame then return end
  local f=self.NewFrame('Frame','PadChatKeyboard',UIParent);self.frame=f
@@ -751,6 +839,7 @@ function P:BuildUI()
  self.closeButton.fill,self.closeButton.text=closeFill,closeText
  self.closeButton:SetScript('OnClick',function() P:Close() end)
  self.preview=label(f,'',18);self.preview:SetPoint('TOPLEFT',30,-56);self.preview:SetSize(720,102);self.preview:SetJustifyH('LEFT')
+ buildPhysicalTyping(self,f)
  self.draftBorder={}
  for i,bounds in ipairs({{18,54,744,2},{18,158,744,2},{18,54,2,106},{760,54,2,106}}) do
   local edge=f:CreateTexture(nil,'OVERLAY')
@@ -827,6 +916,7 @@ function P:BuildUI()
   local b=self.NewFrame('Button','PadChatAction'..key);b:RegisterForClicks('AnyDown','AnyUp')
   b:SetScript('OnClick',function(button,_,down)
    if not P.open then return end
+   P:NoteInput(true)
    if key=='PAD1' and inheritedConfirm(P,not down) then button.pressed=nil;return end
    if P.openingRelease==key then
     if not down then P.openingRelease=nil end
@@ -886,6 +976,7 @@ function P:BuildUI()
  if f.EnableGamePadStick then
   f:EnableGamePadStick(true)
   f:SetScript('OnGamePadStick',function(_,stick,x,y)
+   if x and y and x*x+y*y>.25 then P:NoteInput(true) end
    if stick=='Left' or stick=='Movement' then
     P.leftEventAt=GetTime();routeStick(x,y)
    elseif stick=='Right' or stick=='Camera' then
@@ -1090,6 +1181,7 @@ local keyTips={
 }
 function P:Refresh()
  if not self.frame then return end
+ if self.physicalTyping and not sameDraft(self,self.physicalTyping) then self:EndPhysicalTyping() end
  for _,edge in ipairs(self.draftBorder or {}) do edge:Hide() end
  if self.topKey=='cursor' and (not self.caret or self.caret.model~=self.model or self.caret.text~=self.model.text) then self.topKey=nil end
  if (self.topKey=='draft' or self.topKey=='cursor') and not hasDraft(self) then self.topKey=nil end
@@ -1104,7 +1196,10 @@ function P:Refresh()
    if self.topKey=='channels' then self.topKey=nil end
   end
  end
- if self.invitePicking and self.partyPicker then self:DrawPartyPicker();return end
+ if self.invitePicking and self.partyPicker then
+  if self.typeButton then self.typeButton:Hide() end
+  self:DrawPartyPicker();return
+ end
  local search=self.searchField
  if self.inviteReady and not search and self:GetText()~=self.inviteExact and not (self.inviteBattleNet and self:GetText()==self.inviteBattleNet.draft) then
   self.inviteReady=nil;self.inviteExact=nil;self.inviteBattleNet=nil
@@ -1130,6 +1225,10 @@ function P:Refresh()
  local words=self:GetText()
  if self.voiceDraft and words~=self.voiceDraft.before then self.voiceDraft.cancelled=true end
  local prompt=search and 'Type your search' or 'Type a message'
+ if self.typeButton and canType(self) then
+  if not self.physicalTyping then self.typeButton:Show() end
+  if not self:PadHints() then prompt=talk and 'Click here to type, use the keys below' or 'Click here to type or use the keys below' end
+ elseif self.typeButton then self.typeButton:Hide() end
  self.preview:SetText(words=='' and (prompt..(talk and ' or hold '..talk..' to dictate.' or '.')) or self.model.editor and self.model:Preview() or words)
  if words=='' then self.preview:SetTextColor(.72,.82,.92) else self.preview:SetTextColor(1,.98,.90) end
  self.keyboardHint:SetText(search and 'Apply fills the field. Choose Search in WoW when ready.'
@@ -1174,7 +1273,7 @@ function P:Refresh()
   self.model.completion,self.model.matchCount=self:AuctionPrediction(words)
  end
  if self.model.auction then
-  self.channel:SetText(search.market and 'Market  /  Search' or 'Auction House  /  Search')
+  self.channel:SetText(search.market and 'Auction House  /  Market' or 'Auction House  /  WoW search')
   local apply=search.market and 'Search' or 'Apply'
   self.hint2:SetText((sony and 'L1  Bags      R1  Results      Circle  Back' or 'LB  Bags      RB  Results      B  Back')..'      '..shortcut(apply))
  elseif search and search.number and search.number.owner then
@@ -1223,19 +1322,19 @@ function P:Refresh()
    or recipes[1] and 'Closest match    '..recipes[1].name or 'No matches. Try a shorter name.')
  elseif self.model.auction and not self.tool then
   local key=rows[self.model.row] and rows[self.model.row][self.model.col]
-  local tip=not self.topKey and key and key.action=='ahWheel' and ('Hold '..(sony and 'Circle' or 'B')..' to open the wheel from a list or keyboard.')
+  local tip=not self.topKey and key and key.action=='ahWheel' and (self:PadHints() and ('Hold '..(sony and 'Circle' or 'B')..' to open the wheel from a list or keyboard.') or 'Click Auction wheel for Recipes, Sales, Recent and Bags.')
   local nextStep=search.market and 'Search shows prices here.' or 'Apply fills the box. Then choose Search in WoW.'
   if words=='' then
    if search.market then
     local prompt=talk and 'Type an item or hold '..talk..' to dictate.' or 'Type an item or recipe name.'
-    self.preview:SetText(prompt..'\n'..(sony and 'X' or 'A')..' on Auction wheel opens Recipes, Sales and more.')
+    self.preview:SetText(prompt..'\n'..(self:PadHints() and (sony and 'X' or 'A')..' on Auction wheel opens Recipes, Sales and more.' or 'Click Auction wheel for Recipes, Sales, Recent and Bags.'))
    else self.preview:SetText(tip and ('|cffffd46a'..key.label..'|r\n'..tip) or (talk and 'Type an item or hold '..talk..' to dictate.' or 'Type an item or recipe name.')) end
   end
   local match=self.model.completion
   local caption=match and (#match<=42 and match or 'Choose an item name')
   self.keyboardHint:SetText(key and key.action=='findRecipes' and 'Find this text in your professions. No auction search.'
-   or key and key.action=='ahMarket' and "Keep your text. Choose Apply next to fill WoW's search box."
-   or caption and ((sony and 'Hold Triangle' or 'Hold Y')..'  Matches     /     '..caption)
+   or key and key.action=='ahMarket' and (search.market and "Keep your text. Choose Apply next to fill WoW's search box." or 'Keep your text. Choose Search in Market to see prices.')
+   or caption and self:PadHints() and ((sony and 'Hold Triangle' or 'Hold Y')..'  Matches     /     '..caption)
    or (words~='' and tip) or nextStep)
  end
  if search and search.kind=='recipient' then
@@ -1389,11 +1488,36 @@ function P:Refresh()
    self.keyboardHint:SetText(enough and 'Retry voice adds the missed words to this draft. Nothing is sent.' or 'Shorten your draft, then choose Retry voice.')
   end
   if not self.tool then self:DrawTopFocus() end
+  if not self.tool and not self:PadHints() and not self.topKey then
+   if self.model.fix then
+    self.hint2:SetText('Click a suggestion or use the on-screen keys.')
+   elseif self.model.auction and not filter then
+    self.hint:SetText(self.model.showMarket and 'Click the on-screen keys to edit. Switching views keeps your text.' or 'Click the on-screen keys to edit your search.')
+    self.hint2:SetText(search.market and 'Click Search to see prices, or WoW search to switch views.' or
+     (self.model.showMarket and 'Click Apply to fill the Buy search box, or Market to compare prices here.' or 'Click Apply to fill the search box.'))
+   elseif search then
+    self.hint:SetText('Click the on-screen keys to edit the field.')
+    self.hint2:SetText('Use the highlighted action to finish, or click Close to cancel.')
+   elseif self.inviteReady then
+    self.hint:SetText('Check the player name before clicking Send.')
+    self.hint2:SetText('Click Close to leave without inviting.')
+   else
+    self.hint:SetText(self.physicalTyping and 'Type or paste one line. Press Enter to review it.' or
+     self.typeButton:IsShown() and 'Click the message to type. Click the channel above to change who receives it.' or 'Click the on-screen keys to edit your message.')
+    self.hint2:SetText('Click Send when ready. Esc or Close keeps your draft.')
+    if not self.bagLinks and not retry and not self.model.voiceUndo and not (self.model.contactAction and self.model.contactAction.action=='fromChat') then
+     local private=self.displayRoute and (self.displayRoute:match('^/w ') or self.displayRoute:match('^/bnw '))
+     self.keyboardHint:SetText(private and 'Whisper ready. Check the name above before sending.' or
+      (talk and not self.physicalTyping and 'Hold '..talk..' to dictate.     ' or '')..#words..' / 220 bytes')
+    end
+   end
+  end
   local target=not self.topKey and not self.tool and not search and not self.model.fix and self.model.row==5 and self.model.col==5 and not self.invitePicking and self.sendButton:GetName() or self.buttons.PAD1:GetName()
   if self.open and not (search and search.auction) then bindCross(self,target) end
  end
 end
 function P:Open(searchBox,fromToggle,headingMark)
+ if self.NativeMenuOpen and self:NativeMenuOpen() then return end
  if self.bankOpen and self.EndBankAssist then self:EndBankAssist() end
  if self:TradeActive() then
   if self.ReviewTrade and self:ReviewTrade() then return end
@@ -1640,6 +1764,7 @@ function P:Open(searchBox,fromToggle,headingMark)
  end
 end
 function P:ReleaseKeyboardInput(rechecking)
+ self:EndPhysicalTyping()
  local ownedBindings=self.keyboardBindingsActive
  self.keyboardBindingsActive=nil
  if self.browseInput and (self.browseKeys or self.browseInput:IsShown()) then
@@ -1722,6 +1847,7 @@ function P:AuctionChat()
 end
 function P:Act(action)
  if not self.open or InCombatLockdown() then return end
+ self:EndPhysicalTyping()
  if self.recipePanel and GetCurrentKeyBoardFocus()==self.recipePanel.recipeInput then
   self.recipePanel.recipeInput:ClearFocus()
  end
@@ -1905,6 +2031,11 @@ function P:PrepareSend()
  self.justSent=false;self.bnKeyboardSend=nil;self.keyboardDispatch=nil
  if InCombatLockdown() then return end
  self.sendButton:SetAttribute('macrotext','')
+ if self.physicalTyping then
+  local valid=sameDraft(self,self.physicalTyping) and self.typeBox:GetText()==self:GetText()
+  self:EndPhysicalTyping()
+  if not valid then return end
+ end
  if self.model and self.model.fix or self:KeyboardSendInterrupted() or inheritedConfirm(self,true) then return end
  -- Options / Start is normally Send. At the title, Cross / A alone
  -- selects the highlighted control. Disarm even a previously prepared send.
@@ -2073,6 +2204,10 @@ function P:DrawPartyPicker()
  f.filter.text:SetText((sony and 'Triangle' or 'Y')..(self.inviteOnly and '    Show everyone' or '    Available only'))
  f.back.text:SetText(sony and 'Circle    Back' or 'B    Back')
  f.prev.text:SetText(sony and 'L1' or 'LB');f.next.text:SetText(sony and 'R1' or 'RB')
+ if not self:PadHints() then
+  f.filter.text:SetText(self.inviteOnly and 'Show everyone' or 'Available only')
+  f.back.text:SetText('Back');f.prev.text:SetText('<');f.next.text:SetText('>')
+ end
  for _,b in ipairs({f.filter,f.back,f.prev,f.next}) do paint(b.bg,skin[2]) end
  if pages>1 then
   f.page:SetText(page..' / '..pages);f.prev:Show();f.next:Show()
@@ -2107,6 +2242,7 @@ function P:DrawPartyPicker()
  if self.TrimPicker then self:TrimPicker(f,wow) end
  local selected=rows[self.inviteIndex]
  f.help:SetText(selected and ('D-pad / stick    Move'..(not selected.reason and (sony and '      Cross    Select' or '      A    Select') or '')) or '')
+ if not self:PadHints() then f.help:SetText('Click a player     Scroll to move') end
  f.note:SetText(self.inviteFeedback or (selected and (selected.reason and 'Select an available player to prepare an invitation.' or 'Select a player, then review and send the invitation.') or ''))
 end
 function P:ChooseInvite()

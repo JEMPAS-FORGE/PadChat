@@ -23,11 +23,26 @@ function P:InitMinimapButton()
  icon:SetTexture('Interface\\AddOns\\PadChat\\PadChatIconWarcraft');b.icon=icon
  -- The stock tracking border keeps the button readable beside other add-ons.
  local border=b:CreateTexture(nil,'OVERLAY');border:SetSize(54,54);border:SetPoint('TOPLEFT',-1,1);border:SetTexture('Interface\\Minimap\\MiniMap-TrackingBorder')
- b:SetScript('OnClick',function() if not self.minimapDragged then self:ShowOptions() end;self.minimapDragged=false end)
+ b:SetScript('OnClick',function(_,button)
+  if self.minimapDragged then self.minimapDragged=false;return end
+  self:NoteInput(false)
+  if button=='RightButton' then PadChat_Toggle() else self:ShowOptions() end
+ end)
  b:SetScript('OnEnter',function()
   if GameTooltip then GameTooltip:SetOwner(b,'ANCHOR_LEFT');GameTooltip:AddLine('PadChat')
    if self.batteryLabel then GameTooltip:AddLine('Controller battery: '..self.batteryLabel,1,.86,.51) end
-   GameTooltip:AddLine('Click: Options and voice settings',1,1,1);GameTooltip:AddLine('Drag: move around the minimap',1,1,1);GameTooltip:Show() end
+   if self:PadHints() then
+    local _,pad=self:BindingDescription(self:ControllerBindingMode())
+    GameTooltip:AddLine(pad=='None' and 'Choose an opening shortcut in Controls' or pad..'   Open or close PadChat',1,1,1)
+    GameTooltip:AddLine('Choose Options on the PadChat keyboard for settings',1,1,1)
+   else
+    GameTooltip:AddLine('Left-click for settings',1,1,1)
+    GameTooltip:AddLine('Right-click to open or close PadChat',1,1,1)
+    local key=self.db.bindings.keyboard
+    if key and key~='NONE' then GameTooltip:AddLine(key:gsub('%-',' + ')..'   Open or close PadChat',1,1,1) end
+    GameTooltip:AddLine('Drag to move around the minimap',1,1,1)
+   end
+   GameTooltip:Show() end
  end)
  b:SetScript('OnLeave',function() if GameTooltip then GameTooltip:Hide() end end)
  b:SetScript('OnDragStart',function()

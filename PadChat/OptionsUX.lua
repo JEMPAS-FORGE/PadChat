@@ -88,7 +88,9 @@ function P:ShortcutHint(b)
  if self.uxPage~='Controls' then return self.uxDefaultHint or genericHint end
  if b==self.bindController and self.comboFeedback then return self.comboFeedback end
  if b==self.voiceDevice then return 'Choose the controller for voice and tap-to-cycle. Save & reload to apply. A specific choice waits for that type and never switches to another.' end
- if not b or not b.bindingRow then return genericHint end
+ if not b or not b.bindingRow then
+  return self:PadHints() and genericHint or 'Click a shortcut in the Keyboard / mouse column to change it. Choose Save & reload UI to apply.'
+ end
  local row=b.bindingRow
  local key,pad,mod=self[row[1]],self[row[2]],self[row[3]]
  local k,p,m=key.text:GetText(),pad.text:GetText(),mod.text:GetText()
@@ -96,7 +98,19 @@ function P:ShortcutHint(b)
  local gamepad=p=='None' and 'No controller button assigned.' or p=='Automatic' and 'Automatic controller shortcut.' or
   ((m~='None' and 'Hold '..m..', then press ' or 'Press ')..p..'.')
  local tap=pad==self.voicePad and (self.pendingOptions.separateChannel and 'Hold to dictate. Tapping leaves your channel unchanged.' or 'Tap to switch channels. Hold to dictate.') or ''
+ if not self:PadHints() and b==key then
+  return action..'    /    '..k..'      Click to change the key or mouse button.'..(tap~='' and '\n'..tap or '')
+ end
  return action..'    /    '..gamepad..'    Keyboard or mouse: '..k..(tap~='' and '\n'..tap or '')
+end
+function P:SettingsInputHints()
+ local _,_,help=self:ControllerHelp()
+ self.uxFooter:SetText(self:PadHints() and 'D-pad to move     '..help or 'Click to select     Esc to go back')
+ -- Leave diagnostics, capture prompts and unsaved-change warnings intact.
+ if not self.uxModal and self.uxControls and self.uxHint and self.voiceInfo:GetText()==self.uxHint then
+  self.uxHint=self:ShortcutHint(self.uxControls[self.uxIndex])
+  self.voiceInfo:SetText(self.uxHint)
+ end
 end
 function P:UXHighlight()
  if self.PaintStudio and self.pendingAppearance then self:PaintStudio(self.pendingAppearance) end
@@ -162,10 +176,9 @@ function P:UXRefresh()
  self.autoSearch.text:SetText('Auction keyboard: '..(self:AuctionSearchOnClick() and 'On Search' or 'Manual'))
  self.nativeNav.text:SetText('WoW D-pad guides: '..(self.db.navPausedAfterBlock and 'Paused' or self.db.nativeNavOff and 'Off' or self.navFault and 'Paused' or self.navUnavailable and 'Unavailable' or 'On'))
  local dirty=self:UXDirty()
- local _,_,help=self:ControllerHelp()
  self.uxDirtyLabel:SetText(dirty and 'Unsaved changes' or 'Settings saved')
  self.voiceSave.text:SetText((dirty or self.db.voiceGuideStep==3) and 'Save & reload UI' or 'Reload UI')
- self.uxFooter:SetText('D-pad to move     '..help)
+ self:SettingsInputHints()
  if dirty then self.uxDirtyLabel:SetTextColor(1,.8,.37) else self.uxDirtyLabel:SetTextColor(.47,.94,.86) end
  local saved=self.db.voiceOptions
  local combo=deviceLabel(padNames[saved.pad] or 'None',mode)
@@ -481,7 +494,7 @@ function P:UXSetPage(page)
   Help='Test your microphone, recover missed words or change how PadChat opens at the Auction House.',
   Voice='Choose a microphone and how to send speech. Change your voice shortcut under Controls.',
  }
- self.uxDefaultHint=summaries[page] or genericHint
+ self.uxDefaultHint=summaries[page] or self:ShortcutHint(nil)
  self.voiceInfo:SetText(self.uxDefaultHint)
  self.uxHint=self.uxDefaultHint
 end
@@ -542,6 +555,7 @@ end
 local function privateDown(f,key)
  local pressed=P.settingsPress
  if not pressed or not menuKeys[key] or pressed[key] or InCombatLockdown() then return end
+ P:NoteInput(true)
  local ok,safe,panel=pcall(settingsPanel)
  if not ok or not safe then return end
  pressed[key]={page=P.uxPage,modal=P.uxModal,index=P.uxModal and P.uxModal.index or P.uxIndex,panel=panel}
@@ -643,6 +657,7 @@ function P:ReleaseUnusedControls()
  if route=='reload' and not self.reloadPrompt:IsShown() then ClearOverrideBindings(self.reloadPrompt) end
 end
 function P:ShowSettingsUX(page)
+ if self:NativeMenuOpen() then return end
  if self:TradeActive() or self:TransferVisible() then return end
  if self.reloadPrompt and self.reloadPrompt:IsShown() then return end
  if InCombatLockdown() then self:Print('Open Options outside combat.');return end
@@ -1001,7 +1016,8 @@ function P:BuildSettingsUX()
  for key,action in pairs({PADDUP='up',PADDDOWN='down',PADDLEFT='left',PADDRIGHT='right',PAD1='activate',PAD2='close',ESCAPE='close'}) do
   local b=self.NewFrame('Button','PadChatSettingsAction'..key);b:RegisterForClicks('AnyUp')
   b:SetScript('OnClick',function()
-   if self.optionBindingsActive and (not self:AuctionReturning() or self:SettingsAfterAuction()) then self:UXAction(action) end
+   self:NoteInput(key~='ESCAPE')
+   if self.optionBindingsActive and not self:NativeMenuOpen() and (not self:AuctionReturning() or self:SettingsAfterAuction()) then self:UXAction(action) end
   end)
   self.optionActions[key]=b
  end

@@ -8,8 +8,13 @@ end
 BINDING_NAME_PADCHAT_TOGGLE='Open / close controller keyboard'
 local owner=P.NewFrame('Frame')
 local toggle=P.NewFrame('Button','PadChatToggle');toggle:RegisterForClicks('AnyUp')
-toggle:SetScript('OnClick',function()
+toggle:SetScript('OnClick',function(_,button)
  if (P.searchField or P.open and P.openedTell) and GetTime()<(P.searchToggleUntil or 0) then return end
+ -- The two override bindings share this hidden button. Distinguish the
+ -- source even when WoW doesn't report an active-device transition.
+ if button=='RightButton' then P:NoteInput(false)
+ elseif button=='LeftButton' then P:NoteInput(true)
+ elseif P.hintPad==nil then P:NoteInput(false) end
  PadChat_Toggle()
 end)
 local noop=P.NewFrame('Button','PadChatShare');noop:RegisterForClicks('AnyDown','AnyUp')
@@ -28,6 +33,7 @@ chord:SetScript('OnClick',function(_,mouse,down)
  local focus=GetCurrentKeyBoardFocus()
  if focus and not P:IsWhisperEditor(focus) and not P:FindKeyboardField(focus) then return end
  P.openPrimaryDown=true;P.openingRelease=modifier
+ P:NoteInput(true)
  PadChat_Toggle()
 end)
 function P:ControllerBindingMode()
@@ -48,7 +54,7 @@ function P:ApplyOpenBindings()
  if InCombatLockdown() or (not self.tvActionFailed and self:DeferTradeBindings()) then return end
  ClearOverrideBindings(owner)
  if not P.db or P.tvActionFailed then return end
- if P.db.bindings.keyboard~='NONE' then SetOverrideBindingClick(owner,true,P.db.bindings.keyboard,toggle:GetName(),'LeftButton') end
+ if P.db.bindings.keyboard~='NONE' then SetOverrideBindingClick(owner,true,P.db.bindings.keyboard,toggle:GetName(),'RightButton') end
  local key=P.db.bindings.channelKey
  if key and key~='NONE' then SetOverrideBinding(owner,true,key,'PADCHAT_CHANNEL') end
  P:BridgeSlot(owner,12,toggle:GetName())
@@ -288,7 +294,7 @@ do
     or P.auctionClosedAt and GetTime()-P.auctionClosedAt<.25
   local active=not house and mgr and mgr.isUIFocused and not P.db.nativeNavOff and not P.db.navPausedAfterBlock
     and not P.addonNav and not P.tradeReturning and not P.tradeOpen
-    and not P.controllerHandoff and not visible(GameMenuFrame) and not visible(InspectFrame)
+    and not P.controllerHandoff and not P.nativeMenuActive and not visible(GameMenuFrame) and not visible(InspectFrame)
     and not visible(QuestFrame) and not visible(GossipFrame)
     and not visible(StaticPopup1) and not visible(StaticPopup2) and not visible(StaticPopup3) and not visible(StaticPopup4)
     and not P.navFault and not P.tvActionFailed and not P.padInactive and not P.open
@@ -597,7 +603,7 @@ function P:TraceCore(stage)
  local list=self.db.coreTransitions
  if type(list)~='table' or #list>32 then list={};self.db.coreTransitions=list end
  if #list>=32 then table.remove(list,1) end
- list[#list+1]={at=GetServerTime and GetServerTime() or 0,stage=stage,status=status,build='0.2.4-beta.3',
+ list[#list+1]={at=GetServerTime and GetServerTime() or 0,stage=stage,status=status,build='0.2.4-beta.4',
   owner=not clean and addonLabel(origin) or nil,
   auction=not not self.auctionOpen,keyboard=not not self.open}
 end
@@ -636,7 +642,36 @@ function P:CheckAuctionExit()
  -- Reuse only our own close path. No native clicks, focus changes or order retries.
  handlePadEvent(owner,'AUCTION_HOUSE_CLOSED')
 end
+local function yieldControls()
+ P.openDevice=nil;P.openPrimaryDown=true;P.openSearchBox=nil
+ P.slotPress=nil;P.tellOpeningPress=nil;P.openingRelease=nil
+ if P.voiceField then P.voiceField.cancelled=true end
+ if P.voiceDraft or P.voiceField or P.directVoiceToken or P.directVoicePending or P.voiceProbeToken
+  or P.pttBox and P.pttBox:IsShown() then P:AbortDirectVoice() end
+ if P.addonNav then P:StopAddonNavigation() end
+ if P.bankBound or P.bankPressed then P:EndBankAssist() end
+ if P.reloadPrompt and P.reloadPrompt:IsShown() then P.reloadPrompt:Hide() end
+ if P.optionsFrame and P.optionsFrame:IsShown() then
+  P.parkSettings=true
+  P.optionsFrame:Hide()
+  P.parkSettings=nil
+ end
+ if P:HasNumberOverride() then P:EndNumberAdjust() end
+ if P.open then P:Close() end
+ if not InCombatLockdown() and P.ReleaseUnusedControls then pcall(P.ReleaseUnusedControls,P) end
+end
 owner:SetScript('OnUpdate',function(_,dt)
+ if P.db and not P.conflictingAddon then
+  local menu=P:NativeMenuOpen()
+  if menu and not P.nativeMenuActive then
+   P.nativeMenuActive=true
+   yieldControls()
+  elseif not menu and P.nativeMenuActive then
+   P.nativeMenuActive=nil
+   P.checkCrossAt=GetTime()+.15
+  end
+ end
+ if P.hintsDirty then P:RefreshInputHints() end
  if P.auctionOpen then P:CheckAuctionExit() end
  if P.checkCrossAt and GetTime()>=P.checkCrossAt and not InCombatLockdown() and not P.auctionOpen then
   P.checkCrossAt=nil
@@ -701,7 +736,7 @@ owner:SetScript('OnUpdate',function(_,dt)
   if P.slotPress and (not next(P.slotPress) or not P:StudioReady()) then P.slotPress=nil end
   if returning and P:HasNumberOverride() and not InCombatLockdown() then P:EndNumberAdjust()
   elseif P.PollNumberAdjust and not returning then P:PollNumberAdjust() end
-  if not P.tvActionFailed and not P:AuctionInputPaused() then P:PollOpeningChord(dt) end
+  if not P.nativeMenuActive and not P.tvActionFailed and not P:AuctionInputPaused() then P:PollOpeningChord(dt) end
  end
  -- Release the hidden edit box if its companion disappears mid-handoff.
  if P.directVoiceDeadline and GetTime()>P.directVoiceDeadline then P:AbortDirectVoice() end
@@ -831,7 +866,7 @@ local function recordControllerBlock(addon,action,event)
  local ok,panel=pcall(panelSnapshot)
  local sourceOK,source=pcall(blockSource)
  lastReportTime=now
- lastReported={build='0.2.4-beta.3',at=GetServerTime and GetServerTime() or 0,owner=ownerLabel,
+ lastReported={build='0.2.4-beta.4',at=GetServerTime and GetServerTime() or 0,owner=ownerLabel,
   kind=kind,visible=panels,source=sourceOK and source or nil,coreOwner=coreOrigin and addonLabel(coreOrigin) or nil,
   overrides=not not P.keyboardBindingsActive,guides=not not P.navUsed,
   context=context,count=1,panel=ok and panel or 'unavailable',coreBefore=coreStatus,
@@ -873,7 +908,11 @@ SLASH_PADCHAT1='/padchat';SLASH_PADCHAT2='/pc'
 SlashCmdList.PADCHAT=function(text)
  if P.conflictingAddon then P:Print('Disable older ControllerKeyboard add-ons and restart WoW.');return end
  C_Timer.After(0,function()
-  if text=='log off' or text=='log on' then
+  if text=='release' then
+   if InCombatLockdown() then P:Print('Wait until combat ends, then type /pc release.');return end
+   yieldControls()
+   P:Print('PadChat released temporary controls. Your saved shortcuts are unchanged.')
+  elseif text=='log off' or text=='log on' then
    local enabled=text=='log on'
    P.db.detailDisabled=not enabled
    if not enabled then P.recentSteps=nil;P.db.blockSteps=nil end
@@ -881,6 +920,10 @@ SlashCmdList.PADCHAT=function(text)
    else P:Print('Could not verify WoW logging. Use /console taintLog '..(enabled and '2' or '0')..' when safe.') end
   elseif text=='voice' then P:ShowVoiceOptions()
   elseif text=='options' or text=='settings' then P:ShowOptions()
+  elseif text=='type' then
+   if GetCurrentKeyBoardFocus() then return end
+   if not P.open then P:Open(nil,true) end
+   if P.open then P:BeginPhysicalTyping() end
   elseif text=='search' then P:OpenSearch()
   elseif text=='battery' and P.UpdateBattery then P:UpdateBattery();P:Print('Controller battery: %s',P.batteryLabel)
   elseif text=='bindings' then
@@ -1240,9 +1283,15 @@ handlePadEvent=function(_,event,addon,blockedFunction,spellID)
   if issecretvalue and issecretvalue(addon) or addon~=name then return end
  end
  if event=='GLOBAL_MOUSE_DOWN' or event=='GLOBAL_MOUSE_UP' then
+  if event=='GLOBAL_MOUSE_DOWN' then P:NoteInput(false) end
+  if event=='GLOBAL_MOUSE_DOWN' and P.physicalTyping and P.typeBox.IsMouseOver and not P.typeBox:IsMouseOver() then
+   P:EndPhysicalTyping()
+  end
   headerPress=nil;mousePress(event,addon);return
  end
  if event=='GAME_PAD_ACTIVE_CHANGED' then
+  if type(addon)=='boolean' then P:NoteInput(addon) end
+  if addon==true then P:EndPhysicalTyping() end
   -- The mouse-down that switched input may already have arrived. Keep
   -- that first click, but discard edges belonging to the previous device.
   if addon==false then crossBox,crossDown=nil,nil
@@ -1251,6 +1300,7 @@ handlePadEvent=function(_,event,addon,blockedFunction,spellID)
  elseif event=='AUCTION_HOUSE_SHOW' or event=='AUCTION_HOUSE_CLOSED' or event=='PLAYER_LEAVING_WORLD'
   or event=='GAME_PAD_DISCONNECTED' or event=='GAME_PAD_CONNECTED' or event=='PLAYER_REGEN_DISABLED'
   or event=='TRADE_SHOW' or event=='TRADE_CLOSED' then
+  if event=='GAME_PAD_DISCONNECTED' then P:NoteInput(false) end
   resetSearchPress()
   cancelPanelPresses()
  end
@@ -1450,7 +1500,7 @@ handlePadEvent=function(_,event,addon,blockedFunction,spellID)
   if P.nativeIsolation then P.db.controllerBlockSeen=true;trace('native-isolation') end
   if not P.db.detailDisabled then trace(setDetail(true) and 'detail-on' or 'detail-unverified') end
  elseif event=='PLAYER_LOGIN' then
-  trace('login');P:TraceCore('login');P.db.diagnosticBuild='0.2.4-beta.3'
+  trace('login');P:TraceCore('login');P.db.diagnosticBuild='0.2.4-beta.4'
   local loaded=C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
   if loaded and (loaded('ControllerKeyboard') or loaded('ControllerKeyboardTouchpad')) then
    P.conflictingAddon=true;P:Print('Disable ControllerKeyboard and ControllerKeyboardTouchpad, then restart WoW to use PadChat.');return
@@ -1548,7 +1598,7 @@ handlePadEvent=function(_,event,addon,blockedFunction,spellID)
    if not P.firstBlockRecorded and not P.db.detailDisabled then
     P.firstBlockRecorded=true
     local sampled,snapshot=pcall(panelSnapshot)
-    appendTrace('firstBlocks',{at=GetServerTime and GetServerTime() or 0,build='0.2.4-beta.3',
+    appendTrace('firstBlocks',{at=GetServerTime and GetServerTime() or 0,build='0.2.4-beta.4',
      panel=sampled and snapshot or 'unavailable',action=label,source=source,auction=not not P.auctionOpen,keyboard=not not P.open,
      private=not not P.browseKeys,overrides=not not P.keyboardBindingsActive,sending=not not P.directChatSending,
      route=P.auctionRoute,filled=not not P.auctionFilled,previous=P.previousAuctionRoute,
@@ -1566,7 +1616,7 @@ handlePadEvent=function(_,event,addon,blockedFunction,spellID)
    appendTrace('blockedHistory',{at=GetServerTime and GetServerTime() or 0,action=label,source=source,
     sending=not not P.directChatSending,
     context=P.auctionOpen and 'auction open' or P.auctionClosedAt and GetTime()-P.auctionClosedAt<=3 and 'auction exit' or 'other',
-    paused=P.tvActionFailed==true,scope=scoped and 'auction' or nil,build='0.2.4-beta.3'},24)
+    paused=P.tvActionFailed==true,scope=scoped and 'auction' or nil,build='0.2.4-beta.4'},24)
   end
   -- Later errors go to history without displacing the first cause of a pause.
   if P.tvActionFailed then return end

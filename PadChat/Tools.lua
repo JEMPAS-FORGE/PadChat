@@ -387,6 +387,26 @@ function P:DrawTools()
  end
  self:ToolHints(t)
  if not t.wheel then self:DrawTopFocus() end
+ if not self:PadHints() and not t.order then
+  local choice=t.items[t.index]
+  if t.wheel then
+   local dial=self.channelDial
+   local guide=t.addonWheel and 'Click an addon to open it.' or t.auctionWheel and 'Click a section to open it.' or 'Click a channel to select it.'
+   if t.addonWheel and t.addonWheel.pages>1 then guide=guide..'   Scroll to change pages.' end
+   self.hint2:SetText(guide)
+   if dial and dial.session==t then
+    dial.help:SetText(t.addonWheel and self.hint:GetText()..'\n'..guide or t.auctionWheel and guide..'   '..choice.hint or guide)
+   end
+  elseif not t.auction then
+   self.hint2:SetText(#t.items>(t.pageSize or 10) and 'Click to select     Scroll to change pages' or 'Click to select')
+   if t.title=='Edit draft' then self.keyboardHint:SetText('Click the message area on the keyboard to edit your draft.') end
+  elseif t.auction=='ahClear' then
+   self.hint:SetText('Click Keep list to go back or Clear list to remove your plans.')
+  elseif t.auction=='ahList' or t.auction=='ahResults' or t.auction=='ahMatches' or t.auction=='ahFind' or t.auction=='ahGuide' or t.auction=='ahRecent' or t.auction=='ahBags' then
+   self.hint:SetText(t.empty and 'No items available.' or 'Click a row to select it.')
+   self.hint2:SetText(#t.items>(t.pageSize or 5) and 'Use the mouse wheel to change pages.' or '')
+  end
+ end
 end
 -- Use the same artwork as the backpack. Keep every denomination visible
 -- and keep all calculations, comparisons and order checks in integer copper.
@@ -780,7 +800,7 @@ function P:ToolHints(t)
    if edit then self.searchField.lastCraft=row.recipeID else self.searchField.lastMaterial=row.item end
    if t.prefs and row.item and not row.orderRecord then t.prefs.resumeItem=row.item end
   end
-  self.channel:SetText(self.searchField.market and 'Market  /  Shopping List' or 'WoW  /  Shopping List')
+  self.channel:SetText('Auction House  /  Shopping List')
   marketColumns(self,'',edit and 'Profession' or 'Have / Need',edit and 'Crafts' or 'Missing')
   shoppingTabs(self,edit)
   local progress=not edit and self:ShoppingProgress(t)
@@ -853,9 +873,9 @@ function P:ToolHints(t)
    if self.searchField.market then
     local job=self.searchField.job
     local query=job and short(job.text,36) or 'Search'
-    self.channel:SetText('Market  /  Prices')
+    self.channel:SetText('Auction House  /  Prices')
     if job and job.comparison and not t.empty and choice.minimum then
-     self.channel:SetText('Market  /  Compare')
+     self.channel:SetText('Auction House  /  Compare')
      local rate,assumed=self:RecipeHouse()
      local unit=choice.minimum
      local net=unit-(math.floor(unit/100)*rate+math.floor((unit%100)*rate/100))
@@ -908,7 +928,7 @@ function P:ToolHints(t)
    end
    marketSummary(self,choice.result,choice.label,(choice.quantity or '?')..' available','Lowest listed price',auctionPrice(choice))
   elseif t.auction=='ahBags' or t.auction=='ahRecent' then
-   self.channel:SetText((self.searchField.market and 'Market  /  ' or 'Auction House  /  ')..(t.auction=='ahBags' and 'Bags' or 'Recent'))
+   self.channel:SetText('Auction House  /  '..(t.auction=='ahBags' and 'Bags' or 'Recent'))
    if choice.detail and not t.empty and t.auction=='ahRecent' then
     marketSummary(self,choice.result,choice.label,choice.detail,'Last listing',choice.seen or 'Search to check')
    else self.preview:SetText(t.empty and t.items[t.index].label or '|cffffd46a'..short(t.items[t.index].label,54)..(self.searchField.market and '|r' or '|r\nChoose to edit this name or fill Search directly.')) end
@@ -2496,7 +2516,7 @@ function P:MarketBack(f,job,nextID)
   self:AuctionList(t.auction,t)
  end
 end
--- Read the right edge only. No controller-discovery parent, template,
+-- Read geometry and artwork only. No controller-discovery parent, template,
 -- binding group or anchor relationship with a Blizzard window.
 local function marketAnchor(a)
  local last,right
@@ -2521,24 +2541,70 @@ local function tabPosition(p)
  local last=marketAnchor(a)
  if not last or not last.GetTop or not last:GetTop() then return end
  local scale=last:GetEffectiveScale()/UIParent:GetEffectiveScale()
+ local native=a.SellTab or a.AuctionsTab or a.Tabs and a.Tabs[2]
+ if native and native.IsForbidden and native:IsForbidden() then native=nil end
+ local s=native and native.GetEffectiveScale and native:GetEffectiveScale()/UIParent:GetEffectiveScale() or scale
+ local h=native and native.GetHeight and native:GetHeight()
+ local height=math.floor((h and h>=24 and h<=56 and h or 31)*s+.5)
+ local width=math.floor(94*s+.5)
  local x,y=last:GetRight()*scale+3,last:GetTop()*scale
- if x+95>UIParent:GetWidth() then x,y=a:GetLeft()*a:GetEffectiveScale()/UIParent:GetEffectiveScale()+8,y-36 end
- if y>=32 then return math.floor(x),math.floor(y) end
+ if x+width+1>UIParent:GetWidth() then x,y=a:GetLeft()*a:GetEffectiveScale()/UIParent:GetEffectiveScale()+8,y-height-5 end
+ if y>=height+1 and x>=0 and x+width<=UIParent:GetWidth() then return math.floor(x),math.floor(y),width,height,native end
+end
+-- Reuse the Buy page's idle Sell tab art when exposed by the client.
+-- The three textures are ours. Never reparent or rescript an AH control.
+local function tabArt(tab,native,w,h)
+ if not native then return false end
+ local parts={native.Left or native.LeftActive,native.Middle or native.MiddleActive,native.Right or native.RightActive}
+ local cap=math.floor(w*.23)
+ for i=1,3 do
+  local src=parts[i]
+  if not src or src.IsShown and not src:IsShown() then return false end
+  local dst=tab.slices[i]
+  local atlas=src.GetAtlas and src:GetAtlas()
+  if atlas and dst.SetAtlas then dst:SetAtlas(atlas,false)
+  elseif src.GetTexture and src:GetTexture() and src.GetTexCoord and dst.SetTexCoord then
+   dst:SetTexture(src:GetTexture());dst:SetTexCoord(src:GetTexCoord())
+  else return false end
+  dst:ClearAllPoints()
+  dst:SetPoint('TOPLEFT',i==1 and 0 or i==2 and cap or w-cap,0)
+  dst:SetSize(i==2 and w-2*cap or cap,h)
+ end
+ return true
+end
+local function sizeMarketTab(tab,w,h,native)
+ tab:SetSize(w,h)
+ local ok,matched=pcall(tabArt,tab,native,w,h)
+ local styled=ok and matched
+ for _,slice in ipairs(tab.slices) do if styled then slice:Show() else slice:Hide() end end
+ for _,part in ipairs(tab.trim) do if styled then part:Hide() else part:Show() end end
+ tab.caption:SetSize(w,h)
+ tab.caption:SetFont('Fonts\\FRIZQT__.TTF',math.max(10,math.floor(w*14/94+.5)),'OUTLINE')
+ tab.native,tab.tabWidth,tab.tabHeight,tab.matched=native,w,h,styled
 end
 function P:UpdateMarketTab()
- local x,y=tabPosition(self)
+ local x,y,w,h,native=tabPosition(self)
  local tab=self.marketTab
  if not x then if tab and tab:IsShown() then tab:Hide() end;return end
  if not tab then
   tab=self.NewFrame('Button',nil,UIParent);tab:Hide()
-  tab:SetSize(94,31);tab:SetFrameStrata('HIGH')
-  local rim=tab:CreateTexture(nil,'BACKGROUND');rim:SetAllPoints();rim:SetColorTexture(.74,.55,.23,1)
-  local fill=tab:CreateTexture(nil,'BORDER');fill:SetPoint('TOPLEFT',2,-2);fill:SetPoint('BOTTOMRIGHT',-2,2)
-  fill:SetColorTexture(.16,.08,.04,.99)
-  local label=toolText(tab,0,0,94,31,15,'CENTER');label:SetText('Market');label:SetTextColor(1,.85,.38)
+  tab:SetFrameStrata('HIGH')
+  tab.slices={};tab.trim={}
+  for i=1,3 do tab.slices[i]=tab:CreateTexture(nil,'BACKGROUND') end
+  local function layer(x,y,r,g,b)
+   local part=tab:CreateTexture(nil,'BACKGROUND',nil,#tab.trim)
+   part:SetPoint('TOPLEFT',x,0);part:SetPoint('BOTTOMRIGHT',-x,y)
+   part:SetColorTexture(r,g,b,1);tab.trim[#tab.trim+1]=part
+  end
+  layer(4,0,.13,.08,.04);layer(1,3,.13,.08,.04)
+  layer(5,1,.63,.46,.24);layer(2,4,.63,.46,.24)
+  layer(6,3,.19,.12,.08);layer(4,5,.19,.12,.08)
+  local label=toolText(tab,0,0,w,h,14,'CENTER');label:SetText('Market');label:SetTextColor(1,.82,0)
+  tab.caption=label
   tab:SetHighlightTexture('Interface\\Buttons\\UI-Panel-Button-Highlight')
   tab:SetScript('OnClick',function()
    if not tabPosition(self) then return end
+   self:NoteInput(false)
    local box=self:AuctionBrowseBox()
    local focus=GetCurrentKeyBoardFocus()
    if not box or focus and focus~=box or not self:AuctionPanelMatches(box) then return end
@@ -2546,6 +2612,7 @@ function P:UpdateMarketTab()
   end)
   self.marketTab=tab
  end
+ if tab.tabWidth~=w or tab.tabHeight~=h or tab.native~=native or not tab:IsShown() then sizeMarketTab(tab,w,h,native) end
  if x~=tab.x or y~=tab.y then
   tab:ClearAllPoints();tab:SetPoint('TOPLEFT',UIParent,'BOTTOMLEFT',x,y);tab.x=x;tab.y=y
  end
@@ -2708,7 +2775,7 @@ do
   local ready=o.state=='ready'
   local pending=o.state=='pending'
   self.toolHeader:Hide()
-  self.channel:SetText(ready and 'Market  /  Review' or 'Market  /  Order')
+  self.channel:SetText(ready and 'Auction House  /  Review' or 'Auction House  /  Order')
   marketSummary(self,o.art,o.name,o.job.stock or 'Required  '..o.job.required..'       In bags  '..(o.job.required-o.qty),
    ready and 'To buy' or 'Quantity',tostring(o.qty))
   local panel=self.quotePanel
@@ -5281,7 +5348,7 @@ local candidates={
    end
    if t.auction=='ahSummary' then
     local o=row.overview
-    self.channel:SetText('Market  /  Overview')
+    self.channel:SetText('Auction House  /  Overview')
     reportTabs(self,t)
     marketSummary(self,image(nil,133784),'Sales and purchases',o.detail,'Net gold change',o.balance)
     self.hint:SetText((ps and 'L1 / R1' or 'LB / RB')..' or '..pick..'  Period      Left / Right  Tabs      '..back..'  Back')
@@ -5291,7 +5358,7 @@ local candidates={
     return
    end
    if t.auction=='ahActive' or t.auction=='ahSell' then
-    self.channel:SetText('Market  /  '..reportNames[t.auction])
+    self.channel:SetText('Auction House  /  '..reportNames[t.auction])
     reportTabs(self,t)
     marketSummary(self,row.result,row.label,row.detail,row.caption,row.price)
     self.hint:SetText((row.query and self.searchField.market and pick..'  Compare     ' or '')..'Left / Right  Tabs      '..back..'  Back')
@@ -5307,7 +5374,7 @@ local candidates={
    if sales and totals.receipts>0 then
     fitMoney(self.channel,'30d received   '..coins(totals.received,' '),342)
     if clipped(self.channel,342) then self.channel:SetText('30d  '..coins(totals.received,'')) end
-   else self.channel:SetText('Market  /  '..(sales and 'Sales' or 'Purchases')) end
+   else self.channel:SetText('Auction House  /  '..(sales and 'Sales' or 'Purchases')) end
    reportTabs(self,t)
    self.hint:SetText((r and sales and pick..(r.cost and '  Review cost      ' or '  Set cost      ') or '')..'Left / Right  Tabs      '..back..'  Back')
    self.hint2:SetText(sales and 'Open your mailbox before collecting auction gold.' or 'Purchases from PadChat and auction mail.')
@@ -5431,6 +5498,71 @@ local candidates={
   b.seller=best
   return best
  end
+ -- Rankings can be redrawn while the mouse is down. Follow a recipe, never
+ -- a screen position or a translated name. Restored price rows can belong
+ -- to a previous copy of the book, so resolve the ID in the current one.
+ local function rankPick(p,btn)
+  local t,f=p.tool,p.searchField
+  local b,s=t and t.book,f and f.rank
+  if not b or b.edit or b.miss or not s or not s.complete or not s.best
+   or not btn.pick or s.best[btn.slot]~=btn.pick or not btn:IsShown()
+   or not p.recipePanel:IsShown() or not p.recipePanel.rank:IsShown()
+   or s.visit~=p.auctionVisit or s.house~=f.house or s.profession~=b.groups[b.group].name
+   or s.mode~=rankMode(b) or s.rate~=b.rate or p.tvActionFailed or p.auctionPaused
+   or p.order or f.recipeEdit or f.job and f.job.waiting or not marketOK(p,f) then return end
+  return btn.pick
+ end
+ local function jumpToPick(p,btn,press)
+  if not press or press.tool~=p.tool or press.field~=p.searchField or rankPick(p,btn)~=press.pick then return end
+  local box=p.recipePanel.recipeInput
+  if GetCurrentKeyBoardFocus()==box then
+   box:ClearFocus()
+   if GetCurrentKeyBoardFocus() or p.tool~=press.tool or p.searchField~=press.field or rankPick(p,btn)~=press.pick then return end
+  end
+  local b=press.tool.book
+  local function find(items)
+   for i,r in ipairs(items) do
+    if r.id==press.id and r.output==press.output then return i end
+   end
+  end
+  local all=find(b.groups[b.group].items)
+  if not all then return end
+  local pos=not b.previousTop and find(b.items)
+  if not pos then
+   if b.filter then b.filter=nil;table.remove(b.tabs,1) end
+   selectTab(b,1,press.id)
+   pos=all
+  end
+  p.topKey=nil;p.repeatAction=nil;p.model.stickBlocked=true
+  b.showTop=nil;b.slot=nil;b.row=pos;b.right=true
+  p:LoadBookSelection(press.tool)
+ end
+ local function rankButton(p,side,i)
+  local btn=p.NewFrame('Button',nil,side)
+  btn.slot=i;btn:SetPoint('TOPLEFT',4,-62-(i-1)*52);btn:SetSize(238,48)
+  local hover=btn:CreateTexture(nil,'HIGHLIGHT')
+  hover:SetAllPoints();hover:SetColorTexture(.42,.8,1,.16)
+  btn.mark=btn:CreateTexture(nil,'OVERLAY')
+  btn.mark:SetPoint('LEFT');btn.mark:SetSize(3,40);btn.mark:SetColorTexture(1,.8,.3,1)
+  btn:SetScript('OnEnter',function(b)
+   side.hover=b;side.note:SetText('Click to view ingredients')
+  end)
+  local function leave(b)
+   if side.hover==b then side.hover=nil;side.note:SetText(side.info or '') end
+   b.press=nil
+  end
+  btn:SetScript('OnLeave',leave);btn:SetScript('OnHide',leave)
+  btn:SetScript('OnMouseDown',function(b,key)
+   p:NoteInput(false)
+   local v=key=='LeftButton' and rankPick(p,b)
+   b.press=v and {pick=v,tool=p.tool,field=p.searchField,id=v.r.id,output=v.r.output} or nil
+  end)
+  btn:SetScript('OnClick',function(b,key)
+   local press=b.press;b.press=nil
+   if key=='LeftButton' then jumpToPick(p,b,press) end
+  end)
+  return btn
+ end
  local function rankPanel(p,t,panel)
   local s=p.searchField.rank
   if not p.searchField.market or not s then if panel.rank then panel.rank:Hide() end;return end
@@ -5485,13 +5617,14 @@ local candidates={
     local skill=toolText(side,10,86+(i-1)*52,95,21,14,'LEFT')
     skill:SetTextColor(.76,.84,.96)
     local value=toolText(side,10,86+(i-1)*52,225,21,15,'RIGHT')
-    value:SetTextColor(.53,1,.67);side.lines[i]={name,value,skill,percent}
+    value:SetTextColor(.53,1,.67);side.lines[i]={name,value,skill,percent,button=rankButton(p,side,i)}
    end
   end
   side:ClearAllPoints();side:SetPoint(onRight and 'LEFT' or 'RIGHT',p.frame,onRight and 'RIGHT' or 'LEFT',onRight and 10 or -10,0)
   fit(side.title,'Top 5 / '..rankings[mode].label,226)
   side.sub:SetText((mode=='roi' and 'Return on cost' or 'Sale margin')..'  •  '..t.book.rate..(t.book.assumed and '% assumed' or '% fee'))
-  side.note:SetText(info)
+  side.info=info
+  side.note:SetText(side.hover and not p:PadHints() and 'Click to view ingredients' or info)
   local ok,best=pcall(topSeller,t.book)
   if not ok then best=nil end
   side.seller:SetText(best and best.estimated and 'Top seller  /  Est. per day' or 'Your top seller  /  30 days')
@@ -5502,6 +5635,13 @@ local candidates={
   side.units:SetText(qty and (qty<.1 and '<0.1' or qty<10 and string.format('%.1f',qty):gsub('%.0$','') or tostring(math.floor(qty+.5))) or '')
   for i,line in ipairs(side.lines) do
    local v=results[i]
+   local btn=line.button
+   if btn.pick~=v then btn.press=nil end
+   btn.pick=v
+   if v and not t.book.edit then
+    if v.r.id==current(t.book).id then btn.mark:Show() else btn.mark:Hide() end
+    btn:Show()
+   else btn.press=nil;btn:Hide() end
    local percentage=v and marginLabel(mode=='roi' and v.roi or v.margin) or ''
    if v and mode=='roi' and v.roi>=100000 then percentage='>99k%' end
    local w=mode=='roi' and 82 or 58
@@ -6032,6 +6172,7 @@ local candidates={
   end)
   box:SetScript('OnEditFocusGained',function(input)
    if not p:RecipeInputActive() or not p:SearchFieldReady() or p:StudioModal() then input:ClearFocus();return end
+   p:NoteInput(false)
    p.topKey=nil;p.repeatAction=nil;p:DrawTools()
   end)
   box:SetScript('OnEditFocusLost',function()
@@ -6214,10 +6355,11 @@ local candidates={
   panel:Show()
   local mode=self:ControllerBindingMode()
   local ps=mode=='sony'
+  local pad=self:PadHints()
   local function paint(btn,text,on,accent)
    self:PaintKey(btn,on or (self.topKey and self.topKey==btn.action),accent);btn.text:SetText(text);btn:Show()
   end
-  self.channel:SetText(book.edit and 'Plan recipe' or self.searchField.market and 'Market  /  Recipes' or 'Auction House  /  Materials')
+  self.channel:SetText(book.edit and 'Plan recipe' or self.searchField.market and 'Auction House  /  Recipes' or 'Auction House  /  Materials')
   self.preview:SetText('')
   book.marketRank=self.searchField.rank
   local many=#book.groups>1
@@ -6246,7 +6388,7 @@ local candidates={
   elseif unknown then panel.next:SetTextColor(.87,.85,.76)
   else panel.next:SetTextColor(.65,1,.69) end
   local pinned=book.state.pins[r.id]
-  paint(panel.pin,glyph('PAD4','Triangle','Y')..(pinned and '  Unpin' or '  Pin'),false,pinned)
+  paint(panel.pin,(pad and glyph('PAD4','Triangle','Y')..'  ' or '')..(pinned and 'Unpin' or 'Pin'),false,pinned)
   local header=market and not book.edit
   local function topSlot(btn,x,w,y,h)
    y=y or (header and 61 or 102);h=h or (header and 34 or 40)
@@ -6262,13 +6404,14 @@ local candidates={
    panel.next:SetText('')
    local square=glyph('PAD3','Square','X')
    topSlot(panel.prof,6,238,105,40)
-   local prefix=many and (square..'   ') or ''
+   local prefix=many and pad and (square..'   ') or ''
    panel.prof.text:SetText(prefix..g.name..(many and '   >' or ''))
    if clipped(panel.prof.text,230) then fit(panel.prof.text,g.name,230,many and '   >' or '') end
    local keyboard=glyph('PAD1','Cross','A')..'  Type'
    local v=self.db.voiceOptions
    local speak=v and v.enabled and v.pad~='NONE'
    panel.hold:SetText(keyboard..(speak and '       Hold  '..square..'  Dictate' or ''))
+   if not pad then panel.hold:SetText('Click to type') end
    local query=book.miss or book.filter and book.filter.query or ''
    local box=panel.recipeInput
    local typing=GetCurrentKeyBoardFocus()==box
@@ -6318,8 +6461,8 @@ local candidates={
    else btn:Hide() end
   end
   if n>1 then
-   paint(panel.prev,ps and '< L2' or '< LT',false,not header)
-   paint(panel.forward,ps and 'R2 >' or 'RT >',false,not header)
+   paint(panel.prev,not pad and '<' or ps and '< L2' or '< LT',false,not header)
+   paint(panel.forward,not pad and '>' or ps and 'R2 >' or 'RT >',false,not header)
   else panel.prev:Hide();panel.forward:Hide() end
   if book.edit then
    panel.pin:Hide();panel.prof:Hide()
@@ -6381,6 +6524,7 @@ local candidates={
    if panel.rank then panel.rank:Hide() end
    panel.noMatch:Show()
    self.hint:SetText(glyph('PAD1','Cross','A')..'  Edit filter      '..glyph('PAD2','Circle','B')..'  Clear')
+   if not pad then self.hint:SetText('Click the filter to change it, or click Clear to show recipes.') end
    self.hint2:SetText('');self.keyboardHint:SetText('Filtering '..g.name)
    return
   end
@@ -6626,6 +6770,18 @@ local candidates={
    panel.priced:Hide()
    if r.profession and not book.edit then self.channel:SetText('Top 5  /  '..short(r.profession,19)) end
    fit(panel.left,book.previousTop and 'Previous picks' or 'Top 5 / '..rankings[rankMode(book)].label,headingWidth)
+  end
+  if not pad then
+   local top=panel.rank and panel.rank:IsShown() and panel.rank.lines[1].button:IsShown()
+   if book.edit then
+    self.hint:SetText('Click the quantity buttons to adjust crafts. Set 0 to remove the plan.')
+    self.hint2:SetText('Click Cancel to keep the previous quantity.')
+   else
+    self.hint:SetText(top and 'Click a recipe or a Top 5 item to view its ingredients.' or 'Click a recipe to view its ingredients.')
+    self.hint2:SetText(market and 'Click Search AH for listings. Right-click the ranking button for Top 5.' or 'Click an ingredient to fill Search.')
+    if pages then self.hint:SetText(self.hint:GetText()..'   Scroll to change pages.') end
+    if self.topKey=='recipeSearch' then self.keyboardHint:SetText('Click the filter and type a recipe name.') end
+   end
   end
  end
  -- The highlighted category and the category currently being browsed

@@ -29,6 +29,27 @@ function P:RefitPanels()
   elseif frame and frame.padchatFit then frame.padchatFit() end
  end
 end
+-- Input hints are session-only. The connected device still determines the
+-- glyph family, but connecting one never overrides a recent mouse click.
+function P:PadHints()
+ if self.hintPad~=nil then return self.hintPad end
+ return not self.padInactive and self:ControllerBindingMode()~=nil
+end
+function P:NoteInput(pad)
+ if self.hintPad==pad then return end
+ self.hintPad=pad
+ self.hintsDirty=self.open or self.optionsFrame and self.optionsFrame:IsShown()
+end
+function P:RefreshInputHints()
+ if not self.hintsDirty or InCombatLockdown() then return end
+ self.hintsDirty=nil
+ if self.tvActionFailed or self.voiceCapture or self.voiceWordsEditing or self:StudioModal() then return end
+ if self.uxFooter and self.optionsFrame:IsShown() then
+  self:SettingsInputHints()
+ elseif self.open and not self.order and (not self.searchField or self:SearchFieldReady()) then
+  if self.tool then self:DrawTools() else self:Refresh() end
+ end
+end
 function P:ControllerHelp()
  if self:ControllerBindingMode()=='sony' then return 'X: select   Square: delete   Triangle: space','L1: channel   R1: words   L2: shift   R2: symbols   Options: send   Circle: close','X: activate   Circle: back' end
  return 'A: select   X: delete   Y: space','LB: channel   RB: words   LT: shift   RT: symbols   Start: send   B: close','A: activate   B: back'

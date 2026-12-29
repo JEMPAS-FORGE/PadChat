@@ -25,7 +25,7 @@ for mode in ('atlas','fallback','missing','reduced'):
  end
  function GetCVarBool(n) return mode=='reduced' end
  P:InitDB();P.openBindingOwner.scripts.OnEvent(P.openBindingOwner,'PLAYER_LOGIN')
- P:Open();P:SetText('saved draft')
+ P:NoteInput(true);P:Open();P:SetText('saved draft')
  function P.frame:GetRegions()
   return P.studioBackground,P.studioRail,P.studioPaper,P.title,P.channel,P.hint,P.hint2,P.keyboardHint,P.preview,self.pcPaper,self.pcTrim,self.pcRule
  end

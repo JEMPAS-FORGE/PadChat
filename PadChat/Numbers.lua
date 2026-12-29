@@ -70,7 +70,35 @@ function P:TransferVisible()
  local ok,shown=pcall(f.IsVisible or f.IsShown,f)
  return ok and not secret(shown) and shown==true
 end
+-- Forever treats a player context menu as a separate controller surface.
+-- These callbacks only track lifetime. Release our controls on the next
+-- update, outside Blizzard's synchronous menu and binding transitions.
+local menus=setmetatable({},{__mode='k'})
+if EventRegistry and EventRegistry.RegisterCallback then
+ EventRegistry:RegisterCallback('MenuProxy.OnClose',function(_,menu)
+  if not secret(menu) and menu then menus[menu]=nil end
+ end,menus)
+ EventRegistry:RegisterCallback('MenuProxy.OnShow',function(_,menu)
+  if not secret(menu) and menu then menus[menu]=true end
+ end,menus)
+end
+local function focusedMenu()
+ local manager=GamepadMode and GamepadMode.FrameControlsManager
+ local f=manager and manager.isUIFocused and manager.focusedFrame
+ if not secret(f) and f and Menu and Menu.IsMenuProxy and Menu.IsMenuProxy(f) then
+  if not (f.IsVisible or f.IsShown) or visible(f) then return true end
+ end
+ local list=DropDownList1
+ if not secret(list) and list and not (list.IsForbidden and list:IsForbidden()) then return visible(list) end
+end
+function P:NativeMenuOpen()
+ if next(menus) then return true end
+ if not DropDownList1 and not (GamepadMode and GamepadMode.FrameControlsManager and Menu and Menu.IsMenuProxy) then return false end
+ local ok,shown=pcall(focusedMenu)
+ return ok and not secret(shown) and shown==true
+end
 local function obscured()
+ if P:NativeMenuOpen() then return true end
  if P:TransferVisible() or P.TradeActive and P:TradeActive() then return true end
  local ah=AuctionHouseFrame
  if P.auctionOpen and AuctionatorDialog1 then

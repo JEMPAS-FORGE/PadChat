@@ -108,15 +108,8 @@ function P:ChannelBinding(settings)
   return self:ControllerBindingKey(settings.channelButton,settings.channelModifier)
  end
 end
-function P:BindingDescription()
+local function openingButtons(self,mode)
  local button,modifier=self:ControllerOpenBinding()
- return self.db.bindings.keyboard,button and ((modifier and names[modifier]..' + ' or '')..names[button]) or 'None'
-end
-function P:AuctionOpenKeys()
- local button,modifier=self:ControllerOpenBinding()
- local key=self.db.bindings.keyboard
- if key=='NONE' or not self:ValidActionKey(key) then key=nil end
- local mode=button and self:ControllerBindingMode()
  local function label(code)
   local text=names[code]
   if not text then return end
@@ -126,6 +119,15 @@ function P:AuctionOpenKeys()
  end
  local pad=button and label(button)
  if pad and modifier then pad=label(modifier) and label(modifier)..' + '..pad end
+ return pad
+end
+function P:BindingDescription(mode)
+ return self.db.bindings.keyboard,openingButtons(self,mode) or 'None'
+end
+function P:AuctionOpenKeys()
+ local pad=openingButtons(self,self:ControllerBindingMode())
+ local key=self.db.bindings.keyboard
+ if key=='NONE' or not self:ValidActionKey(key) then key=nil end
  if key then key=key:gsub('%-',' + ') end
  if pad and key then return pad..'|r  or  |cffffdc78'..key end
  return pad or key
@@ -262,6 +264,7 @@ function P:PollOpeningChord(dt)
   -- Release polling covers EditBoxes that suppress the controller binding.
   -- Ignore a duplicate toggle if WoW dispatches that same release later.
   if whisper or search and not modifier then self.searchToggleUntil=GetTime()+.2 end
+  self:NoteInput(true)
   PadChat_Toggle()
  end
 end

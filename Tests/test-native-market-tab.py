@@ -28,6 +28,21 @@ visitAuction('SHOW');mgr:FrameShown(AH)
 P:UpdateMarketTab()
 local tab=P.marketTab
 assert(tab:IsShown() and tab.point[2]==UIParent and tab.x==643 and #AH.children==count and #AH.Tabs==3)
+assert(not tab.matched and tab.tabWidth==94 and tab.tabHeight==31)
+AH.SellTab=AH.Tabs[2]
+function AH.SellTab:GetHeight()return 36 end
+function AH.SellTab:GetEffectiveScale()return 1.25 end
+for i,key in ipairs({'Left','Middle','Right'}) do
+ AH.SellTab[key]={GetAtlas=function()return key end}
+ tab.slices[i].SetAtlas=function(self,name)self.atlas=name end
+end
+P:UpdateMarketTab()
+assert(tab.matched and tab.tabHeight==45 and tab.tabWidth==118 and tab.slices[2].atlas=='Middle')
+assert(tab.slices[1]:IsShown() and not tab.trim[1]:IsShown() and #AH.Tabs==3)
+AH.SellTab.Middle=nil
+function AH.SellTab:GetEffectiveScale()return 1 end
+P:UpdateMarketTab()
+assert(not tab.matched and tab.tabHeight==36 and not tab.slices[1]:IsShown() and tab.trim[1]:IsShown())
 click(AH.Tabs[1])
 for i=2,9 do tapNative('PADDRIGHT');assert(nav.currentButton.x==70*i) end
 assert(nav.currentButton==lib.internalState.Tabs[5])

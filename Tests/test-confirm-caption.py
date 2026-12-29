@@ -6,6 +6,7 @@ exec(src.read_text(encoding='utf8').split("def speak")[0],env)
 env['run']("""
 local mode='sony'
 function P:ControllerBindingMode() return mode end
+P:NoteInput(true) -- An active controller can have an unknown glyph family.
 P:SetText('sample');P:Refresh()
 local b=P.keys[5][5]
 local function shown()
