@@ -8,10 +8,12 @@ def method(name):
   depth+=(source[end]=='{')-(source[end]=='}');end+=1
  return source[start:end]
 methods='\n'.join(method(n) for n in ['bool ValidPrefix','bool TryDestination','string Clean','bool FitsDelivery','void BeginDelivery','void AdvanceDelivery','void Cancel','void ReleaseOwnedVoiceTransport'])
+source=(root/'Helper/VoiceDiagnostics.cs').read_text(encoding='utf-8')
+methods+='\n'+method('bool FreshTransportCopy')
 harness=r'''
 using System;using System.Collections.Generic;using System.Text;using System.Text.RegularExpressions;
 partial class VoicePTT {
- static bool PlainClipboard(){return true;} static bool sendAttempted;static string recognizedForRecovery,recordingCommand;static uint deliveryCopySequence;static uint GetClipboardSequenceNumber(){return 1;}static void RetainUnsent(bool uncertain){}
+ static bool PlainClipboard(){return true;} static bool sendAttempted;static string recognizedForRecovery,recordingCommand;static uint deliveryCopySequence;static uint GetClipboardSequenceNumber(){return Clipboard.sequence;}static void RetainUnsent(bool uncertain){}
  static int stage,sid=7,modifiers,sends,opens,enters,toggles;static long Now,deadline;
  static string text,command,label,line,oldClip,marker,inviteName,phase,edit,ready,body,result;
  static bool released,characterInvite,sameGame,focused,bad,apiError,dropAck,ui;
@@ -73,7 +75,7 @@ partial class VoicePTT {
   Console.WriteLine("PASS: actual public helper direct delivery; all channels/whisper UTF-8, held movement, focus/clipboard cleanup, modifier/focus/bad ACK/API failure and uncertain no retry.");
  }
 }
-class Clipboard{public static string value;public static void SetText(string v){value=v;}public static void Clear(){value="";}}
+class Clipboard{public static uint sequence=1; public static string value;public static void SetText(string v){sequence++;value=v;}public static void Clear(){sequence++;value="";}}
 '''
 test=root/'DirectTransport.cs';test.write_text(harness.replace(' static void Main(){',methods+'\n static void Main(){'),encoding='utf-8')
 exe=root/'DirectTransport.exe'

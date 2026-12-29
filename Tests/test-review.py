@@ -104,7 +104,7 @@ for source in (local,):
     lua = load_addon(source)
     lua.execute("""
         P:RememberVoiceChannel('WHISPER','Friend-Realm');P:Open();P:SetText('keep private')
-        P:Act('channel');assert(P:VoiceDestination()=='/s')
+        P:RememberVoiceChannel('SAY');assert(P:VoiceDestination()=='/s')
         P:PrepareSend();assert(P.sendButton.attrs.macrotext=='' and P:GetText()=='keep private')
         clock=clock+7;P:PrepareSend();assert(P.sendButton.attrs.macrotext=='')
         P:SetText('edited draft');P:PrepareSend();assert(P.sendButton.attrs.macrotext=='')

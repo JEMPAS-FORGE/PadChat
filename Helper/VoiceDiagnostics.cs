@@ -4,6 +4,10 @@ using System.Text.RegularExpressions;
 using System.Windows.Forms;
 
 partial class VoicePTT {
+ static uint probeCopySequence;
+ static bool FreshTransportCopy(uint before,uint after,string previous,string value) {
+  return before!=0 && after!=0 && before!=after && !string.IsNullOrEmpty(value) && value!=previous;
+ }
  static int probeStage;static long probeDeadline;
  static string probeClipboard,probeOwned,probeToken,pendingTestWords="";
  static bool probeResult,microphoneTest,reviewWaitingRelease;
@@ -39,19 +43,30 @@ partial class VoicePTT {
  static void AdvanceVoiceProbe(bool held) {
   if(probeStage==0||Now<probeDeadline)return;
   if(!SameGame()){probeStage=0;RestoreProbeClipboard();phase="idle";hideAt=0;badge.Hide();return;}
-  if(probeStage==1){if(Clip()!=probeClipboard){Cancel("Clipboard changed. Try again.");return;}Keys(0x11,0x43);probeStage=2;probeDeadline=Now+120;return;}
+  if(probeStage==1){if(Clip()!=probeClipboard){Cancel("Clipboard changed. Try again.");return;}probeCopySequence=GetClipboardSequenceNumber();Keys(0x11,0x43);probeStage=2;probeDeadline=Now+120;return;}
   if(probeStage==2) {
    string value=Clip();bool test,recover;string token,destination,destinationLabel;
-   if(!ParseProbeDetails(value,out token,out test,out recover,out destination,out destinationLabel)) {
+   if(!FreshTransportCopy(probeCopySequence,GetClipboardSequenceNumber(),probeClipboard,value)||
+      !ParseProbeDetails(value,out token,out test,out recover,out destination,out destinationLabel)) {
     probeStage=0;phase="idle";ReleaseOwnedVoiceTransport();Status("Addon connection check failed; the microphone has not been tested.\nClose chat/search or binding capture, keep WoW selected and update both PadChat parts.\nIf it repeats, report: PC-VOICE-BRIDGE (keyboard or controller).",8000);return;
    }
    probeOwned=value;probeToken=token;microphoneTest=test;probeRecover=recover;
+   if(recipeCapture&&(!held||!RecipeOnly(test,recover,destination,destinationLabel))){
+    probeStage=0;phase="idle";RestoreProbeClipboard();ReleaseOwnedVoiceTransport();
+    Status("Recipe microphone stayed off. Hold Square / X in Recipes and wait for green.",3000);return;
+   }
    if(!test&&!recover&&destination==""){probeStage=0;phase="idle";RestoreProbeClipboard();ReleaseOwnedVoiceTransport();Status("Chat unavailable: "+destinationLabel+"\nTap PTT to choose another channel.",5000);return;}
    if(!probeResult){recordingHints=HintProfile(ref destinationLabel);recordingCommand=destination;recordingLabel=destinationLabel;}
 
    if(probeResult&&!test){RestoreProbeClipboard();probeStage=0;phase="idle";Bridge(0x7A);Status("Microphone test finished; nothing sent.",4000);return;}
+   // The initial copy establishes the route. Normal dictation needs no
+   // status paste. WoW may have refocused the search field since that copy.
+   if(!test&&!recover) {
+    if(Clip()!=value){Cancel("Clipboard changed. Try again.");return;}
+    probeStage=3;probeDeadline=Now;return;
+   }
    string state=probeResult?"test":!voiceEnabled?"disabled":ready?"ready":"loading";
-   string record=recover?RecoveryRecord(token):VoiceStatusRecord(token,state,level,probeResult?pendingTestWords:"helper-0.2.4-beta.1");
+   string record=recover?RecoveryRecord(token):VoiceStatusRecord(token,state,level,probeResult?pendingTestWords:"helper-0.2.4-beta.2");
    if(Clip()!=value){Cancel("Clipboard changed. Try again.");return;}
    Clipboard.SetText(record);probeOwned=record;Keys(0x11,0x56);
    probeStage=3;probeDeadline=Now+140;return;
@@ -63,6 +78,7 @@ partial class VoicePTT {
    if(!voiceEnabled||!ready||!held){
     phase="idle";
     if(!held)Status("Released before the microphone was ready; nothing sent.\nHold PTT and wait for the green cue.",2500);
+    else if(rescanUntil!=0)Status("Waiting for your saved microphone. Reconnect it, release PTT and try again.",3500);
     else if(!ready)Status("Companion connected; speech model is loading. Try again shortly.",3500);
     else Status("Voice typing is disabled.",2500);
     return;
@@ -72,6 +88,9 @@ partial class VoicePTT {
  }
  static bool RequiresReview(bool test,bool enabled){return !test&&enabled;}
  static void TestVoiceDiagnostics() {
+  if(!FreshTransportCopy(1,2,"original","marker")||FreshTransportCopy(1,1,"original","marker")||
+     FreshTransportCopy(0,2,"original","marker")||FreshTransportCopy(1,0,"original","marker")||
+     FreshTransportCopy(1,2,"marker","marker"))throw new Exception("Stale transport copy accepted");
   string token;bool test;
   if(!ParseVoiceProbe("PCVQ1;12.34;TEST",out token,out test)||!test||token!="12.34")throw new Exception("Mic test query failed");
   if(!ParseVoiceProbe("PCVQ1;12;NORMAL",out token,out test)||test)throw new Exception("Normal query failed");

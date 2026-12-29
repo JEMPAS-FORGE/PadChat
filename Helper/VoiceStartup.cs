@@ -2,7 +2,7 @@ using System;
 using System.Threading;
 using System.Diagnostics;
 
-[assembly:System.Reflection.AssemblyInformationalVersion("0.2.4-beta.1")]
+[assembly:System.Reflection.AssemblyInformationalVersion("0.2.4-beta.2")]
 
 partial class VoicePTT {
  static EventWaitHandle processStopEvent;

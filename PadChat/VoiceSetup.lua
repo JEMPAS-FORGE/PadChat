@@ -115,7 +115,14 @@ function P:ChooseVoiceHints()
 end
 function P:BeginVoiceWords()
  if self.voiceCapture then return end
- self.voiceWordsEditing=true;self.voiceWordsFrame:Show();self.voiceWordsBox:SetText(self.pendingVoice.vocabulary or '');self.voiceWordsBox:SetFocus()
+ local vocabulary=self.pendingVoice.vocabulary or ''
+ -- Only resume an interrupted edit on an explicit return to Edit hints.
+ -- A newer vocabulary selection wins. Keep and Cancel still work as usual.
+ local resume=self.parkedWordsBase==vocabulary
+ self.parkedWordsBase=nil
+ self.voiceWordsEditing=true;self.voiceWordsFrame:Show()
+ if not resume then self.voiceWordsBox:SetText(vocabulary) end
+ self.voiceWordsBox:SetFocus()
 end
 function P:EndVoiceWords(save)
  if save then

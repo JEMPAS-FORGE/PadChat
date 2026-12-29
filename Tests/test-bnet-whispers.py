@@ -39,6 +39,8 @@ local choices=P:VoiceReplyChoices();local found=false
 for _,entry in ipairs(choices) do if entry.replyType=='BN_WHISPER' and entry.target==31 then found=true end end
 assert(found,'Blue whisper missing from channel choices')
 P:RememberVoiceChannel('REPLY',31,'BN_WHISPER');assert(P:VoiceDestination()=='/bnw 31.1')
+assert(P:IncomingLines('/bnw 31.1')[1]=='private incoming content')
+assert(not P:IncomingLines('/bnw 31.2') and not P.voiceRecentWhispers[1].lines)
 incoming(52);assert(P:VoiceDestination()=='/bnw 31.1','Incoming message redirected an already selected reply')
 P:RememberIncomingVoiceWhisper('Example-Realm');assert(P.voiceRecentWhispers[1].kind=='WHISPER')
 P:RememberVoiceChannel('WHISPER','Example-Realm');assert(P:VoiceDestination()=='/w Example-Realm')

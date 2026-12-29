@@ -35,7 +35,12 @@ def probe(setup,profile,cmd='/s',label='SAY'):
 probe('', 'Manual')
 probe('P.db.voiceOptions.autoHints=true','Dungeon')
 probe('QuestFrame=panel()','Quest')
-probe('AuctionHouseFrame=panel()','Trade')
+# The first visible frame precedes SHOW. No voice routing in that gap.
+l.execute("AuctionHouseFrame=panel();P:PrepareVoiceProbe();assert(P.auctionVoiceID=='returning' and P:SpeechHintProfile('Buy')=='Trade')")
+# Open AH without a selected input must never fall through to Say.
+l.execute("P.auctionOpen=true;P.auctionVisit=1;P:PrepareVoiceProbe();assert(P.auctionVoiceID=='no-field' and not P.voiceProbeToken and #sent==0)")
+probe("P.auctionOpen=nil;AuctionHouseFrame=nil;ProfessionsFrame=panel()","Trade")
+l.execute("ProfessionsFrame=nil")
 probe("AuctionHouseFrame=nil;QuestFrame=nil;function IsInInstance() return true,'raid' end","Dungeon")
 probe("function IsInInstance() return false,'none' end","General")
 probe("function IsInInstance() error('unavailable') end","General")

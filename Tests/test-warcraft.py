@@ -23,7 +23,8 @@ P:Open();P:SetText('Stay here')
 assert(P.frame.pcTrim.pcDesign=='frame' and P.frame.pcPaper.pcDesign=='paper')
 local b=P.keys[2][1]
 P.model.row=2;P.model.col=1;P:Refresh()
-assert(b.pcTrim.pcDesign=='k60Gold' and P.keys[5][5].pcTrim.pcDesign=='k60Red')
+assert(b.pcTrim.pcDesign=='k60Gold' and P.keys[5][5].pcTrim.pcDesign=='k160Red')
+assert(P.keys[5][3].pcTrim.pcDesign=='k242Idle' and not P.keys[5][6]:IsShown())
 local tex=b.pcTrim
 local n=count
 for i=1,20 do P:Refresh() end

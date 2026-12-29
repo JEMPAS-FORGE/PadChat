@@ -1,0 +1,83 @@
+{
+  "files": [
+    {
+      "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseFrame.lua",
+      "sha": "cfa7f3aef0f09b22ad535938112819587d68ed90",
+      "digest": "0d5bd1d38fded8103e9288b4ef78efde653977e4e59f246f5391738dd1b3cf99",
+      "file": "Forever-Blizzard_AuctionHouseFrame.lua"
+    },
+    {
+      "path": "Interface/AddOns/Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseSearchBar.lua",
+      "sha": "d7e3a44ec835b5d0d875c166e1ee6c0190246eed",
+      "digest": "1f331974e6814a1e715aec256435d62dff8dac5a2fd9a8e4db856fa280550efc",
+      "file": "Forever-Blizzard_AuctionHouseSearchBar.lua"
+    },
+    {
+      "path": "Interface/AddOns/Blizzard_GamepadActionBars/MainActionBarFrame.lua",
+      "sha": "ebd3a93778a829d68addb0102c75b038d91879b5",
+      "digest": "912ec345f8331bff2a3e4549324b4a3cf1bfcf52b61829a9fd44c9f4aa421b74",
+      "file": "Forever-MainActionBarFrame.lua"
+    },
+    {
+      "path": "Interface/AddOns/Blizzard_GamepadSharedUtility/FrameControlsManager.lua",
+      "sha": "31cfdaabfb4617c8a5412c98f3f3d2e2213f921c",
+      "digest": "8863d6c7c4505289e304b254b3f8f1ff96c2c0318a03ad92398cd3e71905bb9f",
+      "file": "Forever-FrameControlsManager.lua"
+    },
+    {
+      "path": "Interface/AddOns/Blizzard_GamepadSharedUtility/InputBindingStack/BindingSetFactory.lua",
+      "sha": "d648b63906345d9316132462346d4f6a34ac924b",
+      "digest": "b6d9e85b9c98913514ed7f6ae36c3b03a5c6d306362d87f94814eef7675a0ae4",
+      "file": "Forever-BindingSetFactory.lua"
+    },
+    {
+      "path": "Interface/AddOns/Blizzard_GamepadSharedUtility/InputBindingStack/InputAxisBinding.lua",
+      "sha": "d5c6230ed92d31742ce0c91b2be1a6a98942a35f",
+      "digest": "afbbcc5eddbdf4424560bbf53faeb9e0d4d939e7dd27b7e7e6f097f4ed97ef50",
+      "file": "Forever-InputAxisBinding.lua"
+    },
+    {
+      "path": "Interface/AddOns/Blizzard_GamepadSharedUtility/InputBindingStack/InputBindingManager.lua",
+      "sha": "bcb17e5c3d7ebd05e41caad4d7a057b239e4d547",
+      "digest": "cc6a80ad885c329d98d330bef8442fe093e75cfc86c9054b8774d507f5ffd518",
+      "file": "Forever-InputBindingManager.lua"
+    },
+    {
+      "path": "Interface/AddOns/Blizzard_GamepadSharedUtility/InputBindingStack/InputBindingSet.lua",
+      "sha": "25e1bcbad8dfd971ee67cb1fba3df53dd7fbaa47",
+      "digest": "ca2a75e002b99eaf2bb8c071a6467f43e573d854e8d4dd167797e4941548f696",
+      "file": "Forever-InputBindingSet.lua"
+    },
+    {
+      "path": "Interface/AddOns/Blizzard_GamepadSharedUtility/InputBindingStack/InputButtonBinding.lua",
+      "sha": "a6597ce0cfbe991096ff2478f0534761520adf01",
+      "digest": "df2bf7a8db048c4801f21ad57c863ee93f708839a0488d4b1d1691b84a95db71",
+      "file": "Forever-InputButtonBinding.lua"
+    },
+    {
+      "path": "Interface/AddOns/Blizzard_GamepadSharedUtility/InputBindingStack/InputFunctionBinding.lua",
+      "sha": "d2faf1a3e57c4dd0999bde60eabe55fd73c27bf5",
+      "digest": "9b2bd523664066b65fc8b20709ce8eb176d46e90d584bcb4ec8c0ce36260921a",
+      "file": "Forever-InputFunctionBinding.lua"
+    },
+    {
+      "path": "Interface/AddOns/Blizzard_GamepadSmartNavigation/SmartNavigation.lua",
+      "sha": "ef0972ebda3c448a9c5432a45b61ffb4db4946d2",
+      "digest": "cf5004b83734c189aabb155f2fc3dd3a4a862fe3155c1f9f192c13835ef9fe75",
+      "file": "Forever-SmartNavigation.lua"
+    },
+    {
+      "path": "Interface/AddOns/Blizzard_GamepadSmartNavigation/Utility.lua",
+      "sha": "426c79bb6e2209754607be0686f32de77a7387ad",
+      "digest": "a00c0086b9c24de2770ccfe7de992b991f3c4aab942f32fd9f52471553ef09f8",
+      "file": "Forever-Utility.lua"
+    },
+    {
+      "path": "Interface/AddOns/Blizzard_SharedXML/Shared/InputBox/InputBoxTemplates.lua",
+      "sha": "7dd9cb64d6703f95f8df0ccd0fae849cc9ca5dee",
+      "digest": "6b2ba13dc5c78bdefbe3d5e2dfe7ddcc72f6436280790ac9f8fce9d049b570e3",
+      "file": "Forever-InputBoxTemplates.lua"
+    }
+  ],
+  "source": "2b3f09328bec9bc7ccc08aa3a15090d0307d86ac"
+}

@@ -44,7 +44,19 @@ P:Act('select');assert(P.tool.items[1].label:match('Group leader'))
 LFGListFrame.SearchPanel.selectedResult=8;P:Act('select');assert(P:VoiceDestination()=='/s')
 P:Recipients('Whisper');P:Act('select');assert(P:VoiceDestination()=='/w Leader-Realm')
 P:HistoryMenu();assert(P.tool.items[1].label=='No entries available');P:CloseTools()
-P:EditMenu();P:Act('suggest');assert(P.tool.index==11);P:Act('close')
+P:EditMenu();assert(#P.tool.items==6 and P.tool.items[2].label=='Done');P:Act('close')
+local pages={}
+for i=1,43 do pages[i]={label='Row '..i} end
+P:Tools('Paging',pages)
+local saved=P.db.appearance;P.db.appearance={}
+for _,pair in ipairs({{1,14},{1.15,10},{1.3,8},{.9,16},{.8,20},{1.3,8}}) do
+ P.db.appearance.keyboardSize=pair[1];P:RefitPanels()
+ assert(P.tool.pageSize==pair[2] and P.tool.index==1)
+ P:Act('suggest');assert(P.tool.index==pair[2]+1 and P.toolButtons[1].index==P.tool.index)
+ for i=pair[2]+1,#P.toolButtons do assert(not P.toolButtons[i]:IsShown()) end
+ P:Act('channel');assert(P.tool.index==1)
+end
+P:Act('close');P.db.appearance=saved;P:RefitPanels()
 P:ShowOptions();P.studioOptions.scripts.OnClick();assert(P.open and P.tool)
 P:CloseTools();P:LayoutMenu();P:Act('select');assert(P.db.appearance.theme=='Classic')
 P:Close();P:Open();assert(not P.tool and P:AppearanceSettings().theme=='Classic')
@@ -87,13 +99,29 @@ local money={IsVisible=function() return true end,SilverBox=b}
 local item=5
 local sale={IsVisible=function() return true end,PriceInput={MoneyInputFrame=money},GetItem=function() return item end}
 AuctionHouseFrame={IsVisible=function() return true end,IsShown=function() return true end,ItemSellFrame=sale}
-local field=P:NumberField(b);assert(field.money=='Silver' and field.max==99)
+-- A visible auction panel must finish SHOW before PadChat acquires an editor.
+local owner=P.openBindingOwner
+owner.scripts.OnEvent(owner,'AUCTION_HOUSE_SHOW')
+local field=P:NumberField(b);assert(field.money=='Silver' and field.max==99 and field.label=='Buyout  /  Silver')
+local bid=boxFor('4');bid.numeric=true
+local enabled=true
+sale.SecondaryPriceInput={IsVisible=function() return enabled end,MoneyInputFrame={IsVisible=function() return enabled end,GoldBox=bid}}
+local quote=P:NumberField(bid);assert(quote.label=='Starting bid  /  Gold')
+enabled=false;assert(not P:CurrentNumberField(quote))
+enabled=true
+GamepadMode={FrameControlsManager={isUIFocused=true}}
+SmartNavigation={currentButton=bid}
+PadChat_Toggle();assert(P.searchField.box==bid and P.searchField.number.label==quote.label)
+P:SetText('7');enabled=false;P:ApplySearchField();assert(bid.text=='4' and b.text=='3' and not P.open)
+SmartNavigation=nil;GamepadMode=nil
 b:SetFocus();P:Open();P:SetText('100');P:ApplySearchField();assert(b.text=='3' and P.open)
 P:SetText('22');item=6;P:ApplySearchField();assert(not P.open and b.text=='3')
 b:SetFocus();P:Open();P:SetText('22');P:ApplySearchField();assert(b.text=='22' and not P.open)
 local a=boxFor('1');a.numeric=true;assert(not P:NumberField(a))
 b.protected=true;assert(not P:CanDictateToField(b));assert(#deliveries==0)
+owner.scripts.OnEvent(owner,'AUCTION_HOUSE_CLOSED')
 AuctionHouseFrame=nil
+clock=clock+1
 b=boxFor('17');b.numeric=true
 TradePlayerInputMoneyFrame={IsVisible=function() return true end,copper=b}
 partner='npc1';function UnitGUID() return partner end

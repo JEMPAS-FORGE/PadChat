@@ -57,8 +57,8 @@ assert(P.db.bindings.keyboard=='F6' and P.db.bindings.button=='PADSOCIAL') -- di
 P:ShowOptions();P.optionIndex=4;P:OptionsAction('activate')
 assert(P.db.bindings.keyboard=='F6') -- save entry reachable
 P.optionsFrame:Hide();assert(not bindings.PAD1)
-P:Open();P.model.row=5;P.model.col=6;P:Act('select');assert(P.optionsFrame:IsShown() and not P.open)
-P:OptionsAction('close');P:Open();P.model.row=5;P.model.col=7;P:Act('select');assert(not P.open and not bindings.PAD1)
+P:Open();P.model.row=1;P.model.col=1;P:Act('up');if P.topKey=='draft' then P:Act('up') end;P:Act('select');assert(P.optionsFrame:IsShown() and not P.open)
+P:OptionsAction('close');P:Open();P.model.row=1;P.model.col=1;P:Act('up');if P.topKey=='draft' then P:Act('up') end;P:Act('right');P:Act('select');assert(not P.open and not bindings.PAD1)
 P:ShowOptions();combat=true;P:OptionsAction('activate');assert(P.optionsFrame:IsShown());combat=false
 P.optionsFrame:Hide();assert(P.pendingOptions==nil)
 P:ShowOptions();PadChat_Toggle();assert(not P.optionsFrame:IsShown())

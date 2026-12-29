@@ -28,7 +28,10 @@ end
 function RegisterStateDriver(frame,state,condition) frame.driver={state,condition} end
 local Frame={}
 Frame.__index=Frame
-for _,method in ipairs({'SetParent','ClearAllPoints','SetPoint','SetFont','SetFontObject','SetAllPoints','SetFrameStrata','EnableMouse','SetJustifyH','SetHeight','SetWidth','SetTexture','SetAutoFocus','SetMaxLetters','SetAlpha','RegisterForClicks','HighlightText','RegisterEvent','SetColorTexture','EnableGamePadStick','SetTextColor','EnableKeyboard','RegisterForDrag'}) do Frame[method]=function() end end
+-- Forever exposes this on Frame. Missing/refused capture is covered separately.
+function Frame:EnableGamePadButton(v) self.gamePadButtonEnabled=v end
+function Frame:IsGamePadButtonEnabled() return self.gamePadButtonEnabled==true end
+for _,method in ipairs({'SetParent','ClearAllPoints','SetPoint','SetFont','SetFontObject','SetAllPoints','SetFrameStrata','EnableMouse','EnableMouseWheel','SetJustifyH','SetHeight','SetWidth','SetTexture','SetAutoFocus','SetMaxLetters','SetAlpha','RegisterForClicks','HighlightText','RegisterEvent','SetColorTexture','EnableGamePadStick','SetTextColor','EnableKeyboard','RegisterForDrag'}) do Frame[method]=function() end end
 function Frame:RegisterEvent(event) self.events=self.events or {};self.events[event]=true end
 function Frame:SetScript(key,fn) self.scripts[key]=fn end
 function Frame:GetScript(key) return self.scripts[key] end
@@ -71,17 +74,21 @@ l.execute('''
 P:InitDB();P.openBindingOwner.scripts.OnEvent(P.openBindingOwner,'PLAYER_LOGIN');P:Open();assert(P.open)
 assert(bindings.PAD1.name=='PadChatActionPAD1')
 assert(bindings.PADFORWARD.name=='PadChatSend')
-P.model.row=2;P.model.col=1;P:Act('select');assert(P:GetText()=='q')
-P:Act('space');P:Act('delete');assert(P:GetText()=='q')
-P:Act('channel');assert(P:VoiceDestination()=='/y')
-P:PrepareSend();assert(P.sendButton.attrs.macrotext=='/y q')
+P.model.row=2;P.model.col=1;P:Act('select');assert(P:GetText()=='Q')
+P:Act('space');P:Act('delete');assert(P:GetText()=='Q')
+P:Act('channel');assert(P:VoiceDestination()=='/y' and P:GetText()=='' and P.conversations[1].model.text=='Q')
+P:SetText('Q')
+P:PrepareSend();assert(P.sendButton.attrs.macrotext=='/y Q')
 P.model.row=5;P.model.col=5;P:Refresh();assert(bindings.PAD1.name=='PadChatSend')
-P:Close();assert(not P.open and not bindings.PAD1 and P.db.draft=='q')
-P:Open();assert(P:GetText()=='q');P:SetText('');P:Close()
+P:Close();assert(not P.open and not bindings.PAD1 and P.db.draft=='Q')
+P:Open();assert(P:GetText()=='Q');P:SetText('');P:Close()
 -- Exercise real close entry points, not just calling P:Close directly.
 P:SetText('keep this draft');P:Open();P.closeButton.scripts.OnClick()
 assert(not P.open and not bindings.PAD1 and not P.sendButton.shown and P:GetText()=='keep this draft')
-P:Open();assert(UISpecialFrames[1]=='PadChatKeyboard');P.frame:Hide() -- Escape special-frame path
+P:Open();assert(#UISpecialFrames==0 and bindings.ESCAPE.owner==P.keyboardOwner)
+widgets[bindings.ESCAPE.name].scripts.OnClick()
+assert(not P.open and not bindings.ESCAPE and P:GetText()=='keep this draft')
+P:Open();P.frame:Hide();assert(not bindings.ESCAPE)
 assert(not P.open and not bindings.PAD2 and P:GetText()=='keep this draft')
 for _,edge in ipairs({'release','legacy','both'}) do
  P:Open();local b=P.buttons.PAD2
@@ -92,7 +99,7 @@ end
 -- A paired press/release must type once; release-only clients must also type.
 P:SetText('');P:Open();P.model.row=2;P.model.col=1;P:Refresh()
 local select=P.buttons.PAD1;select.scripts.OnClick(select,'LeftButton',true);select.scripts.OnClick(select,'LeftButton',false)
-assert(P:GetText()=='q');select.scripts.OnClick(select,'LeftButton',false);assert(P:GetText()=='qq');P:Close()
+assert(P:GetText()=='Q');select.scripts.OnClick(select,'LeftButton',false);assert(P:GetText()=='Qq');P:Close()
 -- Footer geometry leaves a gap below every button at either layout.
 for _,symbols in ipairs({false,true}) do
  P.model.numbers=symbols;P:Refresh()

@@ -41,7 +41,7 @@ end
 local s=P.db.voiceOptions
 s.enabled=true;s.pad='RSTICK';s.padMod='LTRIGGER';s.autoDefault=nil
 P:ApplyVoiceBindings()
-assert(map[key]==voice and map.PADRSTICK==ping and GetBindingAction(key,true,ctx)==voice)
+assert(map[key]==nil and map.PADRSTICK==ping and GetBindingAction(key,true,ctx)==voice)
 assert(GetBindingAction('PADRSTICK',true,ctx)==ping and not bindings.PADRSTICK)
 local function dispatch(k,edge)
  local action=GetBindingAction(k,true,ctx)
@@ -54,20 +54,18 @@ for _,edge in ipairs({'down','up'}) do
 end
 dispatchVoice('down');assert(P.lastVoiceR3Edge=='down')
 dispatchVoice('up');assert(P.lastVoiceR3Edge=='up')
-P:ApplyVoiceBindings();assert(writes==1)
-active=false;P:RefreshR3Context();assert(writes==1)
-s.enabled=false;combat=true;P:RefreshR3Context();assert(writes==1)
-combat=false;P:RefreshR3Context();assert(map[key]==nil and writes==2)
-active=true;s.enabled=true;map[key]=ping;P:RefreshR3Context()
-assert(map[key]==voice and P.db.r3ContextBinding.restorePing)
-s.pad='SHARE';P:RefreshR3Context();assert(map[key]==ping)
-map[key]='ACTIONBUTTON2';s.pad='RSTICK';P:RefreshR3Context()
-assert(map[key]=='ACTIONBUTTON2')
-map[key]=nil;P:RefreshR3Context();map[key]='ACTIONBUTTON3';s.enabled=false
-P:RefreshR3Context();assert(map[key]=='ACTIONBUTTON3')
-s.enabled=true;map[key]=nil;deny=true;P:RefreshR3Context()
-assert(map[key]==nil and map.PADRSTICK==ping)
-assert(map.PAD1=='INTERACTTARGET' and map.PAD2=='ACTIONBUTTON1')
+P:ApplyVoiceBindings();assert(writes==0)
+active=false;P:ApplyVoiceBindings();assert(not bindings[key])
+active=true;s.enabled=true;map[key]=ping;P:ApplyVoiceBindings()
+assert(map[key]==ping and bindings[key].name==voice)
+s.pad='SHARE';P:ApplyVoiceBindings();assert(map[key]==ping and not bindings[key])
+map[key]='ACTIONBUTTON2';s.pad='RSTICK';P:ApplyVoiceBindings()
+assert(map[key]=='ACTIONBUTTON2' and not bindings[key])
+map[key]=nil;bindings[key]={name='OTHER',owner={}};P:ApplyVoiceBindings()
+assert(bindings[key].name=='OTHER')
+bindings[key]=nil;combat=true;P:ApplyVoiceBindings();assert(not bindings[key])
+combat=false
+assert(map.PAD1=='INTERACTTARGET' and map.PAD2=='ACTIONBUTTON1' and writes==0)
 -- WoW can reload bindings after login. The addon must yield to an explicit
 -- player remap, and must only reclaim an available modified chord.
 local owner
@@ -82,8 +80,8 @@ local before=writes
 map[key]=nil;owner.scripts.OnEvent(owner,'UPDATE_BINDINGS')
 assert(writes==before and map[key]==nil and not bindings[key])
 ev(P.openBindingOwner,'GAME_PAD_ACTIVE_CHANGED',true)
-assert(map[key]==voice and bindings[key].name==voice and not bindings.PADRSTICK)
+assert(map[key]==nil and bindings[key].name==voice and not bindings.PADRSTICK and writes==0)
 
 """)
 print('PASS: modified R3 context, both binding edges, ordinary controls, reapply, '
-      'combat deferral, changed shortcut, remaps, refusal and exact prior binding restoration.')
+      'combat deferral, changed shortcut, remaps, other-addon ownership and no gameplay context writes.')

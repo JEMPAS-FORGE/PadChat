@@ -7,11 +7,25 @@ lua.execute('P={}; function GetTime() return 1 end')
 lua.execute((root/'PadChat/Model.lua').read_text(), 'PadChat',lua.globals().P)
 lua.execute('''
 local m=P:NewModel('');m:Rows({})
+local right=20
+for col,label in ipairs({'Shift','123','Space','Edit','Send'}) do
+ assert(m.rows[5][col].label==label)
+ local x,w=m:KeyGeometry(5,col)
+ assert(x-w/2==right and w==(col==3 and 204 or 126))
+ right=x+w/2+8
+end
+assert(right==768 and #m.rows[5]==5)
+m.row=5;m.col=1;m:Move(-1,0);assert(m.col==5);m:Move(1,0);assert(m.col==1)
+m.mailShortcut=true;m:Rows({});m.col=6;m:Rows({});assert(m.col==6)
+m.mailShortcut=false;m:Rows({});assert(m.col==4 and m.rows[5][4].action=='edit')
+m=P:NewModel('');m:Rows({})
 assert(m.row==2 and m.col==5)
 m:Move(100,0);assert(m.col==10)
 m:Move(0,1);assert(m.row==3 and m.col==9)
 m:Move(0,1);assert(m.row==4 and m.col==7)
-m:Move(0,100);assert(m.row==5 and m.col==7)
+-- Under P the closest key is now Send.
+m:Move(0,100);assert(m.row==5 and m.col==5 and m.rows[5][5].action=='send')
+m:Move(0,-1);m:Move(0,-1);m:Move(0,-1);assert(m.row==2 and m.col==10)
 m:Move(-100,-100);assert(m.row==1 and m.col==1)
 m.row=2;m.col=1;m:Select(0);assert(m.text=='q')
 -- Drift after selecting cannot move the key until the stick centres.

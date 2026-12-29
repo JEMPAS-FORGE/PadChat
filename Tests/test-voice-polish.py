@@ -127,6 +127,12 @@ P:VoiceRecoveryRetrieved('recovered message',true);P.uxModal.index=1;P:UXAction(
 assert(P.uxModal.index==1);P:UXAction('activate');assert(P:GetText()=='keep this')
 P:VoiceRecoveryRetrieved('/lol',false);assert(#P.uxModal.controls==1);P:UXAction('close')
 P:VoiceRecoveryRetrieved(string.rep('a',221),false);assert(#P.uxModal.controls==1);P:UXAction('close')
+P:VoiceRecoveryRetrieved('more words',true);assert(#P.uxModal.controls==3 and P.uxModal.index==3)
+P.uxModal.controls[2].scripts.OnClick()
+if P.uxModal then assert(P.uxModalTitle:GetText()=='Keep your changes?');P.uxModal.controls[2].scripts.OnClick() end
+assert(P.open and P:GetText()=='keep this more words' and P.draftRoute=='recovered',P:GetText())
+P:PrepareSend();assert(P.sendButton.attrs.macrotext=='')
+P.model:Travel(false);assert(P:GetText()=='keep this')
 """)
 print('PASS default keep draft, no command or oversized recovery import')
 print('PASS geometry and D-pad reachability for all pages, preview, saved PTT test and hint consent')
@@ -142,7 +148,7 @@ print('PASS six hint choices and prompt boundary against speech_vocabulary.py')
 with tempfile.TemporaryDirectory(dir=root) as tmp:
     t=Path(tmp)
     (t/'Helper').mkdir()
-    for name in ('VoicePTT.cs','VoiceDirectDelivery.cs'):
+    for name in ('VoicePTT.cs','VoiceDirectDelivery.cs','VoiceDiagnostics.cs'):
         shutil.copyfile(release/'Helper'/name,t/'Helper'/name)
     harness=(release/'Tests/test-direct-delivery.py').read_text(encoding='utf-8-sig').split("(root/'DIRECT-TEST-REPORT.json')")[0]
     assert 'Auction House search' in harness

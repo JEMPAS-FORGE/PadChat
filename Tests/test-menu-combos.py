@@ -32,6 +32,9 @@ local expected={PADDUP='Link a bag item',PADDLEFT='Whisper a friend',PADDRIGHT='
 for k,title in pairs(expected) do
  for _,reverse in ipairs({false,true}) do
   key(R,true);key(k,true);assert(P.tool and P.tool.title==title,k)
+  if k=='PAD4' then
+   assert(P.tool.items[1].firstChat and P.preview.text=='No recent conversations yet.')
+  end
   tick(.65);key(reverse and R or k,false);key(reverse and k or R,false)
   assert(P.tool.index==1 and not P.menuHold and not P.repeatAction)
   assert(P:GetText()=='draft' and P.displayRoute==route and not P.sendButton:IsShown())

@@ -11,8 +11,9 @@ local sent=0
 function BNGetNumFriends() return #bn end
 C_BattleNet={GetFriendAccountInfo=function(i) return bn[i] end,
 GetAccountInfoByID=function(id) for _,f in ipairs(bn) do if f.bnetAccountID==id then return f end end end,
-SendWhisper=function(id,body) assert(id==12 and body=='Testing');sent=sent+1;return true end}
+SendWhisper=function(id,body) assert(id==12 and body=='Battle.net draft');sent=sent+1;return true end}
 C_Container={GetContainerItemLink=function() end}
+P.db.appearance=P.db.appearance or {};P.db.appearance.keyboardSize=1.15;P:RefitPanels()
 P:SetText('');P:Open()
 local function open()
  P:Act('suggest');local r=P.model.rows[1]
@@ -27,7 +28,9 @@ P:RememberIncomingVoiceWhisper('Unexpected');assert(P:VoiceDestination()=='/w Be
 P:SetText('Testing');P:PrepareSend();assert(P.sendButton.attrs.macrotext=='/w Beta-Realm Testing')
 open();P:PrepareSend();assert(P.sendButton.attrs.macrotext=='');P:Act('close')
 assert(P:GetText()=='Testing' and P:VoiceDestination()=='/w Beta-Realm')
-open();P:Act('select');assert(not P.tool and P:VoiceDestination():match('^/bnw 12%.') and P:GetText()=='Testing' and sent==0)
+open();P:Act('select');assert(not P.tool and P:VoiceDestination():match('^/bnw 12%.') and P:GetText()=='' and sent==0)
+assert(P.conversations[1].model.text=='Testing' and P.conversations[1].key=='/w Beta-Realm|')
+P:SetText('Battle.net draft');P.draftRoute='restored'
 P:PrepareSend();assert(not P.bnKeyboardSend and sent==0)
 P:PrepareSend();assert(P.bnKeyboardSend and sent==0);P:CommitBNetKeyboardSend();assert(sent==1)
 P:SetText('');P:RememberVoiceChannel('SAY')

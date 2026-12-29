@@ -15,14 +15,6 @@ function P:MailBox()
  local b=recipient()
  if b and self:FindSearchField(b)==b then return b end
 end
-function P:HighlightedRecipient()
- local mgr=GamepadMode and GamepadMode.FrameControlsManager
- local nav=SmartNavigation
- if self.open or not mgr or not mgr.isUIFocused or not nav or not nav.GetCurrentButton
-  or nav.bindingActive==false or nav.isCursorSuspended or nav.IsCursorHidden and nav:IsCursorHidden() then return end
- local b=recipient()
- if b and visible(b) and nav:GetCurrentButton()==b then return b end
-end
 function P:OpenRecipient()
  if not self.open or self.tool or self.invitePicking or self.searchField or GetCurrentKeyBoardFocus() then return end
  local b=self:MailBox()
@@ -177,7 +169,8 @@ function P:MailFriends()
    if item.review then
     self.keyboardHint:SetText('Check the character and realm. Edit the name if needed, then choose Set To.')
     self:VoiceChannelNotice('Check the realm before choosing Set To. Nothing sent.')
-   elseif field.original=='' or field.original==item.name then self:ApplySearchField()
+   elseif field.original=='' or field.original==item.name then
+    if self:MailStep(field) then self:NextMailField() else self:ApplySearchField() end
    else self:VoiceChannelNotice('Review the replacement and choose Set To. Cancel keeps the original.') end
   end
  end
@@ -208,7 +201,16 @@ local function describe(b)
  if not b or issecretvalue and issecretvalue(b) or locked(b) or not visible(b) or not b.IsObjectType
   or not b:IsObjectType('EditBox') or not b:IsEnabled() or b:IsNumeric() or b:IsPassword()
   or b.GetChatType or b.chatFrame then return end
+ if P.auctionOpen and visible(AuctionHouseFrame) then
+  local shop=AuctionatorShoppingFrame
+  local cancel=AuctionatorCancellingFrame
+  if visible(shop) and shop.SearchOptions and shop.SearchOptions.SearchString==b then
+   return 'Auctionator  /  Shopping','auctionFilter'
+  end
+  if visible(cancel) and cancel.SearchFilter==b then return 'Auctionator  /  Cancelling','auctionFilter' end
+ end
  if b==recipient() then return 'Mail  /  To','recipient' end
+ if (b==SendMailSubjectEditBox or b==SendMailBodyEditBox) and SendMailFrame and not visible(SendMailFrame) then return end
  if b==SendMailSubjectEditBox then return 'Mail subject','text' end
  if b==SendMailBodyEditBox then return 'Mail body','multiline' end
  if b==MacroFrameText and MacroFrame and type(MacroFrame.selectedMacro)=='number' then return 'Macro text (edit only)','multiline' end
@@ -236,20 +238,41 @@ function P:ExtraField(box)
  if ok and label then return box,label,kind end
 end
 function P:FieldContext(b)
+ if self.AddonNoteContext and OddJobsFrame then
+  local context=self:AddonNoteContext(b)
+  if context then return context end
+ end
  if b and b==recipient() then return self.mailSession or 0 end
+ if self.auctionOpen and b then
+  if AuctionatorShoppingFrame and AuctionatorShoppingFrame.SearchOptions and AuctionatorShoppingFrame.SearchOptions.SearchString==b then return AuctionatorShoppingFrame end
+  if AuctionatorCancellingFrame and AuctionatorCancellingFrame.SearchFilter==b then return AuctionatorCancellingFrame end
+ end
  if b==MacroFrameText then return MacroFrame and MacroFrame.selectedMacro end
  if b==SendMailSubjectEditBox or b==SendMailBodyEditBox then
-  local name=SendMailNameEditBox and SendMailNameEditBox:GetText()
-  if not (issecretvalue and issecretvalue(name)) then return name end
+  local to=recipient()
+  if to and locked(to) then return false end
+  local name=to and to:GetText()
+  if issecretvalue and issecretvalue(name) then return false end
+  return tostring(self.mailSession or 0)..'/'..(name or '')
  end
+end
+-- Native edit restrictions can change without the box being replaced.
+-- Never fall through to another editing route if a check becomes unavailable.
+local function writeLocked(b)
+ if issecretvalue and issecretvalue(b) or not b or locked(b) then return true end
+ local parent=b.GetParent and b:GetParent()
+ if parent and (parent.IsForbidden and parent:IsForbidden() or parent.EditBox==b and parent.secureReferenceStr) then return true end
+ return false
+end
+function P:FieldWriteLocked(b)
+ local ok,blocked=pcall(writeLocked,b)
+ return not ok or blocked
 end
 function P:RestrictedField(b)
  if not b then return end
+ if self:FieldWriteLocked(b) then return true end
  local panel=LFGListFrame
- local parent=b.GetParent and b:GetParent()
- if parent and parent.EditBox==b and parent.secureReferenceStr then return true end
- return b.IsSecurityDisableSetText and b:IsSecurityDisableSetText()
-  or panel and (panel.SearchPanel and panel.SearchPanel.SearchBox==b or panel.EntryCreation and panel.EntryCreation.Name==b)
+ return panel and (panel.SearchPanel and panel.SearchPanel.SearchBox==b or panel.EntryCreation and panel.EntryCreation.Name==b)
   or LFGListApplicationDialog and LFGListApplicationDialog.Description and b==LFGListApplicationDialog.Description.EditBox
   or LFGListApplicationDialogDescription and b==LFGListApplicationDialogDescription.EditBox
   or LFGListCreationDescription and LFGListCreationDescription.EditBox==b
@@ -266,19 +289,36 @@ function P:MoneyPart(box)
  if visible(ah) then
   for _,key in ipairs({'CommoditiesSellFrame','ItemSellFrame'}) do
    local owner=ah[key]
-   local value=visible(owner) and owner.PriceInput and currency(owner.PriceInput.MoneyInputFrame,box)
-   if value then
-    local item=owner:GetItem()
-    if item and not (issecretvalue and issecretvalue(item)) then return value,'Listing',item end
+   if visible(owner) then
+    local value=owner.PriceInput and currency(owner.PriceInput.MoneyInputFrame,box)
+    local label=key=='ItemSellFrame' and 'Buyout' or 'Price per item'
+    if not value and key=='ItemSellFrame' and visible(owner.SecondaryPriceInput) then
+     value=currency(owner.SecondaryPriceInput.MoneyInputFrame,box)
+     label='Starting bid'
+    end
+    if value then
+     local item=owner:GetItem()
+     if not (issecretvalue and issecretvalue(item)) and item then return value,'Listing',item,label end
+    end
    end
   end
   return
  end
  local unit=currency(SendMailMoney,box)
  if unit then
-  local who=SendMailNameEditBox and SendMailNameEditBox:GetText()
+  local to=recipient()
+  local who=to and not locked(to) and to:GetText()
   if not who or issecretvalue and issecretvalue(who) then return false end
-  return unit,'Mail',who
+  -- The same edit boxes can either pay the recipient or charge them.
+  local mode
+  if SendMailSendMoneyButton or SendMailCODButton then
+   local send,cod=SendMailSendMoneyButton,SendMailCODButton
+   if not send or not cod or not visible(send) or not visible(cod) then return false end
+   local giving,charging=send:GetChecked(),cod:GetChecked()
+   if issecretvalue and (issecretvalue(giving) or issecretvalue(charging)) or (not giving)==(not charging) then return false end
+   mode=giving and 'Send money' or 'C.O.D.'
+  end
+  return unit,'Mail',who,mode
  end
  unit=currency(TradePlayerInputMoneyFrame,box)
  if unit then
@@ -296,4 +336,60 @@ function P:ExplainStack()
   self:VoiceChannelNotice(label..'     D-pad left / right to adjust. Confirm or cancel in WoW.')
   return true
  end
+end
+
+-- Only a known, visible editor on the active native panel. Do not move
+-- Blizzard's arrow, fake a click, or infer a destination from nearby text.
+local function markedField(p)
+ local nav=SmartNavigation
+ local mgr=GamepadMode and GamepadMode.FrameControlsManager
+ if not nav or not mgr or not mgr.isUIFocused or nav.bindingActive==false or nav.isCursorSuspended
+  or nav.IsCursorHidden and nav:IsCursorHidden() or nav.GetAlpha and nav:GetAlpha()==0 then return end
+ local b
+ if not p.auctionOpen and nav.GetCurrentButton and recipient() then b=nav:GetCurrentButton() else b=nav.currentButton end
+ if not b or issecretvalue and issecretvalue(b) or b==p.pttBox or p:FieldWriteLocked(b)
+  or b.blockSmartNavClick or not p:AuctionPanelMatches(b) then return end
+ if p.auctionOpen then
+  -- Let Buy, its results and the recovery path keep their existing rules.
+  local _,_,_,kind=p:FindSearchField(b)
+  if kind=='auctionFilter' then return b end
+  local n=p:NumberField(b)
+  if n and n.session and n.money then return b end
+  return
+ end
+ if p:FindSearchField(b)==b then return b end
+ local n=p:NumberField(b)
+ if n and (n.mailVisit or n.spinner) then return b end
+end
+function P:HighlightedField()
+ if self.open or self:StudioModal() or InCombatLockdown() or GetCurrentKeyBoardFocus() or self.auctionOpen and self:ManualAuctionInput() then return end
+ local ok,b=pcall(markedField,self)
+ if ok then return b end
+end
+
+function P:MailStep(field)
+ if not field or field.mailVisit==nil or field.mailVisit~=(self.mailSession or 0) then return end
+ local dest,title
+ if field.kind=='recipient' then dest,title=SendMailSubjectEditBox,'Subject'
+ elseif field.box==SendMailSubjectEditBox then dest,title=SendMailBodyEditBox,'Body' end
+ if dest and dest~=field.box and self:FindSearchField(dest)==dest then return dest,title end
+end
+function P:NextMailField()
+ local f=self.searchField
+ local dest=self:MailStep(f)
+ if self.voiceDraft or self.voiceField or self.tool then return end
+ if not dest or not self:SearchFieldReady() then
+  self:VoiceChannelNotice('Mail changed. Check the address in WoW before continuing.')
+  return
+ end
+ local to=recipient()
+ if not to or self:MailBox()~=to then return end
+ local name=to:GetText()
+ if issecretvalue and issecretvalue(name) then return end
+ if f.kind=='recipient' then name=self:GetText():match('^%s*(.-)%s*$') end
+ if not self:ApplySearchField() or self.open or self.tvActionFailed or InCombatLockdown() or self:StudioModal()
+  or self.auctionOpen or GetCurrentKeyBoardFocus() or self:MailStep(f)~=dest or self:MailBox()~=to then return end
+ local actual=to:GetText()
+ if issecretvalue and issecretvalue(actual) or actual~=name then return end
+ self:Open(dest)
 end

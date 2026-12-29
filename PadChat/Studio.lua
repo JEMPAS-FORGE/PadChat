@@ -81,6 +81,9 @@ local function paintTrim(p,on)
  trim(p.frame,'pcTrim',on and 'frame','BORDER')
  trim(p.frame,'pcPaper',on and 'paper',nil,18,54,744,106)
  trim(p.frame,'pcRule',on and 'rule',nil,20,439,740,14)
+ if on and p.frame and p.frame.pcRule and p.frame.pcRule.ClearAllPoints then
+  p.frame.pcRule:ClearAllPoints();p.frame.pcRule:SetPoint('BOTTOMLEFT',20,87)
+ end
  buttonSkin(p.optionsButton,on,false,true,100)
  buttonSkin(p.closeButton,on,false,true,100)
  trim(p.optionsFrame,'pcTrim',on and 'frame','BORDER')
@@ -110,7 +113,7 @@ function P:MenuRow(b)
  b.menuInset=b:CreateTexture(nil,'ARTWORK')
  b.menuInset:SetPoint('TOPLEFT',1,-1);b.menuInset:SetPoint('BOTTOMRIGHT',-1,1)
  b.menuMark=b:CreateTexture(nil,'ARTWORK',nil,1)
- b.menuMark:SetPoint('TOPLEFT',0,0);b.menuMark:SetPoint('BOTTOMLEFT',0,0);b.menuMark:SetWidth(5)
+ b.menuMark:SetPoint('TOPLEFT',0,0);b.menuMark:SetPoint('BOTTOMLEFT',0,0);b.menuMark:SetWidth(8)
 end
 function P:PaintKey(b,focus,accent,a)
  local opt=a or self.db and self.db.appearance or {}
@@ -164,19 +167,54 @@ function P:PaintStudio(a)
  panel(self.settingsDialog,pal[1])
  panel(self.toolHubFill,pal[5])
 end
+-- Use the same row budget for list views. Keyboard, wheels, fixed-size
+-- amount dialogs and purchase confirmations keep their own geometry.
+function P:ListLines(t,capacity)
+ if not t or t.wheel or t.order or t.auction=='ahOrder' or t.auction=='ahClear' then return 5 end
+ if t.book then return self.searchField and self.searchField.market and capacity or 5 end
+ if t.items[1] and t.items[1].editHint and #t.items<=8 then return 5 end
+ local available=math.ceil(#t.items/(t.auction and 1 or 2))
+ return math.min(capacity,math.max(5,available))
+end
 function P:PlaceKeyboard()
  if not self.frame or InCombatLockdown() then return end
  local f,a=self.frame,self.AppearanceSettings and self:AppearanceSettings() or self.db.appearance or {}
  local w=UIParent.GetWidth and UIParent:GetWidth() or 1024
  local h=UIParent.GetHeight and UIParent:GetHeight() or 768
- local scale=math.max(.15,math.min(a.keyboardSize or 1,(w-24)/780,(h-24)/540))
- if self.model.numeric and a.compact~=false then scale=math.min(scale,.80) end
+ local book=self.tool and self.tool.book
+ self.listCapacity=P.RecipeRows(a.keyboardSize,h)
+ local rows=self:ListLines(self.tool,self.listCapacity)
+ if self.tool then self.tool.pageSize=rows*(self.tool.auction and 1 or 2) end
+ if book and book.lines~=rows then
+  book.lines=rows;book.slot=nil;book.partSlot=nil;book.firstPart=nil
+ end
+ local height=300+48*rows
+ if self.panelHeight~=height then
+  self.panelHeight=height;f:SetSize(780,height)
+  for i,label in ipairs({self.hint,self.hint2,self.keyboardHint}) do
+   label:ClearAllPoints();label:SetPoint('TOP',0,84-height-(i-1)*24)
+  end
+ end
+ local scale=math.max(.15,math.min(a.keyboardSize or 1,(w-24)/780,(h-24)/height))
+ local tv=a.keyboardSize==1.3
+ if self.tvMode~=tv then
+  self.tvMode=tv
+  local function font(line,normal,large)
+   if line and line.SetFont then line:SetFont('Fonts\\FRIZQT__.TTF',tv and large or normal,'OUTLINE') end
+  end
+  font(self.preview,18,20);font(self.hint,15,17);font(self.hint2,14,16);font(self.keyboardHint,14,16)
+  for _,line in ipairs({self.hint,self.hint2,self.keyboardHint}) do
+   if line.SetWordWrap then line:SetWordWrap(false) end
+   line:SetSize(740,tv and 23 or 20)
+  end
+ end
+ if self.model.numeric and not tv and a.compact~=false then scale=math.min(scale,.80) end
  if f.SetScale then f:SetScale(scale) end
- if self.sendButton and self.sendButton.SetScale then self.sendButton:SetScale(scale) end
+ if not self.searchField and self.sendButton and self.sendButton.SetScale then self.sendButton:SetScale(scale) end
  self:PaintStudio(a)
  f:ClearAllPoints()
  local pos=a.anchor or 'LOW'
- if pos=='LOW' and 540*scale+125<=h-12 then f:SetPoint('BOTTOM',UIParent,'BOTTOM',0,125/scale)
+ if pos=='LOW' and height*scale+125<=h-12 then f:SetPoint('BOTTOM',UIParent,'BOTTOM',0,125/scale)
  elseif pos=='TOP' then f:SetPoint('TOP',UIParent,'TOP',0,-16/scale)
  elseif pos=='LEFT' or pos=='RIGHT' then f:SetPoint(pos,UIParent,pos,(pos=='LEFT' and 16 or -16)/scale,0)
  else f:SetPoint('CENTER',UIParent,'CENTER',0,0) end
@@ -184,7 +222,12 @@ end
 function P:PadGlyph(key,fallback)
  if type(GetBindingText)=='function' then
   local ok,s=pcall(GetBindingText,key,'KEY_',1)
-  if ok and type(s)=='string' and (s:find('|A',1,true) or s:find('|T',1,true)) then return s end
+  if ok and type(s)=='string' and (s:find('|A',1,true) or s:find('|T',1,true)) then
+   if self.tvMode then
+    s=s:gsub('(|[AT]:?[^:|]+:)%d+:%d+',function(tag) return tag..'20:20' end)
+   end
+   return s
+  end
  end
  return fallback
 end
@@ -194,23 +237,23 @@ local function change(t,k,choices)
  for j,v in ipairs(choices) do if t[k]==v then i=j%#choices+1;break end end
  t[k]=choices[i]
 end
-function P:LayoutMenu()
+function P:LayoutMenu(back,index)
  local entries={}
  local a=self:AppearanceSettings()
  local function add(label,k,values)
   entries[#entries+1]=button(label..'    '..tostring(a[k]),function()
-   change(a,k,values);self.db.appearance=a;self:PlaceKeyboard();self:LayoutMenu()
+   change(a,k,values);self.db.appearance=a;self:PlaceKeyboard();self:LayoutMenu(back,self.tool.index)
   end)
  end
  add('Theme','theme',{'Warcraft','Classic','Dark','Contrast'})
- add('Keyboard scale','keyboardSize',{.8,1,1.15,1.3})
+ add('PadChat UI size','keyboardSize',self.uiSizes)
  add('Background opacity','opacity',{.98,.90,.80,.70})
  add('Keyboard position','anchor',{'LOW','CENTER','TOP','LEFT','RIGHT'})
  entries[#entries+1]=button('Compact keypad    '..(a.compact and 'On' or 'Off'),function()
-  a.compact=not a.compact;self.db.appearance=a;self:LayoutMenu()
+  a.compact=not a.compact;self.db.appearance=a;self:LayoutMenu(back,5)
  end)
- entries[#entries+1]=button('Done',function() self:CloseTools() end)
- self:Tools('Keyboard layout - saved immediately',entries)
+ entries[#entries+1]=button('Done',back or function() self:CloseTools() end)
+ self:Tools('Keyboard layout - saved immediately',entries,false,back,nil,nil,nil,index)
 end
 
 -- Chat keyboard only. Keep these separate from WoW's six named bindings.
@@ -238,7 +281,7 @@ local function reserved(p,key,shoulder)
  return match(b.button,b.modifier) or match(b.channelButton,b.channelModifier)
   or v and v.enabled and match(p:VoicePadButton(v.pad),p:VoicePadButton(v.padMod))
 end
-function P:KeyboardComboMenu()
+function P:KeyboardComboMenu(back,index)
  local s=self:Studio()
  local sony=self:ControllerBindingMode()=='sony'
  local prefix=sony and 'R1 + ' or 'RB + '
@@ -252,35 +295,55 @@ function P:KeyboardComboMenu()
     choices[#choices+1]=button(name,function()
      if type(s.menus)~='table' then s.menus={} end
      s.menus[i]=name
-     self:KeyboardComboMenu()
+     self:KeyboardComboMenu(back,i)
     end)
    end
-   self:Tools(label..'   /   Choose a menu (saves now)',choices,false,function() self:KeyboardComboMenu() end)
+   self:Tools(label..'   /   Choose a menu (saves now)',choices,false,function() self:KeyboardComboMenu(back,i) end)
   end)
  end
  entries[7]=button('Shortcuts    '..(s.menusOff and 'Off' or 'On'),function()
-  s.menusOff=not s.menusOff;self:KeyboardComboMenu()
+  s.menusOff=not s.menusOff;self:KeyboardComboMenu(back,7)
  end)
  entries[8]=button('Restore defaults...',function()
   self:Tools('Reset all six keyboard combos?',{
-   button('Keep my choices',function() self:KeyboardComboMenu() end),
-   button('Reset combos',function() s.menus=nil;s.menusOff=nil;self:KeyboardComboMenu() end)
-  },false,function() self:KeyboardComboMenu() end)
+   button('Keep my choices',function() self:KeyboardComboMenu(back,8) end),
+   button('Reset combos',function() s.menus=nil;s.menusOff=nil;self:KeyboardComboMenu(back,8) end)
+  },false,function() self:KeyboardComboMenu(back,8) end)
  end)
- self:Tools('Keyboard combos   /   Hold '..(sony and 'R1' or 'RB')..' while typing',entries,false,function() self:ShortcutMenu() end)
+ self:Tools('Keyboard combos   /   Hold '..(sony and 'R1' or 'RB')..' while typing',entries,false,back or function() self:ShortcutMenu() end,nil,nil,nil,index)
+end
+function P:CanPunctuate()
+ return self.open and not self.tool and not self.menuHold and not self.topKey and not self.searchField
+  and self.model.smartTyping and not self.model.fix and not self.inviteReady and not self.bagLinks
+  and not self.model.text:match('^%s*/') and not reserved(self,'PAD4','PAD4')
+end
+function P:PunctuationMenu()
+ local keys,m={},self.model
+ local original,pos,anchor=m.text,m.pos,m.anchor
+ local names={'Full stop','Comma','Question mark','Exclamation mark','Apostrophe','Hyphen','Colon','Semicolon'}
+ for i,symbol in ipairs({'.',',','?','!',"'",'-',':',';'}) do
+  local mark=symbol
+  keys[#keys+1]=button(mark..'      '..names[i],function()
+   if self.model==m and m.text==original and m.pos==pos and m.anchor==anchor then m:Insert(mark) end
+   self:CloseTools()
+  end)
+ end
+ self:Tools('Punctuation',keys)
 end
 function P:CanHoldMenus(key)
+ if self.topKey=='draft' or self.topKey=='cursor' then return false end
+ if self.model and self.model.fix then return false end
  return self.open and not self.searchField and not self.invitePicking and not self.inviteReady and not self.tool
   and not self.model.numeric and not self:Studio().menusOff and not reserved(self,key,key)
 end
 function P:MenuHints(sony)
  local s=self:Studio()
  local function part(i)
-  return comboLabel(i,sony)..'   |cffffd36b'..(reserved(self,comboKeys[i]) and 'Reserved' or menuFor(s,i))..'|r'
+  return self:PadGlyph(comboKeys[i],comboLabel(i,sony))..'   |cffffd36b'..(reserved(self,comboKeys[i]) and 'Reserved' or menuFor(s,i))..'|r'
  end
  self.hint:SetText(part(1)..'        '..part(2)..'        '..part(3))
  self.hint2:SetText(part(4)..'        '..part(5)..'        '..part(6))
- local l=sony and 'L1' or 'LB'
+ local l=self:PadGlyph('PADLSHOULDER',sony and 'L1' or 'LB')
  self.keyboardHint:SetText('Hold '..l..'   |cffffd36bWindows desktop|r   (PC helper)        Controls > Extra shortcuts')
 end
 function P:OpenComboMenu(key)
@@ -311,12 +374,15 @@ local function gesture(s,i,key)
  end
  return key=='tap' and defaults[i] or 'None'
 end
-function P:ShortcutMenu()
+function P:ShortcutMenu(back,index)
  local entries={}
- local function slot(i)
+ local function returnTo(slot)
+  return function() self:ShortcutMenu(back,slot) end
+ end
+ local function slot(i,focus)
   local t=self:Studio()
   local options={}
-  for _,v in ipairs({'tap','hold','double'}) do
+  for n,v in ipairs({'tap','hold','double'}) do
    local key=v
    options[#options+1]=button(key..'    '..gesture(t,i,key),function()
     local choices={}
@@ -324,24 +390,24 @@ function P:ShortcutMenu()
      local name=item
      choices[#choices+1]=button(name,function()
       if type(t.shortcuts[i])~='table' then t.shortcuts[i]={} end
-      t.shortcuts[i][key]=name;slot(i)
+      t.shortcuts[i][key]=name;slot(i,n)
      end)
     end
-    self:Tools('Slot '..i..' - '..key..' (saves now)',choices,false,function() slot(i) end)
+    self:Tools('Slot '..i..' - '..key..' (saves now)',choices,false,function() slot(i,n) end)
    end)
   end
   options[#options+1]=button('Reset this slot',function() t.shortcuts[i]=nil;slot(i) end)
-  self:Tools('Shortcut '..i..' - hold 0.45s, double within 0.3s',options,false,function() self:ShortcutMenu() end)
+  self:Tools('Shortcut '..i..' - hold 0.45s, double within 0.3s',options,false,returnTo(i+1),nil,nil,nil,focus)
  end
  for i=1,6 do
   local key=GetBindingKey and GetBindingKey('PADCHAT_SLOT'..i)
   local conflict=key and GetBindingAction and GetBindingAction(key,true)~='PADCHAT_SLOT'..i
   entries[i]=button(i..'   '..(key or 'Unbound')..(conflict and ' (busy)' or '')..'   /   '..gesture(self:Studio(),i,'tap'),function() slot(i) end)
  end
- entries[7]=button('Keyboard layout',function() self:LayoutMenu() end)
- entries[8]=button('Voice edits & corrections',function() self:CorrectionOptions() end)
- table.insert(entries,1,button('Keyboard combos',function() self:KeyboardComboMenu() end))
- self:Tools('Keyboard combos and WoW shortcut slots',entries)
+ entries[7]=button('Keyboard layout',function() self:LayoutMenu(returnTo(8)) end)
+ entries[8]=button('Voice edits & corrections',function() self:CorrectionOptions(returnTo(9)) end)
+ table.insert(entries,1,button('Keyboard combos',function() self:KeyboardComboMenu(returnTo(1)) end))
+ self:Tools('Keyboard combos and WoW shortcut slots',entries,false,back,nil,nil,nil,index)
 end
 function P:StudioAction(action)
  if not action or action=='None' or not self:StudioReady() then return end
@@ -370,6 +436,8 @@ function P:StudioAction(action)
   ['Copy']='copy',['Paste']='paste',['Select all']='all',['Clear']='clear',['Start']='start',['End']='end'})[action]) end
 end
 function P:StudioReady()
+ if self.topKey=='draft' or self.topKey=='cursor' then return false end
+ if self.model and self.model.fix then return false end
  if not self.db or not self.frame or self.tvActionFailed or self.conflictingAddon or self.voiceCapture
   or self.tool or self.invitePicking or self.numberInputSuspended or self.voiceDraft or self.voiceField or self.directVoiceToken or self.voiceProbeToken
   or InCombatLockdown() or GetCurrentKeyBoardFocus() or self.searchField

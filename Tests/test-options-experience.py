@@ -15,6 +15,10 @@ for line in (addon/'PadChat.toc').read_text(encoding='utf-8-sig').splitlines():
 l.execute('''
 P:InitDB();P.openBindingOwner.scripts.OnEvent(P.openBindingOwner,'PLAYER_LOGIN');P:Open();P:SetText('preserved draft');P:ShowOptions()
 assert(P.uxPage=='Controls' and P.optionsFrame:IsShown() and not P:UXDirty())
+assert(#UISpecialFrames==0 and bindings.ESCAPE.owner==P.optionOwner)
+P.optionActions.ESCAPE.scripts.OnClick()
+assert(not P.optionsFrame:IsShown() and not bindings.ESCAPE)
+P:ShowOptions()
 local function selected() return P.uxControls[P.uxIndex] end
 -- Reach and traverse all three shortcut rows using only the D-pad.
 P:OptionsAction('down');assert(selected()==P.optionKey)
@@ -113,7 +117,10 @@ P:RememberVoiceChannel('CHANNEL',7);P:PrepareVoiceProbe()
 assert(P.pttBox:GetText()=='PCVQ2;'..P.voiceProbeToken..';NORMAL;%2F7;Trade',P.pttBox:GetText());P:PTTReleaseFocus()
 P:RememberVoiceChannel('WHISPER','Friend-Realm');P:PrepareVoiceProbe()
 assert(P.pttBox:GetText():find(';%%2Fw Friend%-Realm;Whisper Friend%-Realm$'));P:PTTReleaseFocus()
-P:ShowVoiceOptions();P:UXSetPage('Help');P.voiceRecover.scripts.OnClick();P:PrepareVoiceProbe()
+P:ShowVoiceOptions();P:UXSetPage('Help')
+P:ShowVoiceDiagnostics();P:ShowConnections();assert(P.uxModalTitle:GetText()=='Connections')
+P:ShowBlockSteps();assert(P.uxModalTitle:GetText()=='Last block' and reloads==0)
+P:UXDismissModal();P.voiceRecover.scripts.OnClick();P:PrepareVoiceProbe()
 assert(P.pttBox:GetText():find(';RECOVER;'))
 local token=P.voiceProbeToken
 P:ReadVoiceStatus('PCVRD1;999;0;do%20not%20accept');assert(P.voiceRecoveryRequested)

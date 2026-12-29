@@ -71,7 +71,22 @@ partial class VoicePTT {
    }
    textDirty=false;TextBuildCount++;
   }
+  int processingStep=-1;
+  internal void UpdateProcessing(bool processing,long now){
+   int next=processing?(int)((now/220)%3):-1;
+   if(next!=processingStep){processingStep=next;dirty=true;}
+  }
   void DrawMicrophone(Graphics graphics){
+   // Processing has no active microphone. Draw moving dots instead of levels.
+   if(processingStep>=0 && !micActive && Width>=160 && Height>=56){
+    for(int i=0;i<3;i++){
+     float dotX=Width/2f-23+i*18;
+     using(var brush=new SolidBrush(i==processingStep?Color.Gold:Color.DarkGoldenrod)){
+      graphics.FillEllipse(brush,dotX,23,10,10);graphics.DrawEllipse(Pens.Black,dotX,23,10,10);
+     }
+    }
+    return;
+   }
    if(!micActive||Width<160||Height<56)return;
    float x=Width/2f-64,y=12;
    Color accent=micReady?Color.FromArgb(103,235,188):Color.FromArgb(190,198,207);

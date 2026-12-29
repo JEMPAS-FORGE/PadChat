@@ -10,6 +10,9 @@ local accounts={rec('Away','Offline'),rec('Avery'),rec('Don','Different realm')}
 for i=1,12 do accounts[#accounts+1]=rec('Test'..i) end
 function P:InviteRoster() return accounts end
 P.model.row=5;P.model.col=4;P:Refresh();P:Act('select')
+assert(P.tool.title=='Edit draft')
+P.tool.index=6;P:Act('select');assert(P.tool.items[4].label=='Invite')
+P.tool.index=4;P:Act('select')
 local f=P.partyPicker
 assert(f and f:IsShown() and P.invitePicking and not P.sendButton:IsShown())
 assert(P.inviteAvailable==13 and P.inviteTotal==15)

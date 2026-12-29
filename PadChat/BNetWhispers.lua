@@ -72,13 +72,14 @@ function P:PrepareBNetKeyboardSend()
  local command=self:VoiceDestination()
  if not command or not self:ParseBNetVoiceRoute(command) then return false end
  local body=self:GetText():gsub('[\r\n|]',' ')
- if body:match('%S') and #body<=245 then self.bnKeyboardSend={command=command,body=body,expires=GetTime()+1} end
+ if body:match('%S') and #body<=245 then self.bnKeyboardSend={command=command,body=body,draft=self:GetText(),model=self.model,expires=GetTime()+1} end
  return true
 end
 function P:CommitBNetKeyboardSend()
  local pending=self.bnKeyboardSend;self.bnKeyboardSend=nil
  if not pending then return end
- if not self.open or InCombatLockdown() or self.tvActionFailed or GetTime()>pending.expires or
+ if not self.open or InCombatLockdown() or self:KeyboardSendInterrupted() or self.model~=pending.model
+  or self.tool or self.searchField or self.topKey or self.invitePicking or self.inviteReady or GetTime()>pending.expires or
   self:VoiceDestination()~=pending.command or self:GetText():gsub('[\r\n|]',' ')~=pending.body then return end
  if self:SendBNetVoice(pending.command,pending.body) then self.justSent=true;self:Learn(pending.body)
  else self.justSent=false;self:Print('Battle.net did not accept the whisper. Your draft was kept; nothing retried.') end

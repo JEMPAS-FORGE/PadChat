@@ -5,9 +5,9 @@ partial class VoicePTT {
  // Only fixed categories from the readiness label can affect hints. Never use
  // a target, player name, quest text or clipboard body as a custom term.
  static string recordingHints="General";
- const string GeneralTerms="Wailing Caverns, copper ore, coarse stone, Deadmines, Ironforge, linen cloth, mana";
- const string TradeTerms="copper ore, coarse stone, linen cloth, lesser healing potion, light leather, silverleaf, peacebloom";
- const string DungeonTerms="Wailing Caverns, Deadmines, Shadowfang Keep, mana, healer, aggro, tank, DPS, cooldown, dispel";
+ const string GeneralTerms="Wailing Caverns, copper ore, coarse stone, Deadmines, Ironforge, linen cloth, mana, Sungrass, hearthstone";
+ const string TradeTerms="copper ore, coarse stone, linen cloth, healing potion, light leather, silverleaf, peacebloom, Sungrass";
+ const string DungeonTerms="Wailing Caverns, Deadmines, Shadowfang Keep, mana, healer, aggro, tank, DPS, cooldown, dispel, interrupt";
  const string QuestTerms="Wailing Caverns, Deadmines, Ironforge, Thunder Bluff, Orgrimmar, hearthstone, quest, mana";
  static string HintProfile(ref string display) {
   if(String.IsNullOrEmpty(display))return "General";

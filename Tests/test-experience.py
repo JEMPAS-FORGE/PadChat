@@ -5,6 +5,8 @@ source=root/'TestSource';out=root/'ExperienceTestSource';out.mkdir(exist_ok=True
 paths=[]
 for p in source.glob('*.cs'):
     s=p.read_text(encoding='utf-8-sig')
+    if p.name=='VoiceDiagnostics.cs':
+        s=s.replace('GetClipboardSequenceNumber()', 'fixtureSequence')
     if p.name=='VoicePTT.cs':
         s,n=re.subn(r'static string Clip\(\)\{[^\n]+\}', 'static string Clip(){return fixtureClipboard;}',s,count=1);assert n==1
     s=s.replace('Clipboard.SetText(','FixtureSetClipboard(').replace('Clipboard.Clear()','FixtureClearClipboard()')

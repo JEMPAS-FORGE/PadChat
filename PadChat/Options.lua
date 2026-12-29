@@ -1,6 +1,6 @@
 local _,P=...
 local keys={'F9','F6','F7','F12','CTRL-F9','SHIFT-F9','ALT-F9'}
-local channelButtons={'NONE','PADBACK','PADSOCIAL','PADFORWARD','PADLSTICK','PADRSTICK','PAD1','PAD2','PAD3','PAD4','PADDUP','PADDDOWN','PADDLEFT','PADDRIGHT'}
+local channelButtons={'NONE','PADBACK','PADSOCIAL','PADFORWARD','PADLSTICK','PADRSTICK','PAD1','PAD2','PAD3','PAD4','PADDUP','PADDDOWN','PADDLEFT','PADDRIGHT','PADLSHOULDER','PADRSHOULDER','PADLTRIGGER','PADRTRIGGER'}
 local buttons={'AUTO'}
 for _,key in ipairs(channelButtons) do buttons[#buttons+1]=key end
 P.openButtonChoices=buttons
@@ -35,9 +35,9 @@ function P:InitOptions()
  if not self:ValidActionKey(s.keyboard) then s.keyboard='F9' end
  if not contains(buttons,s.button) then s.button='AUTO' end
  if not contains(modifiers,s.modifier) then s.modifier='NONE' end
- if s.button=='AUTO' or s.button=='NONE' then s.modifier='NONE' end
+ if s.button=='AUTO' or s.button=='NONE' or s.modifier==s.button then s.modifier='NONE' end
  if not contains(channelButtons,s.channelButton) then s.channelButton='NONE' end
- if not contains(modifiers,s.channelModifier) or s.channelButton=='NONE' then s.channelModifier='NONE' end
+ if not contains(modifiers,s.channelModifier) or s.channelButton=='NONE' or s.channelModifier==s.channelButton then s.channelModifier='NONE' end
  s.separateChannel=s.separateChannel==true
  if self.InitVoiceOptions then self:InitVoiceOptions() end
 end
@@ -112,6 +112,24 @@ function P:BindingDescription()
  local button,modifier=self:ControllerOpenBinding()
  return self.db.bindings.keyboard,button and ((modifier and names[modifier]..' + ' or '')..names[button]) or 'None'
 end
+function P:AuctionOpenKeys()
+ local button,modifier=self:ControllerOpenBinding()
+ local key=self.db.bindings.keyboard
+ if key=='NONE' or not self:ValidActionKey(key) then key=nil end
+ local mode=button and self:ControllerBindingMode()
+ local function label(code)
+  local text=names[code]
+  if not text then return end
+  local sony,xbox=text:match('^(.-) / (.+)$')
+  if sony and mode then return mode=='sony' and sony or xbox end
+  return text
+ end
+ local pad=button and label(button)
+ if pad and modifier then pad=label(modifier) and label(modifier)..' + '..pad end
+ if key then key=key:gsub('%-',' + ') end
+ if pad and key then return pad..'|r  or  |cffffdc78'..key end
+ return pad or key
+end
 local ours={PADCHAT_TOGGLE=true,PADCHAT_CHANNEL=true,PADCHAT_VOICE_R3=true,
  PadChatOpenTouch=true,PadChatToggle=true,PadChatVoiceKey=true,PadChatShare=true}
 function P:BindingConflicts(key)
@@ -143,6 +161,11 @@ function P:BindingWarning()
  end
  if modifier and not self:ControllerBindingKey(button,modifier) then warnings[#warnings+1]='WoW exposes no binding for that modifier. The physical shortcut may also trigger a native action.' end
  if modifier then warnings[#warnings+1]='Hold '..names[modifier]..' first, then press '..names[button]..'. The button alone keeps its WoW action.' end
+ for _,primary in ipairs({button or false,s.channelButton or false}) do
+  if primary and primary~='NONE' and contains(modifiers,primary) then
+   warnings[#warnings+1]=(names[primary] or primary)..' also controls WoW action bars or windows. Check your normal controls after saving.'
+  end
+ end
  if GetBindingAction then
   for _,key in pairs({s.keyboard,(self:ControllerBindingKey(button,modifier)),(self:ChannelBinding(s)),s.channelKey}) do
    for _,action in ipairs(self:BindingConflicts(key)) do
@@ -176,12 +199,37 @@ function P:MappedButtonDown(state,binding)
  return state.buttons[index+1]==true
 end
 function P:PollOpeningChord(dt)
+ if self:TradeActive() or self:TransferVisible() then
+  self.openDevice=nil;self.openPrimaryDown=true;self.openSearchBox=nil
+  return
+ end
  local button,modifier=self:ControllerOpenBinding()
  self.openPoll=(self.openPoll or 0)+dt;if self.openPoll<.03 then return end;self.openPoll=0
  local focus=GetCurrentKeyBoardFocus()
- local search=focus and self:FindKeyboardField(focus)
- if self.WatchVoiceSearchBox and (search or self.CanDictateToField and self:CanDictateToField(focus)) then self:WatchVoiceSearchBox(focus) end
- if self.padInactive or not button or not modifier and not search then
+ -- Mouse focus alone must not install scripts on auction fields. Only
+ -- resolve the target on an actual shortcut edge while browsing.
+ if (issecretvalue and issecretvalue(focus)) or (focus and focus.IsForbidden and focus:IsForbidden()) then
+  self.openDevice=nil;self.openSearchBox=nil;return
+ end
+ local bar=focus and self.auctionOpen and AuctionHouseFrame and AuctionHouseFrame.SearchBar
+ local manual=focus and not focus.chatFrame and (bar and bar.SearchBox==focus or self:ManualAuctionInput())
+ local whisper=focus and self:IsWhisperEditor(focus)
+ if focus and not self.open then
+  if whisper then self:ObserveTell(focus) else self.recentTell=nil end
+ end
+ local search=(manual or whisper) and focus or focus and self:FindKeyboardField(focus)
+ if not manual and self.WatchVoiceSearchBox
+  and (search and not whisper or self.CanDictateToField and self:CanDictateToField(focus)) then self:WatchVoiceSearchBox(focus) end
+ -- A mouse click can focus Tell while the pad is idle. Sample an UP
+ -- baseline for that editor, without treating an inactive pad as input.
+ local watchTell=whisper and not self.open and not self.numberInputSuspended
+ -- A plain controller shortcut fires on release. WoW may have closed
+ -- Tell on the down edge. Keep only that exact press for a short time.
+ local press=self.tellOpeningPress
+ local releasing=press and not focus and not modifier and press.key==button and press.id==self.openDevice
+  and GetTime()-press.at<=1.5 and self:RecentTell(6)==press.name
+ if not releasing and (not watchTell or press and press.box~=focus) then self.tellOpeningPress=nil end
+ if (self.padInactive and not watchTell) or not button or not modifier and not search and not releasing then
   self.openPrimaryDown=nil;self.openDevice=nil;self.openSearchBox=nil;self.openPoll=0;return
  end
  if not C_GamePad or not C_GamePad.GetDeviceMappedState or not C_GamePad.GetActiveDeviceID then return end
@@ -190,19 +238,30 @@ function P:PollOpeningChord(dt)
  if not ok or not state then self.openPrimaryDown=true;self.openDevice=nil;return end
  local down=self:MappedButtonDown(state,button)
  -- Reconnects/device changes cannot turn an already held button into a click.
- if self.openDevice~=id or self.openSearchBox~=search then
+ if self.padInactive then
   self.openDevice=id;self.openSearchBox=search;self.openPrimaryDown=down;return
  end
- local wasDown=self.openPrimaryDown;self.openPrimaryDown=down
+ if not modifier and watchTell and down and self.openPrimaryDown==false and self.openDevice==id then
+  local name=self:RecentTell(6)
+  self.tellOpeningPress=name and {name=name,key=button,at=GetTime(),id=id,box=focus} or nil
+ end
+ local tellEdge=releasing or modifier and down and self.openPrimaryDown==false and
+  (watchTell or not focus and self.openSearchBox and self:RecentTell(6))
+ if self.openDevice~=id or self.openSearchBox~=search and not tellEdge then
+  self.openDevice=id;self.openSearchBox=search;self.openPrimaryDown=down;return
+ end
+ local wasDown=self.openPrimaryDown;self.openPrimaryDown=down;self.openSearchBox=search
+ if not down then self.tellOpeningPress=nil end
  local activate=modifier and down and not wasDown and self:MappedButtonDown(state,modifier)
   or not modifier and not down and wasDown
+ if activate and manual and self:FindKeyboardField(focus)~=focus then return end
  if activate and (not focus or search) and not InCombatLockdown()
   and not self.conflictingAddon and not self.tvActionFailed
   and not (self.optionsFrame and self.optionsFrame:IsShown()) and not (self.voiceOptionsFrame and self.voiceOptionsFrame:IsShown()) then
   self.openingRelease=modifier
   -- Release polling covers EditBoxes that suppress the controller binding.
   -- Ignore a duplicate toggle if WoW dispatches that same release later.
-  if search and not modifier then self.searchToggleUntil=GetTime()+.2 end
+  if whisper or search and not modifier then self.searchToggleUntil=GetTime()+.2 end
   PadChat_Toggle()
  end
 end
@@ -276,8 +335,26 @@ end
 -- Ordinary Lua reloads can be declined on Forever. The only executable
 -- action here is a fixed slash command on a separate hardware-click button.
 -- Keep the settings frames unprotected and never re-use a pooled modal button.
+-- Settings must stay on private input even on the first auction visit.
+-- A second native window can still own navigation after CLOSED.
+function P:AuctionSettingsBusy()
+ return self.auctionOpen or self:ManualAuctionInput()
+  or self.auctionSettleUntil and self:AuctionBindingBusy()
+end
+-- Background binding maintenance waits for gameplay. A deliberate reload
+-- over a different stable panel need not wait for every native window to close.
+function P:ReloadBlockReason()
+ if self.auctionOpen then return 'Close the Auction House before reloading.' end
+ if self:ManualAuctionInput() or self.auctionSettleUntil and GetTime()<self.auctionSettleUntil then
+  local f=AuctionHouseFrame
+  if f and not (f.IsForbidden and f:IsForbidden()) and f.IsVisible and f:IsVisible() then
+   return 'Close the Auction House before reloading.'
+  end
+  if not self:SettingsAfterAuction() then return 'Close other windows and release the controls. Try Reload UI again.' end
+ end
+end
 function P:ReloadReady()
- return not InCombatLockdown() and not self.voiceCapture and not self.voiceWordsEditing
+ return not self:TradeActive() and not self:TransferVisible() and not self:StudioModal() and not InCombatLockdown() and not self.voiceCapture and not self.voiceWordsEditing
   and not (GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()) and not self.directVoicePending
 end
 function P:BuildReloadPrompt()
@@ -311,6 +388,8 @@ function P:BuildReloadPrompt()
   if InCombatLockdown() then return end
   b:SetAttribute('macrotext1','')
   if key~='LeftButton' or not f:IsShown() or not f.request then return end
+  local reason=P:ReloadBlockReason()
+  if reason then note:SetText(reason);return end
   if not P:ReloadReady() then
    note:SetText('Close the active text box and finish dictation first.');return
   end
@@ -331,12 +410,18 @@ function P:BuildReloadPrompt()
  no:SetScript('OnClick',function() if not InCombatLockdown() then f:Hide() end end)
  f:SetScript('OnHide',function()
   f.request=nil;f.executing=nil
-  if not InCombatLockdown() then ClearOverrideBindings(f);yes:SetAttribute('macrotext1','') end
+  if InCombatLockdown() then P.reloadCleanupPending=true
+  else ClearOverrideBindings(f);yes:SetAttribute('macrotext1','') end
  end)
  f:SetAttribute('_onstate-combat',[[if newstate=='active' then self:ClearBindings();self:Hide() end]])
  RegisterStateDriver(f,'combat','[combat] active; inactive')
 end
 function P:ShowReloadPrompt(reason)
+ local blocked=self:ReloadBlockReason()
+ if blocked then
+  if self.voiceInfo then self.voiceInfo:SetText(blocked) end
+  return false
+ end
  if not self:ReloadReady() then
   local info=self.voiceInfo or self.optionWarning
   if info then info:SetText('Finish dictation and close any text box before reloading outside combat.') end
@@ -387,7 +472,6 @@ function P:BuildOptions()
  local f=self.NewFrame('Frame','PadChatOptions',UIParent);self.optionsFrame=f
  f:SetSize(690,445);self:FitPanel(f,690,445);f:SetFrameStrata('FULLSCREEN_DIALOG');f:EnableMouse(true)
  local bg=f:CreateTexture(nil,'BACKGROUND');bg:SetAllPoints();bg:SetTexture('Interface\\DialogFrame\\UI-DialogBox-Background');bg:SetAlpha(.98)
- table.insert(UISpecialFrames,'PadChatOptions')
  local title=text(f,'PadChat Options',24);title:SetPoint('TOPLEFT',20,-20)
  self.optionClose=button(f,'Close',586,-14,84,function() f:Hide() end)
  local _,_,controls=self:ControllerHelp();local help=text(f,'D-pad: move   '..controls);self.optionHelp=help;help:SetPoint('TOPLEFT',20,-63);help:SetSize(650,28);help:SetJustifyH('LEFT')
@@ -415,7 +499,7 @@ function P:BuildOptions()
  self.optionOwner:SetAttribute('_onstate-combat',[[if newstate=='active' then self:ClearBindings() end]])
  RegisterStateDriver(self.optionOwner,'combat','[combat] active; inactive')
  self.optionActions={}
- for key,action in pairs({PADDUP='up',PADDDOWN='down',PADDLEFT='left',PADDRIGHT='right',PAD1='activate',PAD2='close'}) do
+ for key,action in pairs({PADDUP='up',PADDDOWN='down',PADDLEFT='left',PADDRIGHT='right',PAD1='activate',PAD2='close',ESCAPE='close'}) do
   local control=self.NewFrame('Button','PadChatOptionAction'..key);control:RegisterForClicks('AnyUp')
   control:SetScript('OnClick',function() self:OptionsAction(action) end);self.optionActions[key]=control
  end

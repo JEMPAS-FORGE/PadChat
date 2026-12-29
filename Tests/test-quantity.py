@@ -5,12 +5,12 @@ root=Path(__file__).resolve().parents[1]
 source=(root/'Tests/test-focused-field.py').read_text(encoding='utf8')
 exec(compile(source.split('for setup, words, expected in')[0],'focused-runtime','exec'))
 api=root/'API'
-tree=json.loads((api/'fields-tree.json').read_text(encoding='utf-8-sig'))
+tree=json.loads((api/'test-pins.json').read_text(encoding='utf-8-sig'))
 def load(file,start,end):
     path=api/file
     data=path.read_bytes()
     digest=hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest()
-    assert any(row['sha']==digest and row['path'].endswith(file.split('-',1)[1]) for row in tree)
+    assert any(row['sha']==digest and row['file']==file for row in tree)
     code=data.decode('utf-8-sig')
     lua.execute(code[code.index(start):code.index(end,code.index(start))])
 load('Shared-Blizzard_AuctionHouseSharedTemplates.lua','AuctionHouseQuantityInputBoxMixin =','AuctionHousePriceDisplayFrameMixin =')

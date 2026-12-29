@@ -29,11 +29,14 @@ pad.buttons[1]=false;hit(nil,'LeftButton',true);assert(not P.open)
 C_GamePad=nil
 P:SetText('keep chat');b=recipient('');b:SetFocus();P:Open()
 assert(P.searchField.kind=='recipient' and P.model.rows[5][5].label=='Set To')
+assert(P.keys[5][5].text:GetText()=='Set To' and not P.keys[5][5].shortcut and P.hint2:GetText():find('  Set To|r',1,true))
 P.model.row=2;P.model.col=1;P:Act('select');assert(P:GetText()=='q')
 P:SetText('Écho-Realm');P:PrepareSend();assert(not P.justSent and not P:BuildMacroText())
 P.model.row=5;P.model.col=5;P:Act('select')
 assert(b.text=='Écho-Realm' and not P.open and P:GetText()=='keep chat')
 P:Open();assert(not P.searchField and P.model.rows[5][4].action=='mailTo')
+P.model.row=5;P.model.col=6;P:Refresh()
+assert(P.model.col==6 and P.model.rows[5][6].action=='edit')
 P.model.row=5;P.model.col=4;P:Act('select')
 assert(P.searchField.box==b);P:SetText('Other');P:Act('close');assert(b.text=='Écho-Realm')
 b=recipient('');b:SetFocus();P:Open()
@@ -52,7 +55,47 @@ P:Open();assert(P.searchField.kind=='recipient');P:SetText('Test');b:SetText('Ch
 P:ApplySearchField();assert(b.text=='Changed' and not P.open)
 P:Open();P:SetText('Test');P.openBindingOwner.scripts.OnEvent(nil,'MAIL_CLOSED')
 assert(not P.open and b.text=='Changed')
+-- A whole letter, without reopening from WoW between fields.
+b=recipient('')
+local subject,body=native(''),native('old body')
+SendMailSubjectEditBox=subject;SendMailBodyEditBox=body
+local function advance(title)
+ P:Refresh()
+ local row=P.model.rows[1]
+ assert(row[#row].label=='Next: '..title)
+ P.model.row=1;P.model.col=#row
+ P:Act('select')
+end
+local savedChat=P:GetText()
+P:Open();P:SetText('Taylor-Realm');advance('Subject')
+assert(P.open and P.searchField.box==subject and b.text=='Taylor-Realm')
+P:SetText('Order');advance('Body')
+assert(P.open and P.searchField.box==body and P:GetText()=='old body' and subject.text=='Order')
+P:SetText('Thanks');assert(P:ApplySearchField() and body.text=='Thanks' and P:GetText()==savedChat)
+SmartNavigation.GetCurrentButton=function() return subject end
+P:Open();assert(P.searchField.box==subject)
+P:SetText('private');b:SetText('New-Realm');P:NextMailField()
+assert(subject.text=='Order' and body.text=='Thanks')
+P:Close();SmartNavigation.GetCurrentButton=function() return body end
+P:Open();P:SetText('wrong visit');P.openBindingOwner.scripts.OnEvent(nil,'MAIL_CLOSED')
+assert(not P.open and body.text=='Thanks')
+SmartNavigation.currentButton=subject;SmartNavigation.GetCurrentButton=function() return nil end
+assert(not P:HighlightedField())
+SendMailSubjectEditBox=nil;SendMailBodyEditBox=nil
 SmartNavigation=nil;GamepadMode=nil
+local gold=native('2');gold.numeric=true
+local cod=false
+local function yes() return true end
+SendMailMoney={IsVisible=yes,gold=gold}
+SendMailSendMoneyButton={IsVisible=yes,GetChecked=function() return not cod end}
+SendMailCODButton={IsVisible=yes,GetChecked=function() return cod end}
+MAX_COD_AMOUNT=10000
+P:Open(gold);assert(P.searchField.number.label=='Send money  /  Gold')
+P:SetText('6');cod=true;P:ApplySearchField();assert(not P.open and gold.text=='2')
+P:Open(gold);assert(P.searchField.number.max==10000 and P.keyboardHint.text:find('recipient pays'))
+P:SetText('4');P.openBindingOwner.scripts.OnEvent(nil,'MAIL_SEND_SUCCESS')
+assert(not P.open and gold.text=='2')
+SendMailMoney=nil;SendMailSendMoneyButton=nil;SendMailCODButton=nil
 b=recipient('');b.protected=true;b:SetFocus();P:Open();assert(not P.open and not P:CanDictateToField(b))
 -- The mailbox Friends shortcut writes only the native To field.
 local roster={{name='Zed',connected=false},{name='Aria-Realm',connected=true},{name='Zed'},{name='Invalid#123'}}
@@ -81,6 +124,20 @@ local function choose(name)
  for i,v in ipairs(P.tool.items) do if v.name==name then P.tool.index=i;press('PAD1');return end end
  error('Missing mail character '..name)
 end
+SendMailSubjectEditBox=native('Existing subject')
+SendMailBodyEditBox=native('Existing body')
+friends('');choose('Friend-TestRealm')
+assert(P.searchField and P.searchField.box==SendMailSubjectEditBox and b.text=='Friend-TestRealm')
+assert(P:GetText()=='Existing subject' and P.keyboardHint.text:find('Friend%-TestRealm'))
+P:SetText('New subject');P:Refresh()
+P.model.row=1;P.model.col=#P.model.rows[1];press('PAD1')
+assert(P:GetText()=='Existing body' and P.keyboardHint.text:find('Friend%-TestRealm'))
+P:SetText('unsaved');press('PAD2')
+assert(not P.open and SendMailSubjectEditBox.text=='New subject' and SendMailBodyEditBox.text=='Existing body')
+friends('Existing');choose('Zed')
+assert(P.searchField.kind=='recipient' and b.text=='Existing' and P:GetText()=='Zed')
+press('PAD2')
+SendMailSubjectEditBox=nil;SendMailBodyEditBox=nil
 friends('');assert(#P.tool.items==4 and P.tool.items[1].name=='Aria-Realm')
 choose('Zed');assert(not P.open and b.text=='Zed' and P:GetText()=='keep chat')
 friends('');choose('Friend-TestRealm');assert(b.text=='Friend-TestRealm' and not P.open)
@@ -136,4 +193,19 @@ startMail('')""")
 stage('Mistake.')
 l.execute("""b:SetText('New');P:CommitDirectVoice();P:PTTReleaseFocus();assert(b.text=='New')
 P:Close();assert(P:GetText()=='keep chat' and #deliveries==0)""")
+l.execute("""
+focus=nil;b=recipient('Taylor-Realm')
+SendMailSubjectEditBox=native('')
+GamepadMode={FrameControlsManager={isUIFocused=true}}
+SmartNavigation={currentButton=SendMailSubjectEditBox}
+P:PrepareVoiceProbe()
+assert(P.searchField and P.searchField.box==SendMailSubjectEditBox)
+P:ReadVoiceStatus('PCVS1;'..P.voiceProbeToken..';ready;0;')
+""")
+stage('Order.')
+l.execute("""
+P:CommitDirectVoice();P:PTTReleaseFocus()
+assert(P.open and P:GetText()=='Order.' and SendMailSubjectEditBox.text=='')
+assert(P:ApplySearchField() and SendMailSubjectEditBox.text=='Order.' and #deliveries==0)
+""")
 print('PASS mail To keyboard, simulated voice packets, selection, retry, focus, stale input, no chat or mail')

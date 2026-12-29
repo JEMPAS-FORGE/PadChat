@@ -62,8 +62,24 @@ local function visible(frame)
  if frame.IsVisible then return frame:IsVisible() end
  return frame.IsShown and frame:IsShown()
 end
+-- The gold confirmation may outlive TradeFrame. Read only public visibility.
+-- Some clients keep the secure frame forbidden even when it is hidden.
+function P:TransferVisible()
+ local f=SecureTransferDialog
+ if secret(f) or not f or f.IsForbidden and f:IsForbidden() then return false end
+ local ok,shown=pcall(f.IsVisible or f.IsShown,f)
+ return ok and not secret(shown) and shown==true
+end
 local function obscured()
+ if P:TransferVisible() or P.TradeActive and P:TradeActive() then return true end
  local ah=AuctionHouseFrame
+ if P.auctionOpen and AuctionatorDialog1 then
+  for i=1,32 do
+   local dialog=_G['AuctionatorDialog'..i]
+   if not dialog then break end
+   if visible(dialog) or i==32 then return true end
+  end
+ end
  if visible(GameMenuFrame) or (ah and (visible(ah.BuyDialog) or visible(ah.DialogOverlay))) then return true end
  for i=1,(STATICPOPUP_NUMDIALOGS or 4) do
   if visible(_G['StaticPopup'..i]) then return true end
@@ -72,9 +88,24 @@ local function obscured()
  return popups and popups.visiblePopups and #popups.visiblePopups>0
 end
 function P:StudioModal() return not not obscured() end
+-- After a verified native interaction block, leave passive auction navigation
+-- entirely to the game. Explicit keyboard and voice requests still validate
+-- their targets. Do not change the player's saved bindings or other panels.
+function P:ManualAuctionInput()
+ if self:AuctionReturning() then return true end
+ local d=self.db
+ if not self.nativeIsolation and (not d or (d.lastBlockedContext~='auction exit' and d.lastBlockedContext~='auction open')
+  or (d.lastBlockedAction~='SetPreferredGamepadInteractTarget()' and d.lastBlockedAction~='SetPreferredGamepadInteractTarget')) then return false end
+ return self.auctionOpen or visible(AuctionHouseFrame)
+  or self.auctionClosedAt and GetTime()-self.auctionClosedAt<.25 or false
+end
 local closedHouse,houseSession=nil,0
 function P:NumberHouseChanged(open)
  houseSession=houseSession+1
+ self.auctionVisit=houseSession
+ self.interruptedSearch=nil
+ -- A delayed phrase belongs to the draft from the previous visit.
+ if self.voiceDraft then self.voiceDraft.cancelled=true end
  closedHouse=not open and AuctionHouseFrame or nil
  -- A new visit can reuse the same EditBox with identical text, even in
  -- third-party auction panels. Keep cancelled voice routes until cleanup
@@ -104,10 +135,61 @@ local function inspect(box)
  local owner=owns(buy) and buy or ah and (owns(ah.CommoditiesSellFrame) and ah.CommoditiesSellFrame
   or owns(ah.ItemSellFrame) and ah.ItemSellFrame)
  -- While shopping, leave price, deposit and other unrelated inputs to WoW.
- local unit,context,subject
- if not owner and P.MoneyPart then unit,context,subject=P:MoneyPart(box) end
+ local unit,context,subject,mode
+ if not owner and P.MoneyPart then unit,context,subject,mode=P:MoneyPart(box) end
  if unit==false or P.RestrictedField and P:RestrictedField(box) then return end
- if owner then
+ -- Only Auctionator's visible sale inputs. Never dispatch Enter or Post.
+ -- Keep the rest of a price stable for the duration of a single coin edit.
+ local tab=AuctionatorSellingFrame
+ local sale=tab and tab.SaleItemFrame
+ local price,coin,rest
+ if sale and sale.Quantity and sale.Quantity.InputBox~=box then
+  for _,key in ipairs({'Price','BidPrice'}) do
+   local panel=sale[key]
+   local money=panel and panel.MoneyInput
+   if money and visible(panel) and visible(money) and not (money.IsProtected and money:IsProtected())
+    and not (money.IsForbidden and money:IsForbidden()) then
+    for _,part in ipairs({'Gold','Silver','Copper'}) do
+     if money[part..'Box']==box then
+      if part=='Copper' and money.hideCopper then return end
+      price=key;coin=part;rest=sale.Quantity.InputBox:GetText()
+      if secret(rest) or type(rest)~='string' or not rest:match('^%d+$') then return end
+      for _,other in ipairs({'Gold','Silver','Copper'}) do
+       local sibling=money[other..'Box']
+       if sibling and sibling~=box and visible(sibling) then
+        if sibling.IsForbidden and sibling:IsForbidden() or sibling:IsProtected() then return end
+        local n=sibling:GetText()
+        if secret(n) or type(n)~='string' or not n:match('^%d*$') then return end
+        rest=rest..'/'..other..n
+       end
+      end
+     end
+    end
+   end
+  end
+ end
+ if sale and sale.Quantity and (sale.Quantity.InputBox==box or coin) then
+  if not P.auctionOpen or closedHouse==ah or not visible(ah) or not visible(tab) or not visible(sale)
+   or tab.ConfirmDropDown and tab.ConfirmDropDown.commoditiesPurchaseOngoing
+   or visible(AuctionHouseMultisellProgressFrame)
+   or box.IsSecurityDisableSetText and box:IsSecurityDisableSetText() then return end
+  local info=sale.itemInfo
+  if secret(info) or type(info)~='table' or secret(info.itemID) or type(info.itemID)~='number'
+   or secret(info.location) or not info.location or secret(info.count) or type(info.count)~='number'
+   or not C_Item.DoesItemExist(info.location) or C_Item.GetItemID(info.location)~=info.itemID then return end
+  local count=C_AuctionHouse.GetAvailablePostCount(info.location)
+  if secret(count) or type(count)~='number' or not (count>=1 and info.count>=1) then return end
+  f.owner=sale;f.item=info;f.session=houseSession;f.location=info.location;f.saleID=info.itemID
+  if coin then
+   if price=='BidPrice' and (secret(info.isCommodity) or info.isCommodity~=false) then return end
+   f.money=coin;f.otherCoins=rest;f.priceKind=price
+   f.label=(price=='Price' and 'Buyout price' or 'Starting bid')..'  /  '..coin
+   f.max=math.min(f.max,coin=='Gold' and 9999999 or 99)
+  else
+   f.label='Selling quantity';f.min=1;f.max=math.floor(math.min(f.max,count,info.count))
+   if f.max<1 or not tonumber(text) or tonumber(text)<1 or tonumber(text)>f.max then return end
+  end
+ elseif owner then
   if closedHouse==ah or ((ah.IsVisible or ah.IsShown) and not visible(ah)) then return end
   f.session=houseSession;f.owner=owner;f.min=1;f.label=owner==buy and 'Buy quantity' or 'Sell quantity'
   f.callback=box:GetInputChangedCallback()
@@ -118,6 +200,11 @@ local function inspect(box)
  elseif unit then
   if secret(subject) or closedHouse==ah and ah and context=='Listing' then return end
   f.money=unit;f.item=subject;f.label=context..' '..unit
+  f.mailVisit=context=='Mail' and (P.mailSession or 0) or nil
+  if mode then
+   f.payment=f.mailVisit and mode or nil;f.label=mode..'  /  '..unit
+   if mode=='C.O.D.' and unit=='Gold' and type(MAX_COD_AMOUNT)=='number' then f.max=math.min(f.max,MAX_COD_AMOUNT) end
+  end
   f.session=context=='Listing' and houseSession or nil
   f.max=math.min(f.max,unit=='Gold' and 9999999 or 99)
  elseif visible(ah) then return
@@ -126,17 +213,44 @@ local function inspect(box)
   f.min=math.max(f.min,box:GetMinValue() or 0)
   f.max=math.min(f.max,box:GetMaxValue() or f.max)
  end
+ if f.session then
+  if not ah or ah.IsForbidden and ah:IsForbidden() or secret(ah.displayMode)
+   or P.TradeActive and P:TradeActive() then return end
+  f.house=ah;f.pageMode=ah.displayMode
+  -- A bag slot can survive a sale item change. Keep identity only for
+  -- the current edit, even if the same kind of item replaces this stack.
+  local loc=f.location or f.item
+  if not f.buy and C_Item and (type(loc)=='table' or type(loc)=='userdata') then
+   if C_Item.DoesItemExist and not C_Item.DoesItemExist(loc) then return end
+   if C_Item.GetItemID then
+    f.itemID=C_Item.GetItemID(loc)
+    if secret(f.itemID) or type(f.itemID)~='number' or f.saleID and f.saleID~=f.itemID then return end
+   end
+   if C_Item.GetItemGUID then
+    f.itemGUID=C_Item.GetItemGUID(loc)
+    if secret(f.itemGUID) or type(f.itemGUID)~='string' or f.itemGUID=='' then return end
+   end
+  end
+ end
  return f
 end
 function P:NumberField(box)
  if box==self.pttBox or InCombatLockdown() then return end
  local ok,f=pcall(inspect,box)
- if ok then return f end
+ if not ok or not f then return end
+ if f.session and self.AuctionPanelMatches then
+  local valid,panel=self:AuctionPanelMatches(box)
+  if not valid then return end
+  f.panel=panel
+ end
+ return f
 end
-function P:CurrentNumberField(f)
+function P:CurrentNumberField(f,expected)
  local now=self:NumberField(f.box)
- if now and now.session==f.session and now.original==f.original and now.owner==f.owner and now.item==f.item
-  and now.money==f.money and now.label==f.label and now.callback==f.callback and now.spinner==f.spinner then return now end
+ if f.panel and (not now or now.panel~=f.panel) then return end
+ if now and now.session==f.session and now.mailVisit==f.mailVisit and now.original==(expected or f.original) and now.owner==f.owner and now.item==f.item
+  and now.house==f.house and now.pageMode==f.pageMode and now.itemID==f.itemID and now.itemGUID==f.itemGUID
+  and now.saleID==f.saleID and now.otherCoins==f.otherCoins and now.location==f.location and now.money==f.money and now.label==f.label and now.callback==f.callback and now.spinner==f.spinner then return now end
 end
 function P:WriteNumber(f,text)
  if self.tvActionFailed or InCombatLockdown() then return end
@@ -158,11 +272,15 @@ function P:WriteNumber(f,text)
    local available=AuctionHouseUtil.AggregateSearchResultsByQuantity(now.item,n)
    if available~=n then return nil,'Only '..available..' available. Choose another quantity.' end
   end
-  if now.owner then
+  if now.saleID then box:SetNumber(n)
+  elseif now.owner then
    -- Programmatic changes skip Blizzard's userInput callback. Notify the
    -- quantity control once so prices and availability follow the new value.
    now.owner.QuantityInput:SetQuantity(n)
-   if P.tvActionFailed or obscured() or box:GetNumber()~=n then return end
+   local current=self:CurrentNumberField(now,tostring(n))
+   local active=GetCurrentKeyBoardFocus()
+   if not current or active and active~=box or P.tvActionFailed or obscured() or box:GetNumber()~=n
+    or n<current.min or n>current.max then return end
    now.callback()
   elseif now.spinner then box:SetValue(n)
   else box:SetText(tostring(n)) end
@@ -216,6 +334,7 @@ local function available(key)
  return action==GetBindingAction(key,false) and not action:match('^CLICK ') and not action:match('^PADCHAT_')
 end
 
+function P:HasNumberOverride() return selected~=nil or not not needsClear end
 function P:EndNumberAdjust()
  local bound=selected or needsClear
  selected=nil;active=nil;held=nil;initial=nil;nextStep=nil
@@ -332,6 +451,10 @@ function P:PollNumberAdjust()
   return
  end
  if needsClear then self:EndNumberAdjust() end
+ if self:ManualAuctionInput() then
+  if selected then self:EndNumberAdjust() end
+  return
+ end
  local box,focused=selectedBox()
  if selected and (box~=selected.box or not current()) then self:EndNumberAdjust();return end
  if not box then return end

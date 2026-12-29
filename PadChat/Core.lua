@@ -1,6 +1,32 @@
 local name,P=...
 PadChat=P
 P.name=name
+-- Lua 5.1 character classes can classify individual continuation bytes as
+-- controls under a Windows locale. Validate complete UTF-8 before accepting
+-- user text. Preserve single-line, pipe and control restrictions.
+function P.InvalidDraft(s,multiline)
+ if type(s)~='string' then return true end
+ local i=1
+ while i<=#s do
+  local a=s:byte(i)
+  if (a<32 and not (a==10 and multiline)) or a==124 or a==127 then return true end
+  if a<128 then i=i+1
+  else
+   if a<194 or a>244 then return true end
+   local count=a<224 and 2 or a<240 and 3 or 4
+   for k=1,count-1 do
+    local b=s:byte(i+k)
+    if not b or b<128 or b>191 then return true end
+   end
+   local b=s:byte(i+1)
+   if (a==194 and (b<160 or b==173)) or (a==224 and b<160) or (a==237 and b>=160)
+     or (a==240 and b<144) or (a==244 and b>143) then return true end
+   if a==226 and b==128 and (s:byte(i+2)==168 or s:byte(i+2)==169) then return true end
+   i=i+count
+  end
+ end
+ return false
+end
 -- Construct without a parent argument, then parent explicitly. Forever's
 -- native controller navigation hooks parented frame creation.
 function P.NewFrame(kind,name,parent,template)
@@ -37,8 +63,9 @@ function P:IsOpen() return self.open end
 function P:GetText() return self.model and self.model.text or '' end
 function P:SetText(text)
  local m=self.model
+ m.retryVoice=nil
  if m.editor and m.text~=text then
-  m.pos=nil;m.anchor=nil;m.back={};m.forward={};m.pair=nil;m.voiceUndo=nil
+  m.pos=nil;m.anchor=nil;m.back={};m.forward={};m.pair=nil;m.voiceUndo=nil;m.fix=nil;m.typingFix=nil;m.rememberPair=nil
  end
  self.model.text=text
  if not self.searchField then self.db.draft=text end

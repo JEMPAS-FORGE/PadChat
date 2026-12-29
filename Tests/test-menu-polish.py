@@ -9,7 +9,21 @@ function P:ControllerBindingMode() return mode end
 P:InitDB();P.openBindingOwner.scripts.OnEvent(P.openBindingOwner,'PLAYER_LOGIN')
 P.db.voiceOptions.pad='RSTICK';P.db.voiceOptions.padMod='LTRIGGER';P.db.voiceOptions.enabled=true
 P.db.bindings.button='PADBACK';P.db.bindings.modifier='PADLTRIGGER'
-P:Open();P:SetText('Preserve this draft');P:ShowOptions()
+P:Open();P:SetText('');P:Refresh()
+assert(P.preview:GetText():find('L2 + R3',1,true),P.preview:GetText())
+P:SetText('sample');P:Act('suggest');P:Act('up')
+assert(P.topKey=='draft' and P.keyboardHint:GetText():find('Left or Right'))
+P:Act('select');assert(P.topKey=='cursor' and P.keyboardHint:GetText():find('L2 + R3',1,true))
+P:Act('close');assert(P:GetText()=='sample' and #sent==0);P:SetText('')
+mode='xbox';P:Refresh();assert(P.preview:GetText():find('LT + RS',1,true))
+P.db.voiceOptions.enabled=false;P:Refresh();assert(not P.preview:GetText():find('dictate'))
+mode='sony';P.db.voiceOptions.enabled=true
+P:SetText('Preserve this draft');P:ShowOptions()
+P:UXSetPage('Voice');P:UXFocus(P.voiceReview);assert(P.voiceInfo:GetText():find('Send on release'))
+P.voiceInfo:SetText('Warning');P:UXFocus(P.voiceMic);assert(P.voiceInfo:GetText()=='Warning')
+P:UXSetPage('Help');P:UXFocus(P.autoSearch);assert(P.voiceInfo:GetText():find('Manual'))
+P:UXSetPage('Appearance');P:UXFocus(P.keyScale);assert(P.voiceInfo:GetText():find('TV mode'))
+P:UXSetPage('Controls')
 P:UXFocus(P.voicePad)
 assert(P.voiceInfo:GetText():find('Hold L2, then press R3.',1,true))
 assert(P.uxActiveVoice:GetText():find('L2 + R3',1,true))

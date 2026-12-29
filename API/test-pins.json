@@ -110,5 +110,65 @@
   {
     "file": "Blizzard_PingUI.lua",
     "sha": "95008f1284208c614b68104a96515e5f323aaca0"
+  },
+  {
+    "file": "Forever-Blizzard_AuctionHouseFrame.lua",
+    "sha": "cfa7f3aef0f09b22ad535938112819587d68ed90"
+  },
+  {
+    "file": "Forever-Blizzard_AuctionHouseSearchBar.lua",
+    "sha": "d7e3a44ec835b5d0d875c166e1ee6c0190246eed"
+  },
+  {
+    "file": "Forever-MainActionBarFrame.lua",
+    "sha": "ebd3a93778a829d68addb0102c75b038d91879b5"
+  },
+  {
+    "file": "Forever-FrameControlsManager.lua",
+    "sha": "31cfdaabfb4617c8a5412c98f3f3d2e2213f921c"
+  },
+  {
+    "file": "Forever-BindingSetFactory.lua",
+    "sha": "d648b63906345d9316132462346d4f6a34ac924b"
+  },
+  {
+    "file": "Forever-InputAxisBinding.lua",
+    "sha": "d5c6230ed92d31742ce0c91b2be1a6a98942a35f"
+  },
+  {
+    "file": "Forever-InputBindingManager.lua",
+    "sha": "bcb17e5c3d7ebd05e41caad4d7a057b239e4d547"
+  },
+  {
+    "file": "Forever-InputBindingSet.lua",
+    "sha": "25e1bcbad8dfd971ee67cb1fba3df53dd7fbaa47"
+  },
+  {
+    "file": "Forever-InputButtonBinding.lua",
+    "sha": "a6597ce0cfbe991096ff2478f0534761520adf01"
+  },
+  {
+    "file": "Forever-InputFunctionBinding.lua",
+    "sha": "d2faf1a3e57c4dd0999bde60eabe55fd73c27bf5"
+  },
+  {
+    "file": "Forever-SmartNavigation.lua",
+    "sha": "ef0972ebda3c448a9c5432a45b61ffb4db4946d2"
+  },
+  {
+    "file": "Forever-Utility.lua",
+    "sha": "426c79bb6e2209754607be0686f32de77a7387ad"
+  },
+  {
+    "file": "Forever-InputBoxTemplates.lua",
+    "sha": "7dd9cb64d6703f95f8df0ccd0fae849cc9ca5dee"
+  },
+  {
+    "file": "Forever-Blizzard_AuctionHouseTableBuilder.lua",
+    "sha": "cd773c1afd8033c4a53739171b9290ac2ed9608e"
+  },
+  {
+    "file": "Forever-Blizzard_AuctionHouseBrowseResultsFrame.lua",
+    "sha": "d5895f4d503684d5138989e584ecf7c3f5d0a0c6"
   }
 ]

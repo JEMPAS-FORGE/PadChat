@@ -4,6 +4,7 @@ using System.Drawing;
 using System.IO;
 using System.Windows.Forms;
 partial class VoicePTT {
+ static uint fixtureSequence=7;
  static string fixtureClipboard="";
  static void FixtureSetClipboard(string value){fixtureClipboard=value;}
  static void FixtureClearClipboard(){fixtureClipboard="";}
@@ -53,6 +54,9 @@ partial class VoicePTT {
    if(result!="ISSUED")CheckExperience(recoveryUncertain==(result!="REFUSED"),"Uncertain send must be marked");
   }
   fixtureSameGame=true;fixtureCommand="";probeResult=false;probeStage=2;probeDeadline=0;phase="probe";
+  probeClipboard="before";probeCopySequence=fixtureSequence;fixtureClipboard="PCVQ2;22;RECOVER;%2Fs;SAY";AdvanceVoiceProbe(true);
+  CheckExperience(phase=="idle"&&fixtureCommand==""&&fixtureClipboard=="PCVQ2;22;RECOVER;%2Fs;SAY","Stale probe must not recover or record");
+  phase="probe";probeStage=2;probeDeadline=0;fixtureSequence++;
   recoveryText="Only copy this";recoveryUncertain=true;fixtureClipboard="PCVQ2;22;RECOVER;%2Fs;SAY";AdvanceVoiceProbe(true);
   CheckExperience(fixtureClipboard=="PCVRD1;22;1;Only%20copy%20this"&&probeStage==3,"Recovery response");
   probeDeadline=0;AdvanceVoiceProbe(true);

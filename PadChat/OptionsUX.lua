@@ -12,7 +12,7 @@ function P:AppearanceSettings()
  if s.size~=14 and s.size~=16 and s.size~=20 and s.size~=24 then s.size=16 end
  if s.position~='CENTER' and s.position~='BOTTOM' then s.position='TOP' end
  if s.theme~='Classic' and s.theme~='Contrast' and s.theme~='Dark' then s.theme='Warcraft' end
- if s.keyboardSize~=.8 and s.keyboardSize~=1.15 and s.keyboardSize~=1.3 then s.keyboardSize=1 end
+ if s.keyboardSize~=.8 and s.keyboardSize~=.9 and s.keyboardSize~=1.15 and s.keyboardSize~=1.3 then s.keyboardSize=1 end
  if s.opacity~=.70 and s.opacity~=.80 and s.opacity~=.90 then s.opacity=.98 end
  if s.anchor~='TOP' and s.anchor~='CENTER' and s.anchor~='LEFT' and s.anchor~='RIGHT' then s.anchor='LOW' end
  if s.battery~='Off' and s.battery~='Low only' then s.battery='Always' end
@@ -37,13 +37,13 @@ function P:UXFocus(control)
  local controls=self.uxModal and self.uxModal.controls or self.uxControls
  for i,c in ipairs(controls or {}) do if c==control then
   if self.uxModal then self.uxModal.index=i;self.uxModal.anchor=c.optionRect.x+c.optionRect.w/2
-   if self.uxModal.kind=='picker' and c.uxPickIndex then self.uxPicker.selected=c.uxPickIndex end
+   if self.uxModal.kind=='picker' and c.uxPickIndex then self.uxPicker.selected=c.uxPickIndex;self.uxPicker.pageSlot=nil end
   else self.uxIndex=i;self.uxAnchor=c.optionRect.x+c.optionRect.w/2 end
   self:UXHighlight();return
  end end
 end
 -- Describe the pending mapping without masking warnings, test results or capture prompts.
-local genericHint='Choose a shortcut to edit it. For a controller combo, choose the button and then the trigger or bumper to hold first.'
+local genericHint='Choose Bind controller below for L2 + R3 or a custom combination. You can also change individual buttons in the table.'
 local function deviceLabel(value,mode)
  if not value or not mode then return value end
  if value=='Share / Create / Back' then return mode=='sony' and 'Share / Create' or 'Back' end
@@ -53,7 +53,40 @@ local function deviceLabel(value,mode)
  return mode=='sony' and left or right
 end
 local deviceNames={AUTO='Auto',PS5='PS5 DualSense',PS4='PS4 DualShock 4',XINPUT='Xbox / XInput'}
+local optionTips={
+ quickBind='Set the buttons for opening PadChat, talking or changing channels.',
+ quickSetup='Set up your microphone and practise a voice message without sending it.',
+ quickSize='Move the slider in steps to preview how many rows fit.',
+ quickDelivery='Choose whether speech stays in a draft, waits for review or sends on release.',
+ quickButtons='Check which buttons WoW recognises before changing your bindings.',
+ quickStatus='Check the companion, controller and shortcut conflicts.',
+ quickAdvanced='Change keyboard, controller and channel bindings separately.',
+ quickHelp='Find a missed dictation, check diagnostics or adjust Auction House behaviour.',
+ voiceMic='Choose the microphone PadChat will listen to. Windows default follows your system setting.',
+ voiceReview='Choose Draft to edit before sending. Send on release sends ordinary chat as soon as you let go.',
+ voiceEnabled='Voice uses the Windows companion. You can still type with voice turned off.',
+ voiceStartup='Choose when the Windows voice companion starts.',
+ autoHints='Use your current activity to help recognise names and terms. Custom words take priority.',
+ quickTest='Try your saved voice shortcut and microphone. The test sends nothing.',
+ voiceTest='Try your saved voice shortcut and microphone. The test sends nothing.',
+ voiceRestart='Restart the Windows companion and reload the game interface. Finish any trade first.',
+ voiceRecover='Get the last failed voice message from this session. Check chat before sending it again.',
+ autoSearch='Manual waits for your shortcut. On Search opens PadChat when you select the Auction House search box.',
+ nativeNav='Change help with WoW menus. Navigation inside PadChat stays the same.',
+ batteryChoice='A plug means wired. A question mark means WoW has no battery reading.',
+ keyScale='Move the slider to fit more recipes or use larger text. TV mode is the largest.',
+ themeChoice='Choose colours for the keyboard and highlighted keys. Check the preview below.',
+ appearanceReset='Restore the appearance defaults. Voice settings and shortcuts stay the same.',
+ releaseControls='Close Settings and release temporary PadChat controls. Your saved buttons stay the same.',
+ voiceSave='Apply your changes and reload the game interface.',
+}
 function P:ShortcutHint(b)
+ if b==self.voiceSave and not self:UXDirty() then return 'Reload the interface when safe. Your saved shortcuts stay the same.' end
+ if b then
+  for key,tip in pairs(optionTips) do if self[key]==b then return tip end end
+ end
+ if self.uxPage~='Controls' then return self.uxDefaultHint or genericHint end
+ if b==self.bindController and self.comboFeedback then return self.comboFeedback end
  if b==self.voiceDevice then return 'Choose the controller for voice and tap-to-cycle. Save & reload to apply. A specific choice waits for that type and never switches to another.' end
  if not b or not b.bindingRow then return genericHint end
  local row=b.bindingRow
@@ -88,7 +121,7 @@ function P:UXHighlight()
   end
   if b.uxStripe then b.uxStripe:SetColorTexture(.36,.94,.84,active and 1 or 0) end
  end
- if not self.uxModal and self.uxPage=='Controls' and self.voiceInfo and self.pendingOptions and self.uxHint then
+ if not self.uxModal and self.voiceInfo and self.pendingOptions and self.uxHint then
   if self.voiceInfo:GetText()==self.uxHint then
    self.uxHint=self:ShortcutHint(controls[selected]);self.voiceInfo:SetText(self.uxHint)
   end
@@ -116,13 +149,22 @@ function P:UXRefresh()
  self.voiceMic.text:SetText(v.mic=='@windows-default' and 'Microphone: follow Windows default' or v.mic=='' and 'Microphone: keep companion choice' or 'Microphone: '..v.mic)
  self.voiceEnabled.text:SetText('Voice: '..(v.enabled and 'On' or 'Off'));self.voiceStartup.text:SetText('Windows startup: '..(v.startup=='KEEP' and 'Keep current' or v.startup))
  self.voiceReview.text:SetText('Sending: '..(v.draftFirst and 'Draft + Send' or v.review and 'Review first' or 'On release'))
+ self.quickSize.text:SetText('Interface size   '..math.floor(a.keyboardSize*100+.5)..'%')
+ self.quickDelivery.text:SetText(self.voiceReview.text:GetText())
  self.themeChoice.text:SetText('Theme  '..a.theme)
- self.keyScale.text:SetText('Keyboard  '..math.floor(a.keyboardSize*100+.5)..'%')
+ local rows=P.RecipeRows(a.keyboardSize,UIParent.GetHeight and UIParent:GetHeight())
+ self.keyScale.text:SetText('PadChat UI size   '..math.floor(a.keyboardSize*100+.5)..'%'..(a.keyboardSize==1.3 and '  TV mode' or '')..'    /    '..rows..' recipes')
+ if self.optionsFrame and self.optionsFrame.padchatFit and self.lastPanelSize~=a.keyboardSize then
+  self.lastPanelSize=a.keyboardSize;self.optionsFrame.padchatFit()
+ end
  self.appearanceSize.text:SetText('Text size: '..a.size);self.appearancePosition.text:SetText('Position: '..a.position)
  self.appearanceMeter.text:SetText('Mic meter: '..(a.meter and 'On' or 'Off'));self.appearanceSound.text:SetText('Ready sound: '..(a.sound and 'On' or 'Off'))
+ self.autoSearch.text:SetText('Auction keyboard: '..(self:AuctionSearchOnClick() and 'On Search' or 'Manual'))
+ self.nativeNav.text:SetText('WoW D-pad guides: '..(self.db.navPausedAfterBlock and 'Paused' or self.db.nativeNavOff and 'Off' or self.navFault and 'Paused' or self.navUnavailable and 'Unavailable' or 'On'))
  local dirty=self:UXDirty()
  local _,_,help=self:ControllerHelp()
  self.uxDirtyLabel:SetText(dirty and 'Unsaved changes' or 'Settings saved')
+ self.voiceSave.text:SetText((dirty or self.db.voiceGuideStep==3) and 'Save & reload UI' or 'Reload UI')
  self.uxFooter:SetText('D-pad to move     '..help)
  if dirty then self.uxDirtyLabel:SetTextColor(1,.8,.37) else self.uxDirtyLabel:SetTextColor(.47,.94,.86) end
  local saved=self.db.voiceOptions
@@ -153,6 +195,7 @@ function P:UpdateOptions() self:UXRefresh() end
 function P:UpdateVoiceOptions() self:UXRefresh() end
 function P:UpdateSavedVoiceSummary() self:UXRefresh() end
 function P:UXDismissModal()
+ if self.sizeSlider then self.sizeSlider:Hide() end
  if self.reportBox then self.reportBox:ClearFocus();self.reportBox:Hide() end
  if self.testingButtons then self.testingButtons=nil;self.uxModalFrame:SetScript('OnUpdate',nil) end
  self.uxModal=nil;self.uxPicker=nil;if self.uxModalFrame then self.uxModalFrame:Hide() end;self:UXHighlight()
@@ -176,6 +219,83 @@ function P:UXDialog(title,message,actions,initial)
   controls[#controls+1]=b;self.uxModalButtons[#self.uxModalButtons+1]=b
  end
  self.uxModal={kind='dialog',controls=controls,index=initial or #controls};f:Show();self:UXHighlight()
+end
+-- Preview inside a fixed modal. Moving the parent during a drag moves the
+-- slider out from under the pointer. Only Use size changes pending settings.
+P.uiSizes={.8,.9,1,1.15,1.3}
+local sizeNames={'Small','Compact','Normal','Large','TV mode'}
+local function sizePercent(size) return math.floor(size*100+.5)..'%' end
+function P:PreviewSize(step)
+ local m=self.uxModal
+ if not m or m.kind~='size' or InCombatLockdown() then return end
+ step=math.max(1,math.min(#self.uiSizes,math.floor(step+.5)))
+ local size=self.uiSizes[step]
+ local n=P.RecipeRows(size,UIParent.GetHeight and UIParent:GetHeight())
+ local bar=self.sizeSlider
+ m.step=step
+ bar.title:SetText(sizeNames[step]..'   '..sizePercent(size))
+ bar.count:SetText(n..' recipes, '..(n-2)..' ingredients visible at once')
+ local parentScale=self.optionsFrame.GetScale and self.optionsFrame:GetScale() or 1
+ bar.sample:SetFont('Fonts\\FRIZQT__.TTF',math.floor(17*size/parentScale+.5),'OUTLINE')
+ bar.fill:SetSize(math.max(1,(step-1)*145),6)
+ for i,tick in ipairs(bar.ticks) do
+  if step==i then tick:SetTextColor(1,.82,.33) else tick:SetTextColor(.82,.86,.92) end
+ end
+end
+function P:ChooseUISize()
+ local step=3
+ for i,size in ipairs(self.uiSizes) do if size==self.pendingAppearance.keyboardSize then step=i end end
+ local bar=self.sizeSlider
+ if not bar then
+  bar=self.NewFrame('Slider',nil,self.uxModalFrame)
+  self.sizeSlider=bar
+  bar:SetSize(600,44);bar:SetPoint('TOPLEFT',90,-181);bar:EnableMouse(true)
+  bar:SetOrientation('HORIZONTAL');bar:SetMinMaxValues(1,#self.uiSizes);bar:SetValueStep(1)
+  if bar.SetObeyStepOnDrag then bar:SetObeyStepOnDrag(true) end
+  local function block(layer,x,y,w,h,r,g,b)
+   local part=bar:CreateTexture(nil,layer)
+   part:SetPoint('TOPLEFT',x,-y);part:SetSize(w,h);part:SetColorTexture(r,g,b,1)
+   return part
+  end
+  block('BACKGROUND',8,17,584,10,.46,.33,.17)
+  block('BORDER',10,19,580,6,.055,.09,.15)
+  bar.fill=block('ARTWORK',10,19,1,6,.93,.64,.16)
+  local function centred(text,x,y,w,h,font)
+   local line=label(bar,text,x,y,w,h,font)
+   line:SetJustifyH('CENTER');line:SetJustifyV('MIDDLE')
+   return line
+  end
+  bar.title=centred('',0,62,600,36,23)
+  bar.ticks={}
+  for i,size in ipairs(self.uiSizes) do
+   local x=10+(i-1)*145
+   block('ARTWORK',x-2,13,4,18,.95,.8,.48)
+   bar.ticks[i]=centred(sizePercent(size),x-46,-46,92,28,17)
+  end
+  local thumb=bar:CreateTexture(nil,'OVERLAY')
+  thumb:SetSize(20,32);thumb:SetColorTexture(1,.8,.33,1)
+  bar:SetThumbTexture(thumb)
+  bar.count=centred('',0,-101,600,30,18)
+  bar.sample=centred('Elixir of Greater Strength',0,-146,600,44,17)
+  bar.sample:SetTextColor(.8,.93,1)
+  bar:SetScript('OnValueChanged',function(_,value)
+   self:PreviewSize(value)
+   if self.uxModal and self.uxModal.kind=='size' and self.uxModal.index~=1 then
+    self.uxModal.index=1;self:UXHighlight()
+   end
+  end)
+ end
+ local m
+ local ps=self:ControllerBindingMode()=='sony'
+ self:UXDialog('PadChat UI size','Left / Right   Adjust      '..(ps and 'Cross   Use size      Circle   Cancel' or 'A   Use size      B   Cancel'),{
+  {'Use size',function()
+   self.pendingAppearance.keyboardSize=self.uiSizes[m.step]
+   self:UXRefresh()
+  end},
+  {'Cancel',function() end}
+ },1)
+ m=self.uxModal;m.kind='size'
+ bar:Show();bar:SetValue(step);self:PreviewSize(step)
 end
 function P:UXPick(title,entries,current,apply)
  if #entries==0 then self.voiceInfo:SetText('No choices are available. Your saved selection is kept.');return end
@@ -205,6 +325,20 @@ function P:UXDrawPicker()
   end
   controls[#controls+1]=b;self.uxModalButtons[#self.uxModalButtons+1]=b;b.uxPickIndex=ix
  end
+ -- Mouse users need the same pages as D-pad users. Keep the two
+ -- navigation controls separate from the six pooled rows and Cancel.
+ if pages>1 then
+  local function pageButton(name,title,x,direction)
+   local b=self[name]
+   if not b then
+    b=self:UXButton(self.uxModalFrame,title,x,-410,224,function() self:UXAction(direction) end)
+    self[name]=b
+   end
+   b:Show();self.uxModalButtons[#self.uxModalButtons+1]=b
+  end
+  if page>0 then pageButton('uxPreviousPage','< Previous',30,'left') end
+  if page+1<pages then pageButton('uxNextPage','Next >',267,'right') end
+ end
  local cancel=self:UXModalButton(#controls+1,'Cancel',530,-410,200,function() self.uxPicker=nil;self:UXDismissModal() end)
  controls[#controls+1]=cancel;self.uxModalButtons[#self.uxModalButtons+1]=cancel
  self.uxModal={kind='picker',controls=controls,index=p.selected-first+1};self.uxModalFrame:Show();self:UXHighlight()
@@ -215,11 +349,81 @@ function P:UXPickField(title,list,object,field,names)
   local mode=self:ControllerBindingMode()
   for _,item in ipairs(items) do item.label=deviceLabel(item.label,mode) end
  end
- self:UXPick(title,items,object[field],function(value) object[field]=value
+ self:UXPick(title,items,object[field],function(value) self.comboFeedback=nil;object[field]=value
   if field=='button' and (value=='AUTO' or value=='NONE') then object.modifier='NONE' end
   if field=='channelButton' and value=='NONE' then object.channelModifier='NONE' end
   if field=='pad' and value=='NONE' then object.padMod='NONE' end
   self.voiceConflictAccepted=nil;self.uxAcceptWarnings=nil
+ end)
+end
+-- Both halves are staged together. Cancelling either step leaves the
+-- original pending pair, the live bindings and the helper record alone.
+local comboRows={
+ voice={'Push to talk','pad','padMod'},
+ open={'Open keyboard','button','modifier'},
+ channel={'Cycle chat channel','channelButton','channelModifier'}
+}
+local function comboLabel(name,mode)
+ if name=='RSTICK' or name=='PADRSTICK' then return mode=='sony' and 'R3' or 'R3 / right stick click' end
+ if name=='LSTICK' or name=='PADLSTICK' then return mode=='sony' and 'L3' or 'L3 / left stick click' end
+ return deviceLabel(padNames[name] or openNames[name] or name,mode)
+end
+function P:StageControllerPair(action,held,primary)
+ local row=comboRows[action]
+ local v,o=copy(self.pendingVoice),copy(self.pendingOptions)
+ local target=action=='voice' and v or o
+ target[row[2]],target[row[3]]=primary,held
+ local problem=self:VoiceShortcutProblem(v,o)
+ if problem then
+  self:UXDialog('Shortcut unavailable',problem..' Your previous choice was kept.',{
+   {'Try again',function() self:PickControllerPair(action) end},{'Back',function() end}})
+  return
+ end
+ local live=action=='voice' and self.pendingVoice or self.pendingOptions
+ live[row[2]],live[row[3]]=primary,held
+ self.voiceConflictAccepted=nil;self.uxAcceptWarnings=nil
+ local mode=self:ControllerBindingMode()
+ local summary=(held=='NONE' and '' or 'Hold '..comboLabel(held,mode)..', then ')..'press '..comboLabel(primary,mode)
+ self.uxHint=row[1]..'    '..summary..'.  Save & reload UI to apply.'
+ if action=='voice' and held=='LTRIGGER' and primary=='RSTICK' then
+  self.uxHint=self.uxHint..' WoW may ping in combat. Choose another combination if needed.'
+ end
+ if action=='voice' and not v.enabled then self.uxHint=self.uxHint..' Voice is off. Enable it on the Voice tab.' end
+ self.comboFeedback=self.uxHint;self:UXRefresh();self.voiceInfo:SetText(self.uxHint)
+end
+function P:PickControllerPair(action)
+ local row=comboRows[action]
+ local voice=action=='voice'
+ local settings=voice and self.pendingVoice or self.pendingOptions
+ local mode=self:ControllerBindingMode()
+ local holds={{value='NONE',label='Single button'}}
+ for _,token in ipairs({'LTRIGGER','RTRIGGER','LSHOULDER','RSHOULDER'}) do
+  local key=voice and token or 'PAD'..token
+  holds[#holds+1]={value=key,label='Hold '..comboLabel(key,mode)}
+ end
+ self:UXPick(row[1]..'   /   Hold first',holds,settings[row[3]],function(held)
+  local buttons=voice and self.voiceButtonChoices or self.channelButtonChoices
+  local entries={}
+  for _,key in ipairs(buttons) do
+   if key~='NONE' and key~=held then
+    entries[#entries+1]={value=key,label=comboLabel(key,mode)}
+   end
+  end
+  local prefix=held=='NONE' and 'Button' or comboLabel(held,mode)..' + ...'
+  self:UXPick(row[1]..'   /   '..prefix,entries,settings[row[2]],function(primary)
+   self:StageControllerPair(action,held,primary)
+  end)
+ end)
+end
+function P:ControllerSetup()
+ self:UXPick('Bind controller',{
+  {value='preset',label='Push to talk    L2 + R3   /   LT + right stick click'},
+  {value='voice',label='Custom push to talk'},
+  {value='open',label='Open keyboard'},
+  {value='channel',label='Cycle chat channel'}
+ },nil,function(action)
+  if action=='preset' then self:StageControllerPair('voice','LTRIGGER','RSTICK')
+  else self:PickControllerPair(action) end
  end)
 end
 function P:UXSave()
@@ -237,6 +441,13 @@ function P:UXSave()
 end
 function P:UXSaveReload(accepted)
  if InCombatLockdown() then return end
+ local blocked=self:ReloadBlockReason()
+ if blocked then
+  self.voiceInfo:SetText(blocked..' Your choices are still here.')
+  return
+ end
+ local problem=self:VoiceShortcutProblem(self.pendingVoice,self.pendingOptions)
+ if problem then self.voiceInfo:SetText(problem);return end
  local v=self.pendingVoice;local warning=self:VoiceBindingWarnings(v)
  local saved=self.db.bindings;self.db.bindings=self.pendingOptions;local openWarning=self:BindingWarning();self.db.bindings=saved
  if openWarning~='No existing binding conflicts detected.' then warning=warning..'\n'..openWarning end
@@ -261,10 +472,18 @@ function P:UXReload()
  self:UXLeave(function() self:ShowReloadPrompt() end)
 end
 function P:UXSetPage(page)
- self.uxPage=page;self.uxIndex=({Controls=1,Voice=2,Appearance=3,Help=4})[page] or 1;self.uxAnchor=nil;self.voiceRecoveryRequested=nil;self:UXDismissModal();self:UXRefresh()
- self.uxTitle:SetText('PadChat   /   '..page)
- self.voiceInfo:SetText(page=='Appearance' and 'Battery shows at the top right of the screen and beside the keyboard title. A plug means wired. A ? means WoW has no reading. Save & reload to apply.' or page=='Help' and 'Voice tests send nothing. Recovery copies the last failed message from this companion session; check chat before sending it again.' or page=='Voice' and 'Automatic hints adapt to trade, dungeon and quest activity. Your custom words come first. Change push-to-talk shortcuts under Controls.' or genericHint)
- self.uxHint=page=='Controls' and genericHint or nil
+ self.comboFeedback=nil
+ self.uxPage=page;self.uxIndex=({Controls=1,Voice=2,Appearance=3,Help=4,Basics=5})[page] or 1;self.uxAnchor=nil;self.voiceRecoveryRequested=nil;self:UXDismissModal();self:UXRefresh()
+ self.uxTitle:SetText('PadChat   /   Settings')
+ local summaries={
+  Basics='Start with controller buttons or guided voice setup. Controls, Voice and Appearance have the advanced settings.',
+  Appearance='Adjust the keyboard and colours here. Save & reload to apply.',
+  Help='Test your microphone, recover missed words or change how PadChat opens at the Auction House.',
+  Voice='Choose a microphone and how to send speech. Change your voice shortcut under Controls.',
+ }
+ self.uxDefaultHint=summaries[page] or genericHint
+ self.voiceInfo:SetText(self.uxDefaultHint)
+ self.uxHint=self.uxDefaultHint
 end
 function P:UXAction(action)
  if InCombatLockdown() or not self.pendingOptions or not self.optionsFrame:IsShown() then return end
@@ -274,9 +493,21 @@ function P:UXAction(action)
  if self.uxModal then
   if action=='close' then self.uxPicker=nil;self:UXDismissModal();return end
   local m=self.uxModal
+  if m.kind=='size' and action~='activate' then
+   if action=='left' or action=='right' then
+    self.sizeSlider:SetValue(math.max(1,math.min(#self.uiSizes,m.step+(action=='left' and -1 or 1))))
+    m.index=1;self:UXHighlight()
+   end
+   return
+  end
   if m.kind=='picker' and action~='activate' then
    local p=self.uxPicker;local delta=action=='up' and -1 or action=='down' and 1 or action=='left' and -6 or action=='right' and 6 or 0
-   p.selected=math.max(1,math.min(#p.entries,p.selected+delta));self:UXDrawPicker();return
+   local nextIndex
+   if math.abs(delta)==6 then nextIndex=self:PageIndex(p,p.selected,#p.entries,6,delta/6)
+   else nextIndex=math.max(1,math.min(#p.entries,p.selected+delta)) end
+   if nextIndex==p.selected then return end
+   if math.abs(delta)==1 then p.pageSlot=nil end
+   p.selected=nextIndex;self:UXDrawPicker();return
   elseif action=='activate' then local b=m.controls[m.index];b:GetScript('OnClick')(b)
   else m.index,m.anchor=self:NextOptionControl(m.controls,m.index,action,m.anchor);self:UXHighlight() end
   return
@@ -289,17 +520,148 @@ function P:OptionsAction(action) self:UXAction(action) end
 function P:VoiceOptionsAction(action) self:UXAction(action) end
 function P:BuildOptions() self:BuildSettingsUX() end
 function P:BuildVoiceOptions() self:BuildSettingsUX() end
-function P:ShowOptions() self:ShowSettingsUX('Controls') end
+function P:ShowOptions(simple) self:ShowSettingsUX(simple==true and 'Basics' or 'Controls') end
 function P:ShowVoiceOptions() self:ShowSettingsUX('Voice') end
+-- Opening settings from a private auction keyboard must not put Cross and
+-- the D-pad back on the game's override stack. Match both edges to the
+-- same selection, including a held button across mouse and controller use.
+local menuKeys={PADDUP='up',PADDDOWN='down',PADDLEFT='left',PADDRIGHT='right',PAD1='activate',PAD2='close'}
+-- Navigation can transfer between two frames without a device change or
+-- CLOSED event. Do not accept a release across a popup or ownership change.
+local function settingsPanel()
+ if InCombatLockdown() or P:StudioModal() or P:AuctionReturning() and not P:SettingsAfterAuction() then return end
+ local mgr=GamepadMode and GamepadMode.FrameControlsManager
+ local focused=mgr and mgr.isUIFocused and mgr.focusedFrame
+ local nav=SmartNavigation
+ local info=nav and nav.bindingActive~=false and nav.activeInfo
+ local active=info and info.frame
+ if issecretvalue and (issecretvalue(focused) or issecretvalue(active)) then return end
+ if focused and active and focused~=active then return end
+ return true,focused or active or false
+end
+local function privateDown(f,key)
+ local pressed=P.settingsPress
+ if not pressed or not menuKeys[key] or pressed[key] or InCombatLockdown() then return end
+ local ok,safe,panel=pcall(settingsPanel)
+ if not ok or not safe then return end
+ pressed[key]={page=P.uxPage,modal=P.uxModal,index=P.uxModal and P.uxModal.index or P.uxIndex,panel=panel}
+end
+local function privateUp(f,key)
+ local pressed=P.settingsPress
+ local edge=pressed and pressed[key]
+ if not edge then return end
+ pressed[key]=nil
+ local ok,safe,panel=pcall(settingsPanel)
+ if ok and safe and panel==edge.panel and edge.page==P.uxPage and edge.modal==P.uxModal
+  and edge.index==(P.uxModal and P.uxModal.index or P.uxIndex) then P:UXAction(menuKeys[key]) end
+end
+local function takeSettings(p)
+ if p.settingsPress or p.optionBindingsActive then return true end
+ if p:AuctionSettingsBusy() then
+  local f=p.optionsFrame
+  if not f.EnableGamePadButton or not f.IsGamePadButtonEnabled then return false end
+  f:SetScript('OnGamePadButtonDown',privateDown)
+  f:SetScript('OnGamePadButtonUp',privateUp)
+  local ok=pcall(f.EnableGamePadButton,f,true)
+  local checked,active=pcall(f.IsGamePadButtonEnabled,f)
+  if not ok or not checked or not active then
+   pcall(f.EnableGamePadButton,f,false)
+   return false
+  end
+  p.settingsPress={}
+ else
+  if not p.optionOwner then
+   p.optionOwner=p.NewFrame('Frame',nil,nil,'SecureHandlerStateTemplate')
+   p.optionOwner:SetAttribute('_onstate-combat',[[if newstate=='active' then self:ClearBindings() end]])
+   RegisterStateDriver(p.optionOwner,'combat','[combat] active; inactive')
+  end
+  p.optionBindingsActive=true
+  for key,b in pairs(p.optionActions) do SetOverrideBindingClick(p.optionOwner,true,key,b:GetName(),'LeftButton') end
+ end
+ return true
+end
+-- Only remove overrides owned by a closed PadChat surface. Do not write a
+-- gameplay binding or touch Blizzard's focus manager, even for a stuck Jump.
+function P:ReleaseUnusedControls()
+ if InCombatLockdown() then return end
+ local action=GetBindingAction('PAD1',true)
+ if issecretvalue and issecretvalue(action) then return end
+ local target=type(action)=='string' and (action:match('^CLICK ([^:]+)') or action) or ''
+ local function owns(button)
+  return button and button.GetName and button:GetName()==target
+ end
+ local route='other'
+ if self.buttons and owns(self.buttons.PAD1) or owns(self.sendButton) or owns(self.applySearchButton) then
+  route='keyboard'
+ elseif self.optionActions and owns(self.optionActions.PAD1) then route='settings'
+ elseif self.reloadPrompt and owns(self.reloadPrompt.confirm) then route='reload'
+ elseif action=='CLICK :LeftButton' or action=='CLICK :' or action=='CLICK ' then route='empty-click'
+ elseif action=='CLICK InputFunctionBindingButton_PAD1:LeftButton' then route='native-ui'
+ elseif action=='JUMP' then route='jump'
+ elseif not action or action=='' then route='none' end
+ if self.db and not self.db.detailDisabled then
+  local mgr=GamepadMode and GamepadMode.FrameControlsManager
+  local trace=self.db.controlReturn
+  if type(trace)~='table' or #trace>12 then trace={};self.db.controlReturn=trace end
+  if #trace==12 then table.remove(trace,1) end
+  self.db.lastCrossRoute=route
+  trace[#trace+1]={at=GetServerTime and GetServerTime() or 0,route=route,editor=not not self.open,
+   settings=self.optionsFrame and self.optionsFrame:IsShown() or false,number=self:HasNumberOverride(),
+   focused=not not (mgr and mgr.isUIFocused),nav=not not (SmartNavigation and SmartNavigation.bindingActive),
+   pending=self:GameplayBindingsPending(),settling=not not self.auctionSettleUntil}
+ end
+ -- A native panel can replace Cross while a direction or Back is still
+ -- routed to a closed editor. Inspect only the exact targets we own.
+ local function stale(buttons)
+  for key,b in pairs(buttons or {}) do
+   local ok,value=pcall(GetBindingAction,key,true)
+   if ok and not (issecretvalue and issecretvalue(value)) and type(value)=='string' and b.GetName then
+    local name=b:GetName()
+    if name and value:match('^CLICK ([^:]+)')==name then return true end
+   end
+  end
+ end
+ if not self.open and self.keyboardOwner and not self.frame:IsShown() then
+  if route=='keyboard' or self.cleanupPending or stale(self.buttons)
+   or stale({ESCAPE=self.closeButton,PADFORWARD=self.applySearchButton}) or stale({PADFORWARD=self.sendButton}) then
+   self.keyboardBindingsActive=true
+  end
+  if self.keyboardBindingsActive or self.browseKeys or self.browseInput and self.browseInput:IsShown() then
+   self:ReleaseKeyboardInput(true)
+  end
+ end
+ if self.optionsFrame and not self.optionsFrame:IsShown() then
+  if self.optionOwner and (self.releaseOptionsPending or self.optionBindingsActive or route=='settings' or stale(self.optionActions)) then
+   if pcall(ClearOverrideBindings,self.optionOwner) then
+    self.optionBindingsActive=nil;self.releaseOptionsPending=nil
+   else self.releaseOptionsPending=true end
+  end
+  if self.settingsPress then
+   self.settingsPress=nil;pcall(self.optionsFrame.EnableGamePadButton,self.optionsFrame,false)
+  end
+ end
+ if route=='reload' and not self.reloadPrompt:IsShown() then ClearOverrideBindings(self.reloadPrompt) end
+end
 function P:ShowSettingsUX(page)
+ if self:TradeActive() or self:TransferVisible() then return end
  if self.reloadPrompt and self.reloadPrompt:IsShown() then return end
  if InCombatLockdown() then self:Print('Open Options outside combat.');return end
  if self.conflictingAddon then self:Print('Disable older keyboard add-ons first.');return end
  if self.EndNumberAdjust then self:EndNumberAdjust() end
- self:Close();self:BuildSettingsUX()
+ self:BuildSettingsUX()
+ if self:AuctionSettingsBusy() and not takeSettings(self) then
+  self:Print('Close the Auction House to open PadChat settings.');return
+ end
+ -- Settings can open during ClearFocus, SetFocus or Insert. Invalidate
+ -- outstanding voice work without clearing focus or starting a new probe.
+ if self.voiceChatVisit~=nil or self.directVoicePending or self.directVoiceConsumed then
+  self.voiceSettingsInterrupted=true
+ end
+ if self.voiceField then self.voiceField.cancelled=true end
+ self:Close()
  if not self.pendingOptions then self.pendingOptions=copy(self.db.bindings);self.pendingVoice=copy(self.db.voiceOptions);self.pendingAppearance=self:AppearanceSettings() end
  self.optionsFrame:Show();self:UXSetPage(page)
- for key,b in pairs(self.optionActions) do SetOverrideBindingClick(self.optionOwner,true,key,b:GetName(),'LeftButton') end
+ takeSettings(self)
 end
 function P:BeginActionCapture(field,title)
  self:BeginVoiceCapture();self.actionCapture=field
@@ -369,6 +731,58 @@ function P:SelectDiagnosticReport()
  local box=self.reportBox
  box:SetText(self:DiagnosticReport());box:Show();box:SetFocus();box:HighlightText()
 end
+-- Read-only checks. Never claim a microphone was tested at login. An
+-- inbound probe proves recent contact, not that a worker is still running.
+function P:CheckConnections()
+ local db=self.db
+ local b,v=db.bindings,db.voiceOptions
+ local active,device=pcall(C_GamePad and C_GamePad.GetActiveDeviceID)
+ local pad=active and not (issecretvalue and issecretvalue(device)) and device and 'Detected' or 'No active pad'
+ local keys,seen={},{}
+ local function check(key)
+  if not key or key=='NONE' or seen[key] then return end
+  seen[key]=true
+  local conflicts=self:BindingConflicts(key)
+  if #conflicts>0 then keys[#keys+1]=key..'  '..conflicts[1]:sub(1,38) end
+ end
+ local btn,mod=self:ControllerOpenBinding()
+ check(b.keyboard);check(self:ControllerBindingKey(btn,mod));check(b.channelKey);check(self:ChannelBinding(b))
+ if v and v.enabled then
+  check(self:VoiceBindingKey(v))
+  local main=self:VoicePadButton(v.pad)
+  local chord=main and self:ControllerBindingKey(main,v.padMod and v.padMod~='NONE' and 'PAD'..v.padMod or nil)
+  if main and not chord then keys[#keys+1]='Check held modifier in Controls' else check(chord) end
+  local bridge=self:BridgeBlocked()
+  if bridge then keys[#keys+1]=bridge..'  Voice shortcut in use' end
+ end
+ local age=self.helperContact and math.max(0,math.floor(GetTime()-self.helperContact))
+ local voice=not (v and v.enabled) and 'Off' or age and ('Last reply '..age..'s ago  '..(self.helperState or '')) or 'Waiting for first PTT'
+ local state=self.tvActionFailed and 'Paused' or self.auctionPaused and 'Auction input paused' or 'Active'
+ local lines={'PadChat    '..state,'Controller    '..pad,'Voice    '..voice,
+  'Microphone    '..(self.lastTestAt and 'Test response received' or 'Not tested this session'),
+  #keys>0 and 'Check bindings in Controls' or 'No binding conflicts detected'}
+ for i=1,math.min(#keys,4) do lines[#lines+1]=keys[i] end
+ if #keys>4 then lines[#lines+1]='And '..(#keys-4)..' more' end
+ self.connectionReport=table.concat(lines,'\n')
+ self.connectionWarning=keys[1]
+ return self.connectionReport
+end
+function P:ShowConnections()
+ self:UXDialog('Connections',self:CheckConnections(),{
+  {'Refresh',function() self:ShowConnections() end},
+  {'Controls',function() self:UXSetPage('Controls') end},
+  {'Back',function() self:ShowVoiceDiagnostics() end}})
+end
+function P:ShowBlockSteps()
+ local db=self.db
+ local lines={'WoW blocked    '..(db.lastBlockedAction or 'None recorded'),db.lastBlockedContext or ''}
+ for _,s in ipairs(type(db.blockSteps)=='table' and db.blockSteps or {}) do
+  if type(s)=='string' and #s<60 then lines[#lines+1]=s end
+ end
+ self:UXDialog('Last block',table.concat(lines,'\n'),{
+  {'Reload UI',function() self:UXReload() end},
+  {'Back',function() self:ShowVoiceDiagnostics() end}})
+end
 function P:ShowVoiceDiagnostics()
  self.voiceRecoveryRequested=nil
  local version=C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata('PadChat','Version')
@@ -382,7 +796,19 @@ function P:ShowVoiceDiagnostics()
  table.insert(info,2,'Helper: '..(self.helperBuild or 'not checked yet'))
  local keys=self.db.voiceBlockedKeys
  if keys and keys~='' then table.insert(info,1,'Ctrl+Shift+F'..keys:gsub(',',', F')..' in use. Resolve and reload before dictating.') end
- self:UXDialog('PadChat '..(version or '')..' diagnostics',table.concat(info,'\n'),{{'Copy diagnostics',function() self:SelectDiagnosticReport() end},{'Close',function() end}})
+ self:UXDialog('PadChat '..(version or '')..' diagnostics',table.concat(info,'\n'),{{'Copy diagnostics',function() self:SelectDiagnosticReport() end},
+  {'Connections',function() self:ShowConnections() end},{'Last block',function() self:ShowBlockSteps() end},{'Close',function() end}})
+end
+function P:PickDelivery()
+  local v=self.pendingVoice
+  self:UXPick('Ordinary chat delivery',{
+   {value='draft',label='Draft in PadChat, then choose Send'},
+   {value='review',label='Review, then press PTT again'},
+   {value='send',label='Send on release'}},
+   v.draftFirst and 'draft' or v.review and 'review' or 'send',function(choice)
+    v.draftFirst=choice=='draft';v.review=choice=='review'
+    self.voiceInfo:SetText('Voice uses the Windows clipboard and simulated shortcuts. Draft needs the keyboard outside combat. Focused fields keep their own behaviour.')
+   end)
 end
 function P:BuildSettingsUX()
  if self.uxBuilt then return end;self.uxBuilt=true
@@ -390,7 +816,6 @@ function P:BuildSettingsUX()
  f:SetSize(780,550);self:FitPanel(f,780,550);f:SetFrameStrata('FULLSCREEN_DIALOG');f:EnableMouse(true)
  local bg=f:CreateTexture(nil,'BACKGROUND');self.settingsBackground=bg;bg:SetAllPoints();bg:SetColorTexture(.035,.054,.082,.99)
  local line=f:CreateTexture(nil,'ARTWORK');line:SetPoint('TOPLEFT',20,-461);line:SetSize(740,1);line:SetColorTexture(.25,.35,.43,1)
- table.insert(UISpecialFrames,'PadChatSettings')
  if self.MenuCrest then self:MenuCrest(f,20,-11,42);self:MenuEdge(f) end
  self.uxTitle=label(f,'PadChat Options',74,-18,320,35,23)
  self.uxTitle:SetTextColor(1,.83,.43)
@@ -404,11 +829,21 @@ function P:BuildSettingsUX()
  local function add(name,title,x,y,w,fn,page)
   local b=self:UXButton(f,title,x,y,w,fn,page);self[name]=b;table.insert(self.uxAllControls,b);return b
  end
- for i,page in ipairs({'Controls','Voice','Appearance','Help'}) do
-  local target=page;local tab=add('uxTab'..page,page,20+(i-1)*188,-65,176,function() self:UXSetPage(target) end)
+ for i,page in ipairs({'Controls','Voice','Appearance','Help','Basics'}) do
+  local target=page;local tab=add('uxTab'..page,page,20+(i%5)*149,-65,143,function() self:UXSetPage(target) end)
   tab.text:SetJustifyH('CENTER')
-  tab.uxStripe=tab:CreateTexture(nil,'ARTWORK');tab.uxStripe:SetSize(176,3);tab.uxStripe:SetPoint('BOTTOM',0,0)
+  tab.uxStripe=tab:CreateTexture(nil,'ARTWORK');tab.uxStripe:SetSize(143,3);tab.uxStripe:SetPoint('BOTTOM',0,0)
  end
+ add('quickBind','Controller buttons',20,-130,360,function() self:ControllerSetup() end,'Basics')
+ add('quickSetup','Guided voice setup',400,-130,360,function()
+  self:UXSetPage('Help');self:UXFocus(self.voiceGuide);self:NextVoiceGuide()
+ end,'Basics')
+ add('quickSize','',20,-190,360,function() self:ChooseUISize() end,'Basics')
+ add('quickDelivery','',400,-190,360,function() self:PickDelivery() end,'Basics')
+ add('quickButtons','Test controller',20,-250,360,function() self:TestControllerButtons() end,'Basics')
+ add('quickStatus','Check connections',400,-250,360,function() self:ShowConnections() end,'Basics')
+ add('quickAdvanced','Advanced controls',20,-310,360,function() self:UXSetPage('Controls') end,'Basics')
+ add('quickHelp','Help and recovery',400,-310,360,function() self:UXSetPage('Help') end,'Basics')
  self.bindingLabels=self.NewFrame('Frame',nil,f)
  self.bindingLabels:SetAllPoints()
  local function heading(text,x,y,width,height)
@@ -469,21 +904,18 @@ function P:BuildSettingsUX()
    if self.open and self.ShortcutMenu and not self.searchField then self:ShortcutMenu() end
   end)
  end,'Controls')
- add('optionReload','Reload UI',518,-334,242,function() self:UXReload() end,'Controls')
+ add('releaseControls','Release controls',518,-334,242,function()
+  self:UXLeave(function()
+   self.uxAllowHide=true;self.optionsFrame:Hide()
+   self:EndNumberAdjust()
+   self:ReleaseUnusedControls()
+   self:Print('PadChat controls released. Close any remaining WoW windows to return to gameplay.')
+  end)
+ end,'Controls')
  add('voiceMic','',20,-130,740,function() local list={{value='@windows-default',label='Follow Windows default microphone'},{value='',label='Keep current companion choice'}};for _,name in ipairs(self:GetVoiceMicrophones()) do list[#list+1]={value=name,label=name} end;self:UXPick('Microphone',list,self.pendingVoice.mic,function(v) self.pendingVoice.mic=v end) end,'Voice')
  add('voiceEnabled','',20,-180,230,function() self.pendingVoice.enabled=not self.pendingVoice.enabled;self:UXRefresh() end,'Voice')
  add('voiceStartup','',270,-180,490,function() self:UXPickField('Start with Windows',{'KEEP','ON','OFF'},self.pendingVoice,'startup',{KEEP='Keep current choice',ON='On',OFF='Off'}) end,'Voice')
- add('voiceReview','',20,-230,490,function()
-  local v=self.pendingVoice
-  self:UXPick('Ordinary chat delivery',{
-   {value='draft',label='Draft in PadChat, then choose Send'},
-   {value='review',label='Review, then press PTT again'},
-   {value='send',label='Send on release'}},
-   v.draftFirst and 'draft' or v.review and 'review' or 'send',function(choice)
-    v.draftFirst=choice=='draft';v.review=choice=='review'
-    self.voiceInfo:SetText('Voice uses the Windows clipboard and simulated shortcuts. Draft needs the keyboard outside combat. Focused fields keep their own behaviour.')
-   end)
- end,'Voice')
+ add('voiceReview','',20,-230,490,function() self:PickDelivery() end,'Voice')
  add('voiceRefresh','Refresh microphones',530,-230,230,function() self.voiceInfo:SetText(tostring(#self:GetVoiceMicrophones())..' microphone(s) found. Select Microphone to choose. Existing input is kept.');end,'Voice')
  add('voiceHints','',20,-280,360,function() self:ChooseVoiceHints() end,'Voice')
  add('editHints','Words & corrections',400,-280,360,function()
@@ -498,12 +930,12 @@ function P:BuildSettingsUX()
   self.voiceInfo:SetText(v.autoHints and 'At the start of each message, PadChat adds relevant WoW terms after your own words. Save and reload to apply.' or 'Only your saved words and the usual speech model hints will be used. Save and reload to apply.')
  end,'Voice')
  add('quickTest','Test PTT and mic without sending',400,-330,360,function() self.voiceTest:GetScript('OnClick')(self.voiceTest) end,'Voice')
- add('appearanceSize','',20,-130,360,function() self:UXPickField('Overlay text size',{14,16,20,24},self.pendingAppearance,'size',{[14]='Small (14)',[16]='Medium (16)',[20]='Large (20)',[24]='Extra large (24)'}) end,'Appearance')
- add('appearancePosition','',400,-130,360,function() self:UXPickField('Overlay position',{'TOP','CENTER','BOTTOM'},self.pendingAppearance,'position',{TOP='Top centre',CENTER='Screen centre',BOTTOM='Bottom centre'}) end,'Appearance')
- add('appearanceMeter','',20,-180,360,function() self.pendingAppearance.meter=not self.pendingAppearance.meter;self:UXRefresh() end,'Appearance')
- add('appearanceSound','',400,-180,360,function() self.pendingAppearance.sound=not self.pendingAppearance.sound;self:UXRefresh() end,'Appearance')
- add('themeChoice','',20,-238,242,function() self:UXPickField('Colour theme',{'Warcraft','Classic','Dark','Contrast'},self.pendingAppearance,'theme',{Warcraft='Warcraft',Dark='Dark',Classic='Classic',Contrast='High contrast'}) end,'Appearance')
- add('keyScale','',269,-238,242,function() self:UXPickField('Keyboard scale',{.8,1,1.15,1.3},self.pendingAppearance,'keyboardSize',{[.8]='Small (80%)',[1]='Normal (100%)',[1.15]='Large (115%)',[1.3]='TV (130%)'}) end,'Appearance')
+ add('keyScale','',20,-130,360,function() self:ChooseUISize() end,'Appearance')
+ add('themeChoice','',400,-130,360,function() self:UXPickField('Colour theme',{'Warcraft','Classic','Dark','Contrast'},self.pendingAppearance,'theme',{Warcraft='Warcraft',Dark='Dark',Classic='Classic',Contrast='High contrast'}) end,'Appearance')
+ add('appearanceSize','',20,-180,360,function() self:UXPickField('Overlay text size',{14,16,20,24},self.pendingAppearance,'size',{[14]='Small (14)',[16]='Medium (16)',[20]='Large (20)',[24]='Extra large (24)'}) end,'Appearance')
+ add('appearancePosition','',400,-180,360,function() self:UXPickField('Overlay position',{'TOP','CENTER','BOTTOM'},self.pendingAppearance,'position',{TOP='Top centre',CENTER='Screen centre',BOTTOM='Bottom centre'}) end,'Appearance')
+ add('appearanceMeter','',20,-238,242,function() self.pendingAppearance.meter=not self.pendingAppearance.meter;self:UXRefresh() end,'Appearance')
+ add('appearanceSound','',269,-238,242,function() self.pendingAppearance.sound=not self.pendingAppearance.sound;self:UXRefresh() end,'Appearance')
  add('appearanceReset','Restore appearance',518,-238,242,function() self.pendingAppearance={size=16,position='TOP',meter=true,sound=false,theme='Warcraft',keyboardSize=1,anchor='LOW',compact=true,opacity=.98,battery='Always'};self:UXRefresh() end,'Appearance')
  add('batteryChoice','',20,-291,255,function()
   local a=self.pendingAppearance
@@ -524,11 +956,26 @@ function P:BuildSettingsUX()
  add('voiceRestart','Restart voice + reload UI',400,-130,360,function()
   self:UXLeave(function() self:ShowReloadPrompt('restart') end)
  end,'Help')
- add('voiceRecover','Copy last failed message',20,-180,740,function() self.voiceRecoveryRequested=true;self.voiceInfo:SetText('Hold your saved PTT now to retrieve and copy the last failed message. No microphone recording or message sending. Recovery lasts only for this companion session.');end,'Help')
+ add('autoSearch','',400,-180,360,function()
+  local enable=not self:AuctionSearchOnClick()
+  self.db.marketOnClick=enable or nil
+  self.db.autoSearchOff=not enable or nil
+  self:UXRefresh()
+  self.voiceInfo:SetText(enable and 'Select Search to open the keyboard or use your PadChat shortcut.'
+   or 'Use your PadChat shortcut on Buy. Opening the Auction House leaves PadChat closed.')
+ end,'Help')
+ add('voiceRecover','Recover last voice message',20,-180,360,function() self.voiceRecoveryRequested=true;self.voiceInfo:SetText('Hold your saved PTT now to retrieve and copy the last failed message. No microphone recording or message sending. Recovery lasts only for this companion session.');end,'Help')
  -- Reuse the established binding-capture and vocabulary editor implementations.
  self.voiceControls={};self:BuildVoiceSetupControls(label,function(parent,title,x,y,w,fn) return self:UXButton(parent,title,x,y,w,fn,'Help') end)
  local function relocate(b,x,y,w) b:ClearAllPoints();b:SetPoint('TOPLEFT',x,y);b:SetSize(w,38);b.text:SetSize(w-16,34);b.optionRect={x=x,y=-y,w=w};b.uxPage='Help';table.insert(self.uxAllControls,b) end
- relocate(self.voiceGuide,20,-230,360);relocate(self.voiceWords,400,-230,360);relocate(self.voicePrevious,20,-280,740)
+ relocate(self.voiceGuide,20,-230,360);relocate(self.voiceWords,400,-230,360);relocate(self.voicePrevious,20,-280,360)
+ add('nativeNav','',400,-280,360,function()
+  if self.db.navPausedAfterBlock then self.db.navPausedAfterBlock=nil;self.db.nativeNavOff=false
+  else self.db.nativeNavOff=not self.db.nativeNavOff end
+  self:UXRefresh()
+  self.voiceInfo:SetText(self.db.nativeNavOff and 'WoW controls navigation. PadChat menus keep their own D-pad layout.'
+   or 'Aligns supported WoW controls outside combat. WoW handles Auction House navigation.')
+ end,'Help')
  add('buttonTest','Test controller buttons',20,-330,360,function() self:TestControllerButtons() end,'Help')
  add('voiceDetails','Voice diagnostics',400,-330,360,function() self:ShowVoiceDiagnostics() end,'Help')
  self.voiceCaptureFrame=self.NewFrame('Frame',nil,f);local capture=self.voiceCaptureFrame;capture:SetAllPoints();capture:SetFrameStrata('TOOLTIP');capture:EnableMouse(true);capture:EnableKeyboard(true)
@@ -538,7 +985,11 @@ function P:BuildSettingsUX()
  capture:SetScript('OnKeyDown',function(_,key) if GetTime()>=self.voiceCaptureAt then if self.actionCapture then self:CaptureActionKey(key) else self:VoiceCaptureKey(key) end end end)
  capture:SetScript('OnMouseDown',function(_,key) if GetTime()<self.voiceCaptureAt then return end;local map={MiddleButton={4,'BUTTON3'},Button4={5,'BUTTON4'},Button5={6,'BUTTON5'}};if map[key] then if self.actionCapture then self:CaptureActionKey(map[key][2]) else self:SetVoiceCapture('mouse',map[key][1],map[key][2]) end end end)
  capture:EnableMouseWheel(true);capture:SetScript('OnMouseWheel',function(_,delta) if self.actionCapture and GetTime()>=self.voiceCaptureAt then self:CaptureActionKey(delta>0 and 'MOUSEWHEELUP' or 'MOUSEWHEELDOWN') end end);capture:Hide()
- add('voiceSave','Save & reload UI',20,-500,270,function() self:UXSaveReload() end)
+ add('voiceSave','Reload UI',20,-500,270,function()
+  if self:UXDirty() or self.db.voiceGuideStep==3 then self:UXSaveReload() else self:UXReload() end
+ end)
+ self.optionReload=self.voiceSave
+ add('bindController','Bind controller',303,-500,284,function() self:ControllerSetup() end,'Controls')
  add('optionClose','Close',600,-500,160,function() self:UXClose() end)
  self.optionSave=self.voiceSave;self.voiceBack=self.optionClose
  local modal=self.NewFrame('Frame',nil,f);self.uxModalFrame=modal;modal:SetAllPoints();modal:SetFrameStrata('TOOLTIP');modal:EnableMouse(true)
@@ -546,18 +997,34 @@ function P:BuildSettingsUX()
  self.settingsDialog=shade2
  if self.MenuCrest then self:MenuCrest(modal,30,-15,42);self:MenuEdge(modal) end
  self.uxModalTitle=label(modal,'',84,-23,646,44,23);self.uxModalText=label(modal,'',30,-74,700,320,17);modal:Hide()
- self.optionOwner=self.NewFrame('Frame',nil,nil,'SecureHandlerStateTemplate');self.optionOwner:SetAttribute('_onstate-combat',[[if newstate=='active' then self:ClearBindings() end]])
- RegisterStateDriver(self.optionOwner,'combat','[combat] active; inactive');self.optionActions={}
- for key,action in pairs({PADDUP='up',PADDDOWN='down',PADDLEFT='left',PADDRIGHT='right',PAD1='activate',PAD2='close'}) do
-  local b=self.NewFrame('Button','PadChatSettingsAction'..key);b:RegisterForClicks('AnyUp');b:SetScript('OnClick',function() self:UXAction(action) end);self.optionActions[key]=b
+ self.optionActions={}
+ for key,action in pairs({PADDUP='up',PADDDOWN='down',PADDLEFT='left',PADDRIGHT='right',PAD1='activate',PAD2='close',ESCAPE='close'}) do
+  local b=self.NewFrame('Button','PadChatSettingsAction'..key);b:RegisterForClicks('AnyUp')
+  b:SetScript('OnClick',function()
+   if self.optionBindingsActive and (not self:AuctionReturning() or self:SettingsAfterAuction()) then self:UXAction(action) end
+  end)
+  self.optionActions[key]=b
  end
  f:SetScript('OnHide',function()
   if self.uxHiding then return end;self.uxHiding=true
+  if not self.auctionOpen and (self.optionBindingsActive or self.settingsPress) then
+   self.checkCrossAt=GetTime()+.55;self.crossFollowup=true
+  end
+  if self.settingsPress then
+   self.settingsPress=nil
+   if InCombatLockdown() then self.releaseSettingsPending=true
+   else pcall(f.EnableGamePadButton,f,false) end
+  end
+  if self.optionBindingsActive then
+   self.optionBindingsActive=nil
+   if InCombatLockdown() or not pcall(ClearOverrideBindings,self.optionOwner) then self.releaseOptionsPending=true end
+  end
+  if self.parkSettings and self.voiceWordsEditing and self.pendingVoice then
+   self.parkedWordsBase=self.pendingVoice.vocabulary or ''
+  elseif not self.parkSettings then self.parkedWordsBase=nil end
   self:EndVoiceCapture();self:EndVoiceWords(false);self:UXDismissModal();self.voiceRecoveryRequested=nil
-  if not InCombatLockdown() then ClearOverrideBindings(self.optionOwner) end
-  if not self.uxAllowHide and self:UXDirty() and not InCombatLockdown() then
-   f:Show();for key,b in pairs(self.optionActions) do SetOverrideBindingClick(self.optionOwner,true,key,b:GetName(),'LeftButton') end
-   self:UXClose()
+  if not self.parkSettings and not self.uxAllowHide and self:UXDirty() and not InCombatLockdown() then
+   if takeSettings(self) then f:Show();self:UXClose() end
   elseif self.uxAllowHide or not self:UXDirty() then self.pendingOptions=nil;self.pendingVoice=nil;self.pendingAppearance=nil end
   self.uxAllowHide=nil;self.uxHiding=nil
  end)
@@ -567,21 +1034,32 @@ end
 function P:VoiceRecoveryRetrieved(words,uncertain)
  if words=='' then self.voiceInfo:SetText('No failed message is available in this companion session.');return end
  local warning=uncertain and 'Delivery was uncertain: check chat before sending again.' or 'The previous attempt was stopped before sending.'
- local function useDraft()
+ local original,model=self:GetText(),self.model
+ local function useDraft(append)
   self:UXLeave(function()
-   if self.tvActionFailed or GetCurrentKeyBoardFocus() or InCombatLockdown() then
+   if self.model~=model or self:GetText()~=original or self.tvActionFailed or GetCurrentKeyBoardFocus() or InCombatLockdown() then
     self.voiceInfo:SetText('Keyboard unavailable. Your copy is on the clipboard.');return
    end
    self.uxAllowHide=true;self.optionsFrame:Hide();self:Open()
-   if self.open and not self.searchField then
-    self.draftRoute='recovered';self.routeConfirm=nil;self:SetText(words)
+   if self.open and not self.searchField and self.model==model and self:GetText()==original then
+    self:EditorInit(model)
+    if append then
+     if not model:Replace(append,#original,#original) then return end
+    else self:SetText(words) end
+    self.draftRoute='recovered';self.routeConfirm=nil;self:Refresh()
+    self:VoiceChannelNotice('Review the destination and text before sending.')
    end
   end)
  end
  local actions={{'Close',function() end}}
- local safeDraft=not words:match('^%s*/') and self.model:Accepts(words)
+ local safeDraft=not words:match('^%s*/') and not P.InvalidDraft(words) and self.model:Accepts(words)
  if not safeDraft then warning=warning..' This text cannot fit safely in the keyboard. Use the clipboard copy.' end
  if not self.tvActionFailed and safeDraft then
+  local append=(original:match('%s$') and '' or ' ')..words
+  if original:match('%S') and not original:match('^%s*/') and not self.bagLinks and not self.searchField
+   and not self.inviteReady and model:Accepts(original..append) then
+   table.insert(actions,1,{'Add to draft',function() useDraft(append) end})
+  end
   table.insert(actions,1,{'Use as draft',function()
    if self:GetText()~='' then
     self:UXDialog('Replace your current draft?','The recovered message is already on the clipboard. Replacing the draft discards the existing text.',

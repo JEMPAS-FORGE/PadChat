@@ -32,7 +32,7 @@ class InstallState { public string Game,Version; public bool Voice,Startup,Exter
 
 class Engine {
 
-  public const string Version="0.2.4-beta.1";
+  public const string Version="0.2.4-beta.2";
 
  public readonly string Root; public readonly bool Test;
 
@@ -203,7 +203,14 @@ class Engine {
   var m=System.Text.RegularExpressions.Regex.Match(installed,@"^(\d+\.\d+\.\d+)(?:-(?:preview|beta)\.\d+)?$");
   System.Version current;
   if(!m.Success||!System.Version.TryParse(m.Groups[1].Value,out current))return true;
-  return current.CompareTo(new System.Version(Version.Split('-')[0]))>=0;
+  int order=current.CompareTo(new System.Version(Version.Split('-')[0]));
+  if(order!=0)return order>0;
+  // Keep stable, unknown and other channels. Only upgrade an earlier numbered beta.
+  string prefix=Version.Split('-')[0]+"-beta.";
+  int older,shipping;
+  return !installed.StartsWith(prefix,StringComparison.Ordinal)||!Version.StartsWith(prefix,StringComparison.Ordinal)
+    ||!int.TryParse(installed.Substring(prefix.Length),out older)
+    ||!int.TryParse(Version.Substring(prefix.Length),out shipping)||older>=shipping;
  }
  public void Install(string game,bool voice,bool startup,string payloadPath,string uninstallerPath,bool failAfterSwap,bool helperOnly=false){
   using(var transaction=AcquireTransaction())InstallLocked(game,voice,startup,payloadPath,uninstallerPath,failAfterSwap,helperOnly);
@@ -571,6 +578,14 @@ class Program {
   string addon=Path.Combine(game,"Interface","AddOns","PadChat");Check(File.Exists(Path.Combine(addon,"PadChat.toc")),"Addon installed");Check(File.Exists(Path.Combine(data,"test-os","Startup","PadChat.lnk")),"Startup registered");
 
   string toc=Path.Combine(addon,"PadChat.toc"),initialToc=File.ReadAllText(toc);
+  File.WriteAllText(toc,"## Version: 0.2.4-beta.1\n");
+  e.Install(game,true,true,payload,uninstaller,false);
+  Check(!e.ReadState().ExternalAddon&&File.ReadAllText(toc)==initialToc,"Earlier beta did not upgrade");
+  foreach(string keep in new[]{"0.2.4-beta.10","0.2.4-beta.1-local.custom"}){
+   File.WriteAllText(toc,"## Version: "+keep+"\n");
+   e.Install(game,true,true,payload,uninstaller,false);
+   Check(e.ReadState().ExternalAddon&&File.ReadAllText(toc)=="## Version: "+keep+"\n","Later or custom addon overwritten");
+  }
   File.WriteAllText(toc,"## Version: 0.2.4\n");
   e.Install(game,true,true,payload,uninstaller,false);
   Check(e.ReadState().ExternalAddon&&File.ReadAllText(toc)=="## Version: 0.2.4\n","Newer addon overwritten");

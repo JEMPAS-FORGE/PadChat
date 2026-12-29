@@ -49,14 +49,14 @@ partial class VoicePTT {
  static void ShowVoiceOverlay() {
   // Badge.ShowWithoutActivation and WS_EX_NOACTIVATE preserve the game focus.
   // Bounds change only this application's window, never the game or display.
-  try{if(PositionVoiceOverlay()){badge.SetMicrophoneState(appearance.meter&&(phase=="recording"||phase=="probe"&&!probeResult),phase=="recording"&&overlayMicReady,level,overlayLevelAt,Now);badge.Show();badge.RenderOverlay(Now,true);RaiseOwnVoiceOverlay();}else badge.Hide();}
+  try{if(PositionVoiceOverlay()){badge.UpdateProcessing(appearance.meter&&phase=="processing",Now);badge.SetMicrophoneState(appearance.meter&&(phase=="recording"||phase=="probe"&&!probeResult),phase=="recording"&&overlayMicReady,level,overlayLevelAt,Now);badge.Show();badge.RenderOverlay(Now,true);RaiseOwnVoiceOverlay();}else badge.Hide();}
   catch{try{badge.Hide();}catch{}} // Display failures must not cancel speech.
  }
  static void MaintainVoiceOverlay() {
   if(badge==null||badge.IsDisposed||!badge.Visible)return;
   try{
    if(Now>=overlayFollowAt){overlayFollowAt=Now+100;if(!PositionVoiceOverlay()){badge.Hide();return;}RaiseOwnVoiceOverlay();}
-   badge.SetMicrophoneState(appearance.meter&&(phase=="recording"||phase=="probe"&&!probeResult),phase=="recording"&&overlayMicReady,level,overlayLevelAt,Now);
+   badge.UpdateProcessing(appearance.meter&&phase=="processing",Now);badge.SetMicrophoneState(appearance.meter&&(phase=="recording"||phase=="probe"&&!probeResult),phase=="recording"&&overlayMicReady,level,overlayLevelAt,Now);
    badge.RenderOverlay(Now,false);
   }catch{badge.Hide();} // Display failure never sends or cancels a message.
  }

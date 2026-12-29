@@ -17,6 +17,29 @@ function setup()
  probe()
 end
 """)
+lua.execute("""
+local function filterTest(shopping)
+ local input=native('')
+ local function visible() return true end
+ AuctionHouseFrame={IsVisible=visible}
+ if shopping then AuctionatorShoppingFrame={IsVisible=visible,SearchOptions={SearchString=input}}
+ else AuctionatorCancellingFrame={IsVisible=visible,SearchFilter=input} end
+ visit('SHOW')
+ input:SetFocus();PadChat_Toggle()
+ assert(P.open and P.searchField.kind=='auctionFilter' and focus==input)
+ assert(P:SpeechHintProfile(P.searchField.label)=='Trade')
+ P:SetText('Oil');assert(P:ApplySearchField() and input.text=='Oil')
+ focus=nil;SmartNavigation={currentButton=input};GamepadMode={FrameControlsManager={isUIFocused=true}}
+ PadChat_Toggle();assert(P.open and P.searchField.box==input)
+ P:SetText('Discard')
+ if shopping then AuctionatorShoppingFrame={IsVisible=visible,SearchOptions={SearchString=input}}
+ else AuctionatorCancellingFrame=nil end
+ assert(not P:SearchFieldReady());P:ApplySearchField();assert(input.text=='Oil')
+ SmartNavigation=nil;GamepadMode=nil;AuctionatorShoppingFrame=nil
+ visit('CLOSED');clock=clock+3
+end
+filterTest(true);filterTest(false)
+""")
 for scenario in ['reopen()', 'dialog()', '']:
  lua.execute('setup()')
  stage('Copper ore.')

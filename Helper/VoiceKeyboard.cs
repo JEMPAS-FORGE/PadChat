@@ -35,7 +35,7 @@ partial class VoicePTT {
  static bool ShouldCycleTap(string source,bool connected,bool latched,long held,long now,string state,bool sameGame){
   return (source=="keyboard"||source=="controller"&&connected)&&!latched&&held!=0&&now-held<300&&state=="idle"&&sameGame;
  }
- static string TalkButton(){return recordSource=="keyboard"?ShortcutName(voiceShortcut):ControllerVoiceName();}
+ static string TalkButton(){return recipeCapture?"Square / X":recordSource=="keyboard"?ShortcutName(voiceShortcut):ControllerVoiceName();}
  static bool CanCaptureF8(uint key,bool game,bool modified,bool wasDown){return key==0x77&&game&&!modified&&!wasDown;}
  static IntPtr OnKeyboard(int code,IntPtr message,IntPtr data){
   if(code>=0){
@@ -62,7 +62,7 @@ partial class VoicePTT {
   // Health only: never audio, recognised words, clipboard or chat recipients.
   try{File.WriteAllText(Path.Combine(dataRoot,"voice-health.json"),json.Serialize(new {
    state=state,pid=Process.GetCurrentProcess().Id,session=Process.GetCurrentProcess().SessionId,
-   microphoneCheckRequired=micNeedsCheck,lastDirectOutcome=directVoiceResult,lastDirectOutcomeUtc=directOutcomeUtc,workerPid=worker!=null&&!worker.HasExited?worker.Id:0,keyboard=ShortcutName(voiceShortcut),controller=ControllerVoiceName(),voiceDevice=voiceDevice,controllerSource=inputSource,inGameConfigured=gameSettingsManaged,inGameSettings=gameSettingsStatus,voiceEnabled=voiceEnabled,inputListenerAlive=inputThread!=null&&inputThread.IsAlive,inputEvents=System.Threading.Interlocked.Read(ref inputEvents),inputInterruptions=inputInterruptions,inputRecoveries=inputRecoveries,voiceRestarts=voiceRestarts,awaitingFreshPress=recoveryAwaitRelease,updated=DateTime.UtcNow.ToString("o")
+   microphoneCheckRequired=micNeedsCheck,lastDirectOutcome=directVoiceResult,lastDirectOutcomeUtc=directOutcomeUtc,workerPid=worker!=null&&!worker.HasExited?worker.Id:0,keyboard=ShortcutName(voiceShortcut),controller=ControllerVoiceName(),voiceDevice=voiceDevice,controllerSource=inputSource,recipeChecks=recipeChecks,recipeMatches=recipeMatches,inGameConfigured=gameSettingsManaged,inGameSettings=gameSettingsStatus,voiceEnabled=voiceEnabled,inputListenerAlive=inputThread!=null&&inputThread.IsAlive,inputEvents=System.Threading.Interlocked.Read(ref inputEvents),inputInterruptions=inputInterruptions,inputRecoveries=inputRecoveries,voiceRestarts=voiceRestarts,awaitingFreshPress=recoveryAwaitRelease,updated=DateTime.UtcNow.ToString("o")
   }),new UTF8Encoding(false));}catch(IOException){}catch(UnauthorizedAccessException){}
  }
  static void TestKeyboardVoice(){

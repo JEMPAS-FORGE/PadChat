@@ -34,7 +34,8 @@ lua.execute("""
 local ping,voice='TOGGLEPINGSYSTEM','PADCHAT_VOICE_R3'
 Enum={BindingContext={GamepadModeInGameCore=9},PingMode={KeyDown=1}}
 local core, chord, left, stick=true,voice,false,false
-GamepadSharedUtility={InputBindingManager={IsOnlyCoreBindingSetActive=function() return core end}}
+GamepadSharedUtility={InputBindingManager=setmetatable({IsOnlyCoreBindingSetActive=function() error('Do not enter the native binding stack') end},
+ {__index=function(_,k) if k=='currentCoreBindingActive' then return core end end})}
 C_KeyBindings={IsBindingContextActive=function() return true end,GetBindingContextForAction=function() return 9 end}
 function SetBinding() error('Fixture starts with existing context binding') end
 function GetBindingKey(action) if action==ping then return 'PADRSTICK' end end

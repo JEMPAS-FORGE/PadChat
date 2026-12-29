@@ -96,11 +96,11 @@ with zipfile.ZipFile(stage/'shipping-payload.zip') as z:
  assert z.read('App/PadChatVoice.exe')==(APP/'PadChatVoice.exe').read_bytes()
  assert z.read('App/PadChatLauncher.exe')==(APP/'PadChatLauncher.exe').read_bytes()
 
-with zipfile.ZipFile(OUT/'PadChat-Windows-Voice-0.2.4-beta.1.zip') as z:
+with zipfile.ZipFile(OUT/'PadChat-Windows-Voice-0.2.4-beta.2.zip') as z:
 
  assert hashlib.sha256(z.read('PadChat-Setup.exe')).hexdigest()==hashlib.file_digest((OUT/'PadChat-Setup.exe').open('rb'),'sha256').hexdigest()
 
-with zipfile.ZipFile(OUT/'PadChat-0.2.4-beta.1.zip') as addon,zipfile.ZipFile(OUT/'PadChat-source.zip') as source:
+with zipfile.ZipFile(OUT/'PadChat-0.2.4-beta.2.zip') as addon,zipfile.ZipFile(OUT/'PadChat-source.zip') as source:
 
  for name in addon.namelist():assert addon.read(name)==source.read(name),name
 
@@ -108,7 +108,7 @@ results.append({'name':'embedded payload/source/addon/installer bundle consisten
 
 # Exercise the Lua code actually shipped in the addon ZIP, not only its sources.
 shipping=ROOT/'ShippingAddonTest';shipping.mkdir(exist_ok=True)
-with zipfile.ZipFile(OUT/'PadChat-0.2.4-beta.1.zip') as archive:
+with zipfile.ZipFile(OUT/'PadChat-0.2.4-beta.2.zip') as archive:
  for name in archive.namelist():
   target=shipping/name;assert target.resolve().is_relative_to(shipping.resolve())
   target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(archive.read(name))

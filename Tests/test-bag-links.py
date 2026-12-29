@@ -11,6 +11,7 @@ C_Container={
  GetContainerItemLink=function(bag,slot) return items[slot] end,
  PickupContainerItem=function() error('picked up') end,
  UseContainerItem=function() error('used') end}
+P.db.appearance=P.db.appearance or {};P.db.appearance.keyboardSize=1.15;P:RefitPanels()
 P:SetText('Selling');P:Open()
 local function menu()
  P:Act('suggest');P.model.col=#P.model.rows[1]

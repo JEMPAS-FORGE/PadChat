@@ -83,6 +83,10 @@ end
 function P:VoiceShortcutProblem(s,opening)
  if not s then return end
  opening=opening or self.db.bindings
+ if (opening.button and opening.button~='NONE' and opening.button==opening.modifier)
+  or (opening.channelButton and opening.channelButton~='NONE' and opening.channelButton==opening.channelModifier) then
+  return 'Choose different primary and held controller buttons.'
+ end
  if s.kind=='mouse' and s.key~=4 and s.key~=5 and s.key~=6 then return 'Choose middle mouse, Mouse 4 or Mouse 5.' end
  if s.kind=='keyboard' and (s.key==27 or s.key==16 or s.key==17 or s.key==18) then return 'Escape and modifier keys cannot be used alone.' end
  if s.key>=112 and s.key<=123 and s.mods%4==3 then return 'Ctrl+Shift+function keys are reserved for PadChat communication.' end
@@ -115,13 +119,31 @@ function P:WriteChatWords()
  end
  table.sort(words);self.db.chatWordPairs=table.concat(words,',')
 end
+function P:WriteVoiceWire(s)
+ self.db.voiceSettingsWire=table.concat({'PCV3',s.kind,tostring(s.key),tostring(s.mods),encode(s.mic),s.enabled and '1' or '0',s.startup,s.pad,s.padMod,s.review and '1' or '0',encode(s.vocabulary or '')},';')
+end
+function P:AddApprovedHint(value)
+ local s=self.db.voiceOptions
+ if not s or not s.key or not s.kind or not s.pad or not s.padMod or not s.startup
+  or self.pendingVoice or not value:match("^[%a][%a'%-]*$") then return false end
+ local original=s.vocabulary or ''
+ for term in original:gmatch('[^,]+') do
+  if term:match('^%s*(.-)%s*$'):lower()==value:lower() then return true end
+ end
+ local updated=original=='' and value or original..', '..value
+ if not self:ValidVoiceWords(updated) then return false end
+ s.vocabulary=updated
+ self:WriteVoiceWire(s)
+ self:VoiceChannelNotice('Speech hint saved for the next reload.')
+ return true
+end
 function P:SaveVoiceOptions(s)
  if InCombatLockdown() then return false,'Save voice options outside combat.' end
  local problem=self:VoiceShortcutProblem(s);if problem then return false,problem end
  local valid,why=self:ValidVoiceWords(s.vocabulary or '');if not valid then return false,why end
  self.db.voiceOptions=copy(s);self.db.voiceOptions.autoDefault=nil
  self:WriteChatWords()
- self.db.voiceSettingsWire=table.concat({'PCV3',s.kind,tostring(s.key),tostring(s.mods),encode(s.mic),s.enabled and '1' or '0',s.startup,s.pad,s.padMod,s.review and '1' or '0',encode(s.vocabulary or '')},';')
+ self:WriteVoiceWire(s)
  if self.ApplyVoiceBindings then self:ApplyVoiceBindings() end
  return true
 end
@@ -226,7 +248,6 @@ function P:BuildVoiceOptions()
  local f=self.NewFrame('Frame','PadChatVoiceOptions',UIParent);self.voiceOptionsFrame=f
  f:SetSize(740,750);self:FitPanel(f,740,750);f:SetFrameStrata('FULLSCREEN_DIALOG');f:EnableMouse(true)
  local bg=f:CreateTexture(nil,'BACKGROUND');bg:SetAllPoints();bg:SetTexture('Interface\\DialogFrame\\UI-DialogBox-Background');bg:SetAlpha(.98)
- table.insert(UISpecialFrames,'PadChatVoiceOptions')
  label(f,'PadChat Voice',20,-20,300,32,24)
  local _,_,controls=self:ControllerHelp();self.voiceHelp=label(f,'D-pad: move   '..controls,20,-64,700,25)
  self.voiceKey=button(f,'',20,-102,700,function() self:BeginVoiceCapture() end)
@@ -276,53 +297,24 @@ local noop=P.NewFrame('Button','PadChatVoiceKey');noop:RegisterForClicks('AnyDow
 -- named binding in the same context where Forever resolves native ping.
 local voiceR3='PADCHAT_VOICE_R3'
 local ping='TOGGLEPINGSYSTEM'
-local function bindingHasKey(action,key,context)
- for _,bound in ipairs({GetBindingKey(action,nil,context)}) do
-  if bound==key then return true end
- end
- return false
-end
+-- Native binding sets belong to Forever. A temporary override on our own
+-- frame is enough to route the chord. Never edit the gameplay context.
 function P:RefreshR3Context()
- if not self.db or self.conflictingAddon or InCombatLockdown() or self.r3Writing or self.r3ContextBlocked or self.tvActionFailed then return end
- local context=Enum and Enum.BindingContext and Enum.BindingContext.GamepadModeInGameCore
- if not context or not C_KeyBindings or not C_KeyBindings.GetBindingContextForAction or
-  not C_KeyBindings.IsBindingContextActive or not GetBindingKey or not GetBindingAction or not SetBinding then return end
- if C_KeyBindings.GetBindingContextForAction(voiceR3)~=context or C_KeyBindings.GetBindingContextForAction(ping)~=context then return end
- local s=self.db.voiceOptions
- local wanted
- if not self.tvActionFailed and s and s.enabled and s.pad=='RSTICK' and s.padMod=='LTRIGGER' then
-  if not C_KeyBindings.IsBindingContextActive(context) then return end
-  if GetBindingAction('PADRSTICK',false,context)==ping then
-   wanted=self:ControllerBindingKey('PADRSTICK','PADLTRIGGER')
-  end
+ local s=self.db and self.db.voiceOptions
+ if not s or not s.enabled or s.pad~='RSTICK' or s.padMod~='LTRIGGER' or self.conflictingAddon
+  or InCombatLockdown() or self.tvActionFailed then return end
+ local ctx=Enum and Enum.BindingContext and Enum.BindingContext.GamepadModeInGameCore
+ if not ctx or not C_KeyBindings or not C_KeyBindings.GetBindingContextForAction or
+  not C_KeyBindings.IsBindingContextActive or not GetBindingAction or not GetBindingKey
+  or not C_KeyBindings.IsBindingContextActive(ctx)
+  or C_KeyBindings.GetBindingContextForAction(voiceR3)~=ctx or C_KeyBindings.GetBindingContextForAction(ping)~=ctx
+  or GetBindingAction('PADRSTICK',false,ctx)~=ping then return end
+ local key=self:ControllerBindingKey('PADRSTICK','PADLTRIGGER')
+ if not key or key=='PADRSTICK' then return end
+ local function available(action)
+  return not action or action=='' or action==ping or action==voiceR3
  end
- local former=self.db.r3ContextBinding
- if former and (type(former)~='table' or type(former.key)~='string' or not former.key:match('^[A-Z-]+%-PADRSTICK$')) then
-  self.db.r3ContextBinding=nil;former=nil
- end
- if former and (former.key~=wanted or GetBindingAction(former.key,false,context)~=voiceR3) then
-  if GetBindingAction(former.key,false,context)==voiceR3 then
-   self.r3Writing=true
-   local ok,restored=pcall(SetBinding,former.key,former.restorePing and ping or nil,context)
-   self.r3Writing=nil
-   if not ok or not restored then return end
-  end
-  self.db.r3ContextBinding=nil
- end
- if not wanted or wanted=='PADRSTICK' then return end
- local current=GetBindingAction(wanted,false,context)
- if current==voiceR3 then return wanted end
- if (current and current~='' and current~=ping) or self.r3FailedKey==wanted then return end
- local exactPing=bindingHasKey(ping,wanted,context)
- self.r3Writing=true
- local ok,bound=pcall(SetBinding,wanted,voiceR3,context)
- self.r3Writing=nil
- if ok and bound and GetBindingAction(wanted,false,context)==voiceR3 then
-  self.db.r3ContextBinding={key=wanted,restorePing=exactPing}
-  return wanted
- else
-  self.r3FailedKey=wanted
- end
+ if available(GetBindingAction(key,false,ctx)) and available(GetBindingAction(key,true,ctx)) then return key end
 end
 local r3Owner=P.NewFrame('Frame')
 local r3OverrideKey
@@ -359,8 +351,8 @@ local function updatePhysical()
  local s=P.db and P.db.voiceOptions
  local focus=GetCurrentKeyBoardFocus()
  if not s or not s.enabled or s.pad~='RSTICK' or s.padMod~='LTRIGGER'
-  or P.tvActionFailed or P.conflictingAddon or not manager or not manager.IsOnlyCoreBindingSetActive
-  or not manager:IsOnlyCoreBindingSetActive() or not C_KeyBindings.IsBindingContextActive(ctx)
+  or P.tvActionFailed or P.conflictingAddon or not manager or manager.currentCoreBindingActive~=true
+  or not C_KeyBindings.IsBindingContextActive(ctx)
   or (focus and focus~=P.pttBox and not (P.CanDictateToField and P:CanDictateToField(focus)))
   or P:IsOpen() or P.voiceCapture
   or (P.optionsFrame and P.optionsFrame:IsShown()) or (P.voiceOptionsFrame and P.voiceOptionsFrame:IsShown())
@@ -368,7 +360,9 @@ local function updatePhysical()
   or GetBindingAction(r3OverrideKey,true,ctx)~=voiceR3 then
   releasePhysical();return
  end
- if armed or stick or GetBindingAction('PADRSTICK',true,ctx)~=ping then return end
+ -- A panel can push a non-core group before its SHOW event and before
+ -- the manager updates the cached core flag. Inspect both before arming.
+ if armed or stick or P:GameplayBindingsPending() or GetBindingAction('PADRSTICK',true,ctx)~=ping then return end
  SetOverrideBinding(physicalOwner,true,'PADRSTICK',voiceR3)
  armed=true
 end
@@ -387,10 +381,17 @@ end)
 -- Never register in the native action bar callback list.
 local watchedMode
 local function afterCrossbar(side)
- if not P.padInactive and r3OverrideKey and (side=='left' or side=='right') then updatePhysical() end
+ -- Keep override cleanup out of the modifier post-hook during both
+ -- edges of a window change. The ordinary frame poll still releases R3.
+ if P.padInactive or not r3OverrideKey or (side~='left' and side~='right') then return end
+ local controls=GamepadMode and GamepadMode.FrameControlsManager
+ if P:AuctionBindingBusy(true) or controls and controls.isUIFocused or P:GameplayBindingsPending() then return end
+ updatePhysical()
 end
 local function syncR3Override(key)
- if key and IsKeyDown and RegisterStateDriver and GamepadMode and watchedMode~=GamepadMode
+ -- In recovery, leave the Blizzard modifier dispatcher untouched.
+ -- Keep the explicit chord and physical trigger polling on our own frame.
+ if not P.nativeIsolation and key and IsKeyDown and RegisterStateDriver and GamepadMode and watchedMode~=GamepadMode
   and type(GamepadMode.OnCrossBarModifierChanged)=='function' and hooksecurefunc then
   if pcall(hooksecurefunc,GamepadMode,'OnCrossBarModifierChanged',afterCrossbar) then
    watchedMode=GamepadMode
@@ -436,8 +437,8 @@ function P:ApplyVoiceBindings()
   primary=self:ControllerBindingKey(primary,held)
   if primary and primary~=nativeKey then
    local ctx=Enum and Enum.BindingContext and Enum.BindingContext.GamepadModeInGameCore
-   local other=ctx and s.pad=='RSTICK' and s.padMod=='LTRIGGER' and GetBindingAction(primary,false,ctx)
-   if not other or other=='' or other==ping or other==voiceR3 then
+   -- A declined chord also belongs to the other action on the fallback path.
+   if not (ctx and s.pad=='RSTICK' and s.padMod=='LTRIGGER') then
     SetOverrideBindingClick(voiceOwner,true,primary,noop:GetName(),'LeftButton')
    end
   end
@@ -464,5 +465,5 @@ function P:RecheckR3Bindings()
  end)
 end
 voiceOwner:SetScript('OnEvent',function(_,event)
- if event=='UPDATE_BINDINGS' then P:RecheckR3Bindings() else P:RefreshVoiceBindings() end
+ if event=='UPDATE_BINDINGS' then P.checkConnectionAt=GetTime()+1;P:RecheckR3Bindings() else P:RefreshVoiceBindings() end
 end)

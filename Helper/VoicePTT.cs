@@ -55,7 +55,7 @@ partial class VoicePTT {
  static void RecordingStatus(){
   badge.label.ForeColor=overlayMicReady?Color.FromArgb(103,235,188):Color.FromArgb(255,207,105);
   string heading=overlayMicReady?"READY - SPEAK NOW"+(microphoneTest?" (microphone test)":" | Release "+TalkButton()+" to "+(voiceReview?"review":DeliveryVerb())):"Getting microphone ready...";
-  string detail=overlayMicReady?(preview.Length>0?PreviewTail():microphoneTest?"Your microphone is recording. Nothing will be sent.":"Your microphone is recording."):"Keep holding PTT. Wait for the green cue.";
+  string detail=overlayMicReady?(preview.Length>0?PreviewTail():microphoneTest?"Listening. Nothing will be sent.":"Listening..."):"Keep holding PTT. Wait for the green cue.";
   badge.label.Text=heading+"\n"+RecordingDestination()+"\n"+detail;
  }
  static bool ApplyCaptureProgress(string kind,Dictionary<string,object> data){
@@ -125,7 +125,8 @@ partial class VoicePTT {
   finally{ReleaseOwnedVoiceTransport();}
   Status(reason,4000);
  }
- static void Start(){
+ static void Start(bool recipe=false){
+  recipeCapture=recipe;
   target=GetForegroundWindow();if(!IsGame(target))return;recordSource=pressSource;overlayMicReady=false;overlayLevelAt=0;level=0;BeginVoiceProbe(false);if(phase=="probe")Status("Getting ready...\nKeep holding PTT. Wait for the green cue.",0);
  }
  static void BeginRecording(){
@@ -137,7 +138,7 @@ partial class VoicePTT {
   RecordingStatus();ShowVoiceOverlay();hideAt=0;
  }
  static void Stop(){if(phase!="recording")return;if(!overlayMicReady){Cancel("Released before the microphone was ready; nothing sent.");return;}released=true;phase="processing";speechDeadlines.Processing(Now);WriteWorker("stop");
-  Status("Finishing your message locally... Escape cancels."+(preview.Length>0?"\n"+PreviewTail():""),0);}
+  Status("Processing speech locally... Escape cancels."+(preview.Length>0?"\n"+PreviewTail():""),0);}
  static void BeginDelivery(){if(!SameGame()||!released){Cancel("Message cancelled: WoW lost focus");return;}
   // Speech is always content. Invitations use the addon's deliberate Invite + Send UI.
   if(!PlainClipboard()){Cancel("Clipboard holds a file, image or formatted data. Copy plain text first. Nothing sent.");return;}
@@ -148,6 +149,9 @@ partial class VoicePTT {
   if(stage==1){deliveryCopySequence=GetClipboardSequenceNumber();Keys(0x11,0x43);stage=2;deadline=Now+130;return;}
   if(stage==2){
    marker=Clip();
+   if(!FreshTransportCopy(deliveryCopySequence,GetClipboardSequenceNumber(),oldClip,marker)){
+    Cancel("No fresh PadChat destination. Nothing sent.");return;
+   }
    if(marker.StartsWith("CKPTT_DENIED:")){string[] p=marker.Split('|');Cancel(p.Length>1?p[1]:"Chat destination unavailable");return;}
    if((!marker.StartsWith("CKPTT_READY:")&&!marker.StartsWith("CKPTT_READY2:")&&!marker.StartsWith("CKPTT_READY3:"))||marker==oldClip){Cancel("Not sent: close any text box or menu and try again");return;}
    if(!TryDestination(marker,out command,out label)){Cancel("Not sent: invalid chat destination");return;}
@@ -200,12 +204,12 @@ partial class VoicePTT {
    MaintainMicrophoneEnumeration();
    PollGameSettings();
    string previousSource=inputSource;
-   bool connected;uint buttons=ReadButtons(out connected);bool controllerChord=connected&&ControllerVoiceChord(buttons);
+   bool connected;uint buttons=ReadButtons(out connected);bool controllerChord=FreshPad(previousSource!=inputSource,connected,buttons,padBits[voicePad]|padBits[voicePadMod])&&ControllerVoiceChord(buttons);
    if(MaintainInputContinuity(controllerChord))return;
    EnforceSpeechDeadline();
    Dictionary<string,object> data;while(TryReadVoiceMessage(out data)){
     string kind=(string)data["type"];
-    if(kind=="microphones"){ApplyGameMicrophoneList(data);UpdateMicrophones(data);continue;}
+    if(kind=="microphones"){ObserveSavedInput(data);ApplyGameMicrophoneList(data);UpdateMicrophones(data);continue;}
     if(kind=="ready"){ready=true;speechDeadlines.WorkerReady();workerFailures=0;WriteVocabulary();if(micRecoveryPending){micRecoveryPending=false;Status("Speech engine loaded. Microphone still needs a check.\nReconnect it or choose the current input in /padchat voice. Release PTT and try again.",6000);}WriteHealth("ready");continue;}
     if(!data.ContainsKey("id")||Convert.ToInt32(data["id"])!=sid)continue;
     if(ApplyCaptureProgress(kind,data))continue;
@@ -227,7 +231,7 @@ partial class VoicePTT {
     }
    }
    if(hideAt!=0&&Now>=hideAt){badge.Hide();hideAt=0;}
-   if(voiceEnabled)MaintainWorker();
+   if(!WaitingForInput()&&voiceEnabled)MaintainWorker();
    PollKeyboardToggle(connected,buttons,previousSource==inputSource);
    if(phase=="review"&&connected&&(buttons&2)!=0&&!ControllerVoiceChord(buttons)){Cancel("Review cancelled; nothing sent");return;}
    if(!voiceEnabled){heldAt=0;latched=true;return;}
@@ -238,11 +242,12 @@ partial class VoicePTT {
     heldAt=0;latched=chord;return;
    }
    if(previousSource!=inputSource){
-    ControllerRecoveryNotice(previousSource,inputSource,controllerChord);
+    ControllerRecoveryNotice(previousSource,inputSource,controllerChord||neutralRequired);
     if(ReconnectCancels(previousSource,inputSource,recordSource,phase))Cancel("Message cancelled: controller changed");
     if(pressSource!="keyboard"&&!keyboardChord){heldAt=0;latched=ReconnectMustRelease(controllerChord);pressSource=controllerChord?"controller":"";chord=controllerChord;}
    }
    if(phase!="idle"&&(!SameGame()||RequiresController(recordSource)&&!connected)){Cancel(!SameGame()?"Message cancelled: WoW lost focus":"Message cancelled: controller disconnected");}
+   chord=RecipeChord(chord,keyboardChord,controllerChord,connected,buttons,previousSource!=inputSource);
    if(!chord){
     if(ShouldCycleTap(pressSource,connected,latched,heldAt,Now,phase,pressWindow==GetForegroundWindow()&&IsGame(pressWindow)))Bridge(0x77);
     heldAt=0;latched=false;pressSource="";if(phase=="recording")Stop();
@@ -257,7 +262,7 @@ partial class VoicePTT {
    if(phase=="result"&&!chord)BeginDelivery();
    if(stage!=0&&(Now>=deadline||DeliveryAcknowledged()))AdvanceDelivery();
   }catch(Exception ex){try{Cancel("Voice error: "+ex.Message);}catch{phase="idle";stage=0;}}
-  finally{MaintainVoiceOverlay();PublishInputPolicy();if(Now>=healthPublishAt){healthPublishAt=Now+2000;WriteHealth(!voiceEnabled?"disabled":ready?"ready":"loading");}}
+  finally{MaintainVoiceOverlay();UpdateTrayBadge();PublishInputPolicy();if(Now>=healthPublishAt){healthPublishAt=Now+2000;WriteHealth(!voiceEnabled?"disabled":rescanUntil!=0?"microphone-disconnected":ready?"ready":"loading");}}
  }
  [STAThread] static void Main(string[] args){
   if(args.Length>0&&args[0]=="--worker-shutdown-fixture"){Console.WriteLine("fixture-ready");System.Threading.Thread.Sleep(15000);return;}
@@ -279,7 +284,7 @@ partial class VoicePTT {
    recordingCommand=recordingLabel=null;
    Console.WriteLine("PASS: message length, UTF-8 and field-specific voice cues.");
    TestVoiceOverlay();TestInputRecovery();TestInputRouting();TestDirectVoiceWire();TestDeliveryTiming();TestSpeechWatchdog();TestWorkerShutdown();
-   TestVoiceRecovery();TestVoiceDiagnostics();
+   TestVoiceRecovery();TestVoiceDiagnostics();TestRecipeGesture();
    TestGameVoiceSettings();
    TestVoiceBindings();
    TestKeyboardVoice();

@@ -21,7 +21,7 @@ local function snapshot(box)
  local cursor=box:GetCursorPosition()
  local kind=box.GetChatType and box:GetChatType()
  if secret(text) or secret(cursor) or secret(kind) or type(text)~='string' or type(cursor)~='number'
-  or cursor<0 or cursor>#text then return end
+  or cursor<0 or cursor>#text or P:HasVoiceRecord(text) then return end
  local tell=box.GetTellTarget and box:GetTellTarget()
  local channel=box.GetChannelTarget and box:GetChannelTarget()
  if secret(tell) or secret(channel) then return end
@@ -38,21 +38,25 @@ local function accessible(f)
  local box=f.box
  return not P.tvActionFailed and not InCombatLockdown() and not (P.StudioModal and P:StudioModal())
   and (not box.IsForbidden or not box:IsForbidden())
+  and not (P.RestrictedField and P:RestrictedField(box))
   and not box:IsProtected() and box:IsEnabled() and not box:IsPassword()
   and (not f.nativeChat or box.chatFrame:IsVisible())
 end
 
 function P:BeginVoiceField(box)
+ local visit=self.auctionVisit
  if not self:CanDictateToField(box) or GetCurrentKeyBoardFocus()~=box then return end
  local original=snapshot(box)
  if not original or ((original.kind=='BN_WHISPER' or original.kind=='WHISPER') and not original.target) then return end
+ if (original.kind=='WHISPER' or original.kind=='BN_WHISPER') and
+  (self.optionsFrame and self.optionsFrame:IsShown() or self.voiceOptionsFrame and self.voiceOptionsFrame:IsShown()) then return end
  local number
  if box:IsNumeric() then
   number=self:NumberField(box)
   if not number or original.kind then return end
  end
  self.searchSequence=(self.searchSequence or 0)+1
- self.voiceField={box=box,original=original,id=self.searchSequence,phase='probe',number=number,
+ self.voiceField={box=box,original=original,id=self.searchSequence,phase='probe',number=number,visit=visit,
   nativeChat=box.chatFrame and box.chatFrame.editBox==box and box.SetChatType and box.SetTellTarget}
  local f=self.voiceField
  if f.nativeChat and (original.kind=='WHISPER' or original.kind=='BN_WHISPER') then
@@ -81,7 +85,9 @@ end
 
 function P:VoiceFieldValid()
  local f=self.voiceField
- if not f or f.cancelled or not accessible(f) then return false end
+ -- Whisper editors can survive a complete auction visit, even during
+ -- SetFocus or Insert. A reply still needs the original interaction.
+ if not f or f.cancelled or f.visit~=self.auctionVisit or not accessible(f) then return false end
  if f.number and not self:CurrentNumberField(f.number) then return false end
  local focus=GetCurrentKeyBoardFocus()
  if f.parked then

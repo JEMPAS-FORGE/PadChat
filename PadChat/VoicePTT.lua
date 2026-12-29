@@ -4,6 +4,13 @@ local _, CK = ...
 local prefix = {SAY='/s', YELL='/y', PARTY='/p', RAID='/ra', GUILD='/g',
     OFFICER='/o', INSTANCE_CHAT='/i', RAID_WARNING='/rw', EMOTE='/e'}
 
+-- Focus can move between a successful helper copy and the OS paste.
+-- Never carry a recognizable record from the field into a draft or reply.
+function CK:HasVoiceRecord(text)
+ return text:find('PCVD1;%d+;') or text:find('PCVS1;[%d.]+;') or text:find('PCVQ2;[%d.]+;')
+  or text:find('PCVD_ACK1:[%d.]+;') or text:find('CKPTT_READY3:[%d.]+;') or text:find('PCVRD1;[%d.]+;')
+end
+
 function CK:RememberVoiceChannel(kind, target, replyType)
     if not kind then return end
     local bn
@@ -48,7 +55,109 @@ local function whisperAddress(name)
     return name
 end
 
+function CK:MatchesKeyboardSend(text,kind,target)
+    local p=self.keyboardDispatch
+    if not p or not self.open or self.searchField or p.model~=self.model or p.draft~=self:GetText()
+     or GetTime()>p.expires or self.tvActionFailed then return false end
+    local route=prefix[kind or 'SAY']
+    if kind=='WHISPER' then
+        local name=whisperAddress(target)
+        if not name then return false end
+        route='/w '..name
+    elseif kind=='CHANNEL' then
+        local id=tonumber(target)
+        if not id then return false end
+        route='/'..id
+    end
+    return route and route:lower()==p.route:lower() and
+      (text==p.body or text:match('^%s*(.-)%s*$')==p.body:match('^%s*(.-)%s*$'))
+end
+
+-- Keep native chat out of the generic search editor. A controller shortcut
+-- must bind the displayed recipient before WoW resets the edit box on blur.
+function CK:IsWhisperEditor(box)
+ if not box or issecretvalue and issecretvalue(box) or box.IsForbidden and box:IsForbidden()
+  or not box.chatFrame or box.chatFrame.editBox~=box or not box.GetChatType or not box.GetTellTarget then return end
+ local kind=box:GetChatType()
+ if not (issecretvalue and issecretvalue(kind)) and (kind=='WHISPER' or kind=='BN_WHISPER') then return true end
+ local prefix=self.nativeTellPrefix
+ if prefix and prefix.box==box then
+  local text=box:GetText()
+  return not (issecretvalue and issecretvalue(text)) and prefix.text==text
+ end
+end
+function CK:ReadWhisperEditor(box)
+ if not self:IsWhisperEditor(box) or not self:CanDictateToField(box) or GetCurrentKeyBoardFocus()~=box
+  or self.inviteReady or self.inviteBattleNet or self.bagLinks or self.voiceProbeToken or self.voiceField
+  or self.directVoicePending or self.voiceDraft or self.auctionOpen or self:TradeActive() then return end
+ local kind,name,text=box:GetChatType(),box:GetTellTarget(),box:GetText()
+ if issecretvalue and (issecretvalue(kind) or issecretvalue(name) or issecretvalue(text)) then return end
+ local prefix=self.nativeTellPrefix
+ if prefix and prefix.box==box and prefix.text==text and kind~='BN_WHISPER' then
+  if kind=='WHISPER' and name and name~='' and whisperAddress(name)~=whisperAddress(prefix.name) then return end
+  kind,name,text='WHISPER',prefix.name,''
+ end
+ if self.InvalidDraft(text) or #text>220 or text:match('^%s*/') or self:HasVoiceRecord(text) then return end
+ if kind=='BN_WHISPER' then
+  local entry=self:FindBNetRecipient(name)
+  if entry then return {kind=kind,target=entry.id,command=self:BNetVoiceRoute(entry.id,entry.generation),text=text} end
+ elseif kind=='WHISPER' then
+  local address=whisperAddress(name)
+  if address and address:find('%S') then return {kind=kind,target=name,command='/w '..address,text=text} end
+ end
+end
+-- A controller focus change can dismiss Tell before the opening button
+-- reaches us. Keep only a short-lived name, never draft text or a send route.
+local function emptyCharacterTell(p,box)
+ if not box or not p:IsWhisperEditor(box) or not p:CanDictateToField(box) then return end
+ local kind,name,text=box:GetChatType(),box:GetTellTarget(),box:GetText()
+ if issecretvalue and (issecretvalue(kind) or issecretvalue(name) or issecretvalue(text)) then return end
+ if kind=='WHISPER' and text=='' and whisperAddress(name) and not name:find('#',1,true) then return name end
+end
+function CK:ObserveTell(box)
+ if self.open or self.auctionOpen or self:TradeActive() or self.voiceField or self.voiceProbeToken
+  or self.voiceDraft or self.directVoicePending or self.tvActionFailed or InCombatLockdown() then
+  self.recentTell=nil;return
+ end
+ local ok,name=pcall(emptyCharacterTell,self,box)
+ if not ok or not name then self.recentTell=nil;return end
+ local v=self.recentTell
+ if not v or v.name~=name then
+  v={name=name,visit=self.auctionVisit,trade=self.tradeGeneration}
+  self.recentTell=v
+ end
+ v.at=GetTime()
+end
+function CK:RecentTell(seconds)
+ local v=self.recentTell
+ if v and v.visit==self.auctionVisit and v.trade==self.tradeGeneration and GetTime()-v.at<=seconds
+  and not self.auctionOpen and not self:TradeActive() and not self.voiceField and not self.voiceProbeToken
+  and not self.voiceDraft and not self.directVoicePending and not self.tvActionFailed and not InCombatLockdown()
+  and whisperAddress(v.name) then return v.name end
+end
+function CK:TakeTellChoice()
+ -- Some controller chat windows remain active without keyboard focus.
+ local ok,box=pcall(function() return ChatFrameUtil and ChatFrameUtil.GetActiveWindow and ChatFrameUtil.GetActiveWindow() end)
+ if ok and box then
+  local valid,name=pcall(emptyCharacterTell,self,box)
+  if valid and name then self:ObserveTell(box)
+  else
+   local safe,visible=pcall(function() return box.IsVisible and box:IsVisible() end)
+   if not valid or not safe or visible then self.recentTell=nil;return end
+  end
+ end
+ -- Allow time to put down the mouse and pick up the controller.
+ -- A lost-focus destination is only an offer, never a send route.
+ local name=self:RecentTell(6)
+ if self.recentTell and not self.recentTell.offered and name then
+  self.recentTell.offered=true
+  local command='/w '..whisperAddress(name)
+  if self:VoiceDestination()~=command then return name end
+ end
+end
 function CK:SelectNativeVoiceWhisper(name)
+    self.recentTell=nil
+    self.nativeTellPrefix=nil
     local address=whisperAddress(name)
     if not address or not self.db or self.conflictingAddon or self.tvActionFailed then return end
     -- The user chose Send Message. Keep the native editor and its focus intact.
@@ -64,9 +173,11 @@ function CK:SelectNativeVoiceWhisper(name)
     if draft:match('^%s*$') then
         local selected=whisperAddress(box:GetTellTarget())
         if kind~='WHISPER' or not selected or selected:lower()~=address:lower() then return end
-    elseif not SLASH_WHISPER1 or draft~=SLASH_WHISPER1..' '..name..' ' then return end
+    elseif not SLASH_WHISPER1 or draft~=SLASH_WHISPER1..' '..name..' ' then return
+    else self.nativeTellPrefix={box=box,text=draft,name=name} end
+    self:ObserveTell(box)
     self:RememberVoiceChannel('WHISPER',name)
-    self:VoiceChannelNotice('Whisper to '..name..'\nHold push-to-talk to dictate into the reply.')
+    self:VoiceChannelNotice('Whisper to '..name..'\nOpen PadChat to type or hold PTT to dictate.')
 end
 
 function CK:VoiceReplyChoices()
@@ -101,7 +212,7 @@ function CK:VoiceReplyChoices()
         name,kind=nextTell(name,kind)
     end
     -- Preserve senders already seen this session, even if the native recent
-    -- list is displaced by more whispers. Names only; no messages are stored.
+    -- list is displaced by more whispers. Only names are used for reply choices.
     for _,entry in ipairs(self.voiceRecentWhispers or {}) do
         if entry.kind~='BN_WHISPER' or self:BNetVoiceRoute(entry.id,entry.generation) then add(entry.id or entry.name,entry.kind) end
     end
@@ -110,12 +221,42 @@ function CK:VoiceReplyChoices()
     return choices
 end
 
-function CK:RememberIncomingVoiceWhisper(name,kind,id)
+-- Keep at most three incoming lines per recent contact in volatile memory.
+-- Never put incoming text into an editor, saved variables or diagnostics.
+local function rememberLine(self,row,old,message)
+    -- Keep reply addresses free of content even when another view holds a reference.
+    self.whisperPreview=self.whisperPreview or setmetatable({},{__mode='k'})
+    local lines=old and self.whisperPreview[old] or {}
+    self.whisperPreview[row]=lines
+    if issecretvalue and issecretvalue(message) or type(message)~='string' or #message>1024 or self:HasVoiceRecord(message) then return end
+    local text=message:gsub('|H[^|]*|h(.-)|h','%1'):gsub('|c%x%x%x%x%x%x%x%x',''):gsub('|r',''):gsub('[%c]',' ')
+    if text:find('|',1,true) or not text:find('%S') then return end
+    table.insert(lines,1,text)
+    lines[4]=nil
+end
+function CK:IncomingLines(route)
+    route=route and route:match('^([^|]+)')
+    if not route or route~=self:VoiceDestination() then return end
+    for _,v in ipairs(self.voiceRecentWhispers or {}) do
+        local lines=self.whisperPreview and self.whisperPreview[v]
+        if lines and #lines>0 then
+            if v.kind=='WHISPER' and whisperAddress(v.name) and route:lower()=='/w '..whisperAddress(v.name):lower()
+             or v.kind=='BN_WHISPER' and route=='/bnw '..v.id..'.'..v.generation then return lines end
+        end
+    end
+end
+function CK:RememberIncomingVoiceWhisper(name,kind,id,message)
+    local previous
     if kind=='BN_WHISPER' then
         local entry=self:RememberBNetRecipient(id);if not entry then return end
         local recent=self.voiceRecentWhispers or {}
-        for i=#recent,1,-1 do if recent[i].kind=='BN_WHISPER' and recent[i].id==id then table.remove(recent,i) end end
-        table.insert(recent,1,{name=entry.tag,kind='BN_WHISPER',id=id,generation=entry.generation})
+        for i=#recent,1,-1 do if recent[i].kind=='BN_WHISPER' and recent[i].id==id then
+            local old=table.remove(recent,i)
+            if old.generation==entry.generation then previous=old end
+        end end
+        local row={name=entry.tag,kind='BN_WHISPER',id=id,generation=entry.generation}
+        rememberLine(self,row,previous,message)
+        table.insert(recent,1,row)
         while #recent>12 do table.remove(recent) end
         self.voiceRecentWhispers=recent;return
     end
@@ -123,9 +264,11 @@ function CK:RememberIncomingVoiceWhisper(name,kind,id)
     if not address then return end
     local recent=self.voiceRecentWhispers or {}
     for i=#recent,1,-1 do
-        if recent[i].kind=='WHISPER' and whisperAddress(recent[i].name):lower()==address:lower() then table.remove(recent,i) end
+        if recent[i].kind=='WHISPER' and whisperAddress(recent[i].name):lower()==address:lower() then previous=table.remove(recent,i) end
     end
-    table.insert(recent,1,{name=name,kind='WHISPER'})
+    local row={name=name,kind='WHISPER'}
+    rememberLine(self,row,previous,message)
+    table.insert(recent,1,row)
     while #recent>12 do table.remove(recent) end
     self.voiceRecentWhispers=recent
 end
@@ -185,16 +328,27 @@ function CK:QuickTradeChannel()
     end
 end
 
-function CK:VoiceChannelNotice(message)
+function CK:VoiceChannelNotice(message,source)
     if not self.pttNotice then return end
+    local height=90
+    if source=='trade' then
+        local _,lines=message:gsub('\n','')
+        height=math.max(138,math.min(420,64+lines*28))
+    end
+    if self.noticeHeight~=height then self.pttNotice:SetHeight(height);self.noticeHeight=height end
     self.pttNotice.text:SetText(message)
     self.pttNotice:Show()
     self.pttNoticeToken=(self.pttNoticeToken or 0)+1
     local token=self.pttNoticeToken
+    -- A trade can change every keystroke. Replace its single deadline
+    -- instead of queuing delayed callbacks for obsolete coin amounts.
+    self.tradeHintUntil=nil
+    if source=='trade' then self.tradeHintUntil=GetTime()+8;return end
     C_Timer.After(3,function() if CK.pttNoticeToken==token then CK.pttNotice:Hide() end end)
 end
 
 function CK:CycleVoiceChannel(fromKeyboard)
+    if self:TradeActive() or self.TransferVisible and self:TransferVisible() then return end
     if self.voiceOptionsFrame and self.voiceOptionsFrame:IsShown() or self.optionsFrame and self.optionsFrame:IsShown() then return end
     if self.searchField or self.tvActionFailed or (GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()) then return end
     if self.open and not fromKeyboard and self:GetText():match('%S') then
@@ -208,6 +362,9 @@ function CK:CycleVoiceChannel(fromKeyboard)
     local trade=self:QuickTradeChannel()
     if trade then choices[#choices+1]={chatType='CHANNEL',target=trade,label='Trade (/'..trade..')'} end
     if IsInGroup() then choices[#choices+1]={chatType='PARTY',label='Party'} end
+    if LE_PARTY_CATEGORY_INSTANCE and IsInGroup(LE_PARTY_CATEGORY_INSTANCE) then
+        choices[#choices+1]={chatType='INSTANCE_CHAT',label='Instance group'}
+    end
     if IsInRaid() then choices[#choices+1]={chatType='RAID',label='Raid'} end
     if IsInGuild() then choices[#choices+1]={chatType='GUILD',label='Guild'} end
     for _,reply in ipairs(self:VoiceReplyChoices()) do choices[#choices+1]=reply end
@@ -240,7 +397,7 @@ function CK:VoiceDestination()
     if kind=='PARTY' and not IsInGroup() then return nil,'You are no longer in a party' end
     if (kind=='RAID' or kind=='RAID_WARNING') and not IsInRaid() then return nil,'You are no longer in a raid' end
     if (kind=='GUILD' or kind=='OFFICER') and not IsInGuild() then return nil,'No guild is available' end
-    if kind=='INSTANCE_CHAT' and not IsInGroup(LE_PARTY_CATEGORY_INSTANCE) then return nil,'No instance group is available' end
+    if kind=='INSTANCE_CHAT' and (not LE_PARTY_CATEGORY_INSTANCE or not IsInGroup(LE_PARTY_CATEGORY_INSTANCE)) then return nil,'No instance group is available' end
     if kind=='WHISPER' then
         local address=whisperAddress(target)
         if not address then return nil,'Select a whisper recipient first' end
@@ -266,7 +423,7 @@ function CK:VoiceDestination()
         return '/'..id, trade and 'Trade' or general==id and 'General' or 'Channel '..id
     end
     if not prefix[kind] then return nil,'This chat destination is not supported' end
-    return prefix[kind],kind
+    return prefix[kind],kind=='INSTANCE_CHAT' and 'Instance group' or kind
 end
 
 function CK:PTTReleaseFocus()
@@ -275,6 +432,7 @@ function CK:PTTReleaseFocus()
 end
 
 function CK:ShouldLeaveVoiceUIFocus()
+    if self:AuctionBindingBusy(true) then return false end
     local manager=GamepadMode and GamepadMode.FrameControlsManager
     if not manager or not manager.isUIFocused then return false end
     if manager.GetShownFrameCount and manager:GetShownFrameCount()>0 then return false end
@@ -284,10 +442,11 @@ function CK:ShouldLeaveVoiceUIFocus()
 end
 
 function CK:ReturnPTTToGame()
-    if self.searchField then return end
+    if self.searchField or self.tradeVoiceInterrupted or self:TradeActive() or self.StudioModal and self:StudioModal() then return end
     -- Read navigation state; the companion invokes the native TOGGLEUIFOCUS
     -- binding only when necessary. Never call protected navigation from Lua.
     local focus=GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
+    if issecretvalue and issecretvalue(focus) or focus and focus.IsForbidden and focus:IsForbidden() then return end
     if focus and focus~=self.pttBox then
         local name=focus.GetName and focus:GetName()
         if not name or not name:match('^ChatFrame%d+EditBox$') or focus:GetText()~='' then return end
@@ -315,6 +474,20 @@ function CK:DraftVoiceReady()
 end
 
 function CK:VoiceTransportDestination()
+    if self.tradeVoiceInterrupted or self:TradeActive() then
+        return nil,'Trade interrupted dictation. Hold push-to-talk again after closing Trade.'
+    end
+    if self.voiceSettingsInterrupted then
+        return nil,'Settings opened. Hold push-to-talk again.'
+    end
+    if self.auctionPaused and self:AuctionInputPaused() then
+        return nil,'Auction editing paused. Close the Auction House before dictating.'
+    end
+    -- A late delivery shortcut after AH close must not negotiate /say
+    -- (or a whisper). Only a fresh probe can authorize another route.
+    if self.auctionVoiceID and (not self.searchField or self.searchField.voiceID~=self.auctionVoiceID) then
+        return nil,'Auction field closed. Hold push-to-talk again.'
+    end
     if self.voiceDraft then
         if self:DraftVoiceReady() then return '/search '..self.voiceDraft.id,'PadChat draft' end
         return nil,'Draft or destination changed. Check your keyboard.'
@@ -329,14 +502,30 @@ function CK:VoiceTransportDestination()
         return nil,'The original text field changed'
     end
     local field=self.searchField
-    if not field then return self:VoiceDestination() end
+    if not field then
+        -- Mouse and controller focus can vanish before a voice request arrives.
+        -- An auction edit must never become an implicit send to the last channel.
+        if self.auctionOpen then
+            return nil,'Select an auction field in PadChat, or close the Auction House to chat.'
+        end
+        if self:AuctionReturning() or self.voiceChatVisit and self.voiceChatVisit~=(self.auctionVisit or 0) then
+            return nil,'Auction window changed. Hold push-to-talk again.'
+        end
+        return self:VoiceDestination()
+    end
     if self.tool or self.model.pos~=field.voicePos or self.model.anchor~=field.voiceAnchor or not field.voiceID or not self:SearchFieldReady() or self:GetText()~=field.voiceDraft then
         return nil,'Search changed. Hold push-to-talk again.'
     end
-    return '/search '..field.voiceID,(field.number or field.kind) and field.label or field.label..' search'
+    return '/search '..field.voiceID,field.recipeEdit and 'Recipe filter' or (field.number or field.kind) and field.label or field.label..' search'
 end
 
 function CK:PreparePTT(invite)
+    if self:TradeActive() or self.tradeVoiceInterrupted or self:AuctionReturning() or self.StudioModal and self:StudioModal() then
+        -- Invalidate the previous READY marker without showing an EditBox
+        -- or changing the native field's keyboard focus.
+        if self.pttBox and not self.pttBox:IsShown() then self.pttBox:SetText('') end
+        return
+    end
     if invite then
         self:VoiceChannelNotice('Use Invite on the PadChat keyboard. Choose a player and confirm with Send.')
         return
@@ -363,7 +552,9 @@ function CK:PreparePTT(invite)
     local marker
     -- Pipes start WoW formatting escapes: "|Reply" loses its separator as |R.
     -- Version 2 uses semicolons, which are forbidden in whisper addresses.
-    if cmd then marker='CKPTT_READY2:'..tostring(GetTime())..';'..cmd..';'..label
+    if cmd then
+        if not cmd:match('^/search ') then self.voiceChatVisit=self.auctionVisit or 0 end
+        marker='CKPTT_READY2:'..tostring(GetTime())..';'..cmd..';'..label
     else self.deliveryStatus=label;marker='CKPTT_DENIED:'..tostring(GetTime())..'|'..label end
     self.pttBox:Show()
     self.pttBox:SetText(marker)
@@ -380,20 +571,102 @@ function CK:TradeActive()
  return self.tradeOpen or frame and (frame.IsForbidden and frame:IsForbidden()
   or frame.IsVisible and frame:IsVisible() or not frame.IsVisible and frame.IsShown and frame:IsShown())
 end
--- Native navigation may hide the panel before it finishes releasing its
--- input group. Keep existing shortcuts, and delay only background rebinds.
-function CK:AuctionBindingBusy(physicalPress)
- if self.auctionOpen then return true end
+-- The frame can disappear before Forever finishes removing the navigation
+-- group. Check both snapshots without invoking the native controller manager.
+local function gameplayPending()
+ local m=GamepadSharedUtility and GamepadSharedUtility.InputBindingManager
+ if not m then return false end
+ local core,stack=m.currentCoreBindingActive,m.bindingSetStack
+ if issecretvalue and (issecretvalue(core) or issecretvalue(stack)) then return true end
+ if core==false then return true end
+ if type(stack)~='table' then return false end
+ if core==nil and next(stack)==nil then return false end
+ if not core then return true end
+ for i=1,32 do
+  local entry=stack[i]
+  if issecretvalue and issecretvalue(entry) then return true end
+  if not entry then return false end
+  if type(entry)~='table' then return true end
+  local treated=entry.treatBindsAsCore
+  if issecretvalue and issecretvalue(treated) or not treated then return true end
+ end
+ return true
+end
+function CK:GameplayBindingsPending()
+ local ok,busy=pcall(gameplayPending)
+ return not ok or busy
+end
+local function auctionVisible()
  local frame=AuctionHouseFrame
- if frame and (frame.IsForbidden and frame:IsForbidden() or frame.IsVisible and frame:IsVisible()) then return true end
+ if issecretvalue and issecretvalue(frame) then return true end
+ if not frame then return false end
+ if frame.IsForbidden and frame:IsForbidden() then return true end
+ if frame.IsVisible then return frame:IsVisible() end
+ return frame.IsShown and frame:IsShown()
+end
+-- Background binding maintenance must also wait when WoW changes panels
+-- without a fresh auction or trade event (Inspect, quests, popups, etc.).
+-- A deliberate shortcut remains available. Never call a native focus setter.
+local function panelOwnsInput(p)
+ local mgr=GamepadMode and GamepadMode.FrameControlsManager
+ return p.addonNav or mgr and mgr.isUIFocused or SmartNavigation and SmartNavigation.bindingActive
+  or p:GameplayBindingsPending()
+end
+function CK:AuctionBindingBusy(physicalPress)
+ if not physicalPress and self.bindingStartupComplete then
+  local ok,busy=pcall(panelOwnsInput,self)
+  if not ok or issecretvalue and issecretvalue(busy) or busy then return true end
+ end
+ if self.auctionOpen or auctionVisible() then return true end
+ -- After CLOSED the trade or its confirmation can still own navigation.
+ -- Do not refresh overrides on an early core flag or an early empty stack.
+ if self.tradeReturning then
+  local mgr=GamepadMode and GamepadMode.FrameControlsManager
+  if self:TradeActive() or mgr and mgr.isUIFocused or SmartNavigation and SmartNavigation.bindingActive
+   or self:GameplayBindingsPending() or self.TransferVisible and self:TransferVisible() then return true end
+  if not physicalPress then self.tradeReturning=nil end
+ end
+ -- A modal may still own input after the manager has reported core.
+ if self.StudioModal and self:StudioModal() then return true end
  -- Keep the existing physical chord responsive as soon as the native
  -- gameplay binding group is active. The delay is for background writes.
- if not physicalPress and self.auctionSettleUntil then
+ if self.auctionSettleUntil then
   local mgr=GamepadMode and GamepadMode.FrameControlsManager
-  if GetTime()<self.auctionSettleUntil or mgr and mgr.isUIFocused then return true end
-  self.auctionSettleUntil=nil
+  if (not physicalPress and GetTime()<self.auctionSettleUntil) or mgr and mgr.isUIFocused then return true end
+  -- OnHide clears the selected panel before DeactivateBinding releases
+  -- navigation. Neither an empty panel nor an empty stack is enough.
+  local nav=SmartNavigation
+  if nav and nav.bindingActive then
+   local info=nav.activeInfo
+   if not info or not info.frame or info.frame==AuctionHouseFrame then return true end
+  end
+  if self:GameplayBindingsPending() then return true end
+  if not physicalPress then self.auctionSettleUntil=nil end
  end
  return false
+end
+-- A shortcut can outrun the background refresh. If the auction frame is
+-- already gone but the native binding group is still releasing, wait.
+-- Another visible panel can legitimately keep UI focus after auction close.
+local function differentPanel()
+ local mgr=GamepadMode and GamepadMode.FrameControlsManager
+ local f=mgr and mgr.isUIFocused and mgr.focusedFrame
+ if issecretvalue and issecretvalue(f) or not f or f==AuctionHouseFrame then return false end
+ local info=SmartNavigation and SmartNavigation.bindingActive~=false and SmartNavigation.activeInfo
+ if info and info.frame and info.frame~=f then return false end
+ return f.IsVisible and not (f.IsForbidden and f:IsForbidden()) and f:IsVisible()
+end
+function CK:AuctionReturning()
+ if self.auctionOpen then
+  -- HIDE and CLOSED are distinct. A hidden visit owns no new editor.
+  local a=AuctionHouseFrame
+  if issecretvalue and issecretvalue(a) or not a or a.IsForbidden and a:IsForbidden() then return true end
+  return (a.IsVisible or a.IsShown) and not auctionVisible() or false
+ end
+ if auctionVisible() then return true end
+ if not self.auctionSettleUntil or not self:AuctionBindingBusy(true) then return false end
+ local ok,other=pcall(differentPanel)
+ return not ok or not other
 end
 function CK:DeferTradeBindings()
  if self:TradeActive() or self:AuctionBindingBusy() then self.tradeBindingPending=true;return true end
@@ -457,7 +730,18 @@ function CK:InitPTT()
     local noop=CK.NewFrame('Button','PadChatPTTNoop')
     noop:RegisterForClicks('AnyDown','AnyUp')
     local cycle=CK.NewFrame('Button','PadChatPTTCycle')
-    cycle:RegisterForClicks('AnyUp');cycle:SetScript('OnClick',function() if not CK.db or not CK.db.bindings.separateChannel then CK:CycleVoiceChannel() end end)
+    -- Reuse the helper's short tap. Do not claim a native controller binding.
+    cycle:RegisterForClicks('AnyUp');cycle:SetScript('OnClick',function()
+        if CK.db and CK.db.bindings.separateChannel then return end
+        if not CK.open then CK:CycleVoiceChannel();return end
+        if InCombatLockdown() or CK.tvActionFailed or CK.tool or CK.topKey or CK.order
+            or CK.voiceCapture or CK.voiceDraft or CK.voiceField or CK.directVoiceToken or CK.voiceProbeToken
+            or CK.invitePicking or CK.inviteReady or CK:TradeActive() or CK:StudioModal()
+            or GetCurrentKeyBoardFocus() then return end
+        if CK.searchField then
+            if CK.searchField.market and CK.browseKeys then CK:AuctionWheel() end
+        elseif CK:StudioReady() then CK:Wheel() end
+    end)
     local exit=CK.NewFrame('Button','PadChatPTTExit')
     exit:RegisterForClicks('AnyUp');exit:SetScript('OnClick',function() CK:ReturnPTTToGame() end)
     local invite=CK.NewFrame('Button','PadChatPTTInvite')
@@ -481,10 +765,10 @@ function CK:InitPTT()
     owner:RegisterEvent('PLAYER_ENTERING_WORLD');owner:RegisterEvent('PLAYER_REGEN_ENABLED')
     owner:RegisterEvent('CHAT_MSG_WHISPER');owner:RegisterEvent('CHAT_MSG_BN_WHISPER');owner:RegisterEvent('CHAT_MSG_BN_WHISPER_INFORM')
     owner:SetScript('OnEvent',function(_,event,message,sender,...)
-        if event=='CHAT_MSG_WHISPER' then CK:RememberIncomingVoiceWhisper(sender)
+        if event=='CHAT_MSG_WHISPER' then CK:RememberIncomingVoiceWhisper(sender,nil,nil,message)
         elseif event=='CHAT_MSG_BN_WHISPER' or event=='CHAT_MSG_BN_WHISPER_INFORM' then
             local id=select(11,...)
-            if event=='CHAT_MSG_BN_WHISPER' then CK:RememberIncomingVoiceWhisper(sender,'BN_WHISPER',id)
+            if event=='CHAT_MSG_BN_WHISPER' then CK:RememberIncomingVoiceWhisper(sender,'BN_WHISPER',id,message)
             else CK:RememberVoiceChannel('BN_WHISPER',id) end
         else C_Timer.After(.1,bind) end
     end)
@@ -514,6 +798,17 @@ function CK:WatchVoiceSearchBox(box)
  if self.StudioModal and self:StudioModal() then return end
  if voiceSearchBoxes[box] or InCombatLockdown() or not box.HookScript then return end
  box:HookScript('OnKeyDown',function(field,key)
+  -- Native chat can consume the configured function key. Only a live
+  -- whisper may use this fallback. Ordinary typing must stay in WoW.
+  if type(key)=='string' and key:match('^F%d+$') and CK.db and CK.db.bindings
+   and not CK.open and not CK.voiceCapture and not CK.conflictingAddon and not CK.tvActionFailed
+   and not InCombatLockdown() and GetCurrentKeyBoardFocus()==field and CK:IsWhisperEditor(field) then
+   local binding=(IsControlKeyDown() and 'CTRL-' or '')..(IsShiftKeyDown() and 'SHIFT-' or '')..(IsAltKeyDown() and 'ALT-' or '')..key
+   if binding==CK.db.bindings.keyboard and CK:ValidActionKey(binding) and CK:CanDictateToField(field) then
+    PadChat_Toggle()
+    return
+   end
+  end
   if (key=='F2' or key=='F10') and IsControlKeyDown() and IsShiftKeyDown() and not IsAltKeyDown()
    and GetCurrentKeyBoardFocus()==field and not InCombatLockdown()
    and not CK.conflictingAddon and not CK.voiceCapture then
@@ -544,7 +839,7 @@ function CK:SpeechHintProfile(label)
  if field and field.number then return 'Number' end
  if self.searchField then
   local name=self.searchField.label
-  if name=='Auction House' or name=='Professions' or name=='Bags' or name=='Recipe search' or name=='Bank search' then return 'Trade' end
+  if self.searchField.kind=='auctionFilter' or name=='Auction House' or name=='Professions' or name=='Bags' or name=='Recipe search' or name=='Bank search' then return 'Trade' end
   return 'Manual'
  end
  if self.voiceField and not self.voiceField.whisperKind then
@@ -563,8 +858,36 @@ function CK:SpeechHintProfile(label)
  return 'General'
 end
 function CK:PrepareVoiceProbe()
+ local trade=self.tradeGeneration
+ if self:TradeActive() then
+  self.tradeVoiceInterrupted=true
+  self:VoiceChannelNotice('Enter gold in WoW. Dictation resumes after you close Trade.')
+  return
+ end
+ if self:AuctionReturning() then
+  self.auctionVoiceID='returning'
+  self:VoiceChannelNotice('Wait for the Auction House to close, then hold push-to-talk again.')
+  return
+ end
+ if self.auctionPaused and self:AuctionInputPaused() then
+  -- Fence delayed release after closing the house until the next fresh probe.
+  self.auctionVoiceID='paused'
+  self:VoiceChannelNotice('Auction editing paused. Close the Auction House before dictating.')
+  return
+ end
  local blocked=self:BridgeBlocked()
  if blocked then self:VoiceChannelNotice(blocked..' is in use. Check Help > Voice diagnostics.');return end
+ local square=self.RecipeSquareHeld and self:RecipeSquareHeld()
+ -- A fresh helper probe in Recipes targets the local filter, even with
+ -- controller focus on a recipe. Never fall through to chat on a failed handoff.
+ if self.recipePanel and self:RecipeInputActive() then
+  if self.voiceRecoveryRequested or self.testingButtons or self.voiceField or self.voiceDraft then return end
+  local t,field=self.tool,self.searchField
+  if self.recipeCue then self.recipeCue:Hide() end
+  self:EditRecipeFilter(t)
+  if not self.open or self.searchField~=field or not field.recipeEdit or field.recipeEdit.tool~=t
+   or self.tool or not self:SearchFieldReady() then return end
+ end
  if self.tool or self.StudioModal and self:StudioModal() then return end
  local focus=GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
  if self.AdjustingNumber then
@@ -580,15 +903,22 @@ function CK:PrepareVoiceProbe()
   and self.voiceProbeDeadline and GetTime()<=self.voiceProbeDeadline then return end
  local fieldStarted=false
  local mail=not self.open and not self.voiceCapture and not (self.optionsFrame and self.optionsFrame:IsShown())
-  and self.HighlightedRecipient and (focus and focus==self:MailBox() and focus or not focus and self:HighlightedRecipient())
+  and not self.auctionOpen and self.HighlightedField and self:MailBox() and (focus and focus==self:MailBox() and focus or not focus and self:HighlightedField())
+ if mail and mail~=SendMailSubjectEditBox and mail~=SendMailBodyEditBox and mail~=self:MailBox() then mail=nil end
  if mail then
   self:Open(mail)
   if not self.searchField or self.searchField.box~=mail then return end
-  self.searchField.directRecipient=self.searchField.original==''
+  self.searchField.directRecipient=self.searchField.kind=='recipient' and self.searchField.original==''
   focus=GetCurrentKeyBoardFocus()
  end
  local number=focus and self.NumberField and self:NumberField(focus)
- if self.CanDictateToField and self:CanDictateToField(focus) and not self:FindSearchField(focus) and not (number and number.money)
+ -- Keep the original caret-preserving direct voice path on Auctionator.
+ local direct=self.CanDictateToField and self:CanDictateToField(focus)
+ if direct and self.FindSearchField then
+  local known,_,_,fieldKind=self:FindSearchField(focus)
+  direct=not known or fieldKind=='auctionFilter'
+ end
+ if direct and not (number and number.money)
   and not self.voiceCapture and not self.tvActionFailed and not self:IsOpen() then
   self:AbortDirectVoice()
   self:WatchVoiceSearchBox(focus)
@@ -603,10 +933,21 @@ function CK:PrepareVoiceProbe()
   if not self.searchField or self.searchField.box~=requestedField then return end
   focus=GetCurrentKeyBoardFocus()
  end
- if focus and focus~=self.pttBox or self.voiceCapture then
+ local field=self.open and self.searchField
+ local editingAuction=field and field.focusedAuction and focus==field.box
+  and not self.tool and not self.tvActionFailed and self:SearchFieldReady()
+ if (focus and focus~=self.pttBox and not editingAuction) or self.voiceCapture then
   self.voiceCheckDeadline=nil
   if self.voiceInfo then self.voiceInfo:SetText(self.voiceCapture and 'Finish or cancel binding capture before testing voice. No microphone test started.' or 'A text box has focus. Close chat/search or finish editing WoW words, then test again. Your text was left untouched; no microphone test started.') end
   return
+ end
+ -- Snapshot the visible insertion point before recording a draft. Never
+ -- continue into a different field or chat if the editor changed.
+ if self.topKey=='cursor' then
+  if self.voiceRecoveryRequested or self.testingButtons or self.tvActionFailed or self.voiceField
+   or self.tool or not self:PlaceCaret() then return end
+  self:Refresh()
+  if not self.open or self.searchField~=field then return end
  end
  -- A fresh probe supersedes an abandoned handoff, never an ordinary draft.
  if not fieldStarted and self.AbortDirectVoice then self:AbortDirectVoice() end
@@ -618,20 +959,41 @@ function CK:PrepareVoiceProbe()
   if not InCombatLockdown() and not focus then self:Open() end
   if not self.open or self.searchField then mode='NORMAL';self.voiceProbeDenied=true end
  end
+ -- Opening an editor or releasing old focus can synchronously run a
+ -- complete trade. Do not clear the interruption from that older probe.
+ if trade~=self.tradeGeneration or self:TradeActive() or self.TransferVisible and self:TransferVisible() then
+  if self.voiceField then self.voiceField.cancelled=true end
+  self:AbortDirectVoice()
+  return
+ end
+ self.auctionVoiceID=nil
+ self.tradeVoiceInterrupted=nil
+ self.voiceSettingsInterrupted=nil
+ -- A new probe is the only point where a different visit may authorize chat.
+ self.voiceChatVisit=self.auctionVisit or 0
  if self.searchField and self:SearchFieldReady() then
   self.searchSequence=(self.searchSequence or 0)+1
   self.searchField.directID=self.searchField.directRecipient and self.searchSequence or nil
   self.searchField.directRecipient=nil
+  if self.searchField.auction and self.TraceAuctionField then self:TraceAuctionField('voice-probe') end
   self.searchField.voiceID=self.searchSequence
+  if self.searchField.auctionVisit then self.auctionVoiceID=self.searchSequence end
   self.searchField.voiceDraft=self:GetText()
   self.searchField.voicePos=self.model.pos;self.searchField.voiceAnchor=self.model.anchor
  elseif mode=='NORMAL' and self.open and not self.searchField and not self.voiceField and not self.voiceRecoveryRequested then
   self.searchSequence=(self.searchSequence or 0)+1
   local command=self:VoiceDestination()
-  self.voiceDraft={id=self.searchSequence,model=self.model,before=self:GetText(),pos=self.model.pos,anchor=self.model.anchor,
+  self.voiceDraft={id=self.searchSequence,model=self.model,fix=self.model.fix~=nil,before=self:GetText(),pos=self.model.pos,anchor=self.model.anchor,
    command=command,identity=self:ChannelIdentity(command),expires=GetTime()+120}
  end
  local cmd,label=self:VoiceTransportDestination()
+ if not cmd and self.auctionOpen and not field and not self.voiceField and not self.voiceDraft
+  and mode=='NORMAL' and not self.voiceRecoveryRequested and not self.testingButtons and not self.tvActionFailed then
+  self.voiceProbeDenied=nil;self.voiceProbeToken=nil;self.voiceProbeDeadline=nil
+  self.auctionVoiceID='no-field'
+  self.deliveryStatus=label;self:VoiceChannelNotice(label)
+  return
+ end
  if self.voiceProbeDenied then cmd=nil;label='Draft unavailable. Open PadChat outside combat.';self.voiceProbeDenied=nil end
  if self.voiceRecoveryRequested then mode='RECOVER' end
  if self.testingButtons then
@@ -650,6 +1012,9 @@ function CK:PrepareVoiceProbe()
   end
  end
  local function wire(value) return ((value or ''):gsub('[^A-Za-z0-9 ._%-]',function(c) return string.format('%%%02X',c:byte()) end)) end
+ if square and mode=='NORMAL' and self.searchField and self.searchField.recipeEdit and cmd and cmd:match('^/search %d+$') then
+  label='Recipe filter (Square)'
+ end
  self.voiceProbeMarker='PCVQ2;'..self.voiceProbeToken..';'..mode..';'..wire(cmd)..';'..wire(label)
  self.pttBox:SetText(self.voiceProbeMarker)
  self.pttBox:Show();self.pttBox:SetFocus();self.pttBox:HighlightText()
@@ -661,6 +1026,7 @@ function CK:ReadVoiceStatus(value)
   if recoveryToken~=self.voiceProbeToken or not self.voiceProbeDeadline or GetTime()>self.voiceProbeDeadline or not self.voiceRecoveryRequested then return end
   local words=encoded:gsub('%%(%x%x)',function(hex) return string.char(tonumber(hex,16)) end)
   if #words>600 or words:find('[%c|]') then return end
+  self.helperContact=GetTime()
   self.voiceProbeToken=nil;self.voiceProbeDeadline=nil;self.voiceRecoveryRequested=nil;self:PTTReleaseFocus()
   if self.VoiceRecoveryRetrieved then self:VoiceRecoveryRetrieved(words,uncertain=='1') end
   return
@@ -674,6 +1040,8 @@ function CK:ReadVoiceStatus(value)
   self.helperBuild=words:match('^helper%-(%d+%.%d+%.%d+%-beta%.%d+)$') or 'legacy / unknown'
   if words:match('^helper%-') then words='' end
  end
+ self.helperContact=GetTime();self.helperState=state
+ if state=='test' then self.lastTestAt=GetTime() end
  self.voiceCompanionStatus='Last check: companion '..state..' | Last reported mic level: '..math.min(100,tonumber(level))..'%'
  if words~='' then self.voiceCompanionStatus=self.voiceCompanionStatus..'\nTest recognised: '..words..' (nothing sent)' end
  if self.voiceInfo then self.voiceInfo:SetText(self.voiceCompanionStatus) end
