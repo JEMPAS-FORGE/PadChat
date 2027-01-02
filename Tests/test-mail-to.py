@@ -22,15 +22,18 @@ P:ApplyOpenBindings();assert(bindings['SHIFT-PADBACK'].name=='PadChatOpenTouch' 
 P:PollOpeningChord(.04)
 local hit=widgets.PadChatOpenTouch.scripts.OnClick
 hit(nil,'LeftButton',false);assert(not P.open)
-hit(nil,'LeftButton',true);assert(P.open)
-pad.buttons[2]=true;P:PollOpeningChord(.04);assert(P.open)
-pad.buttons[2]=false;P:PollOpeningChord(.04);P:Close()
+hit(nil,'LeftButton',true);assert(not P.open and P.wheelHold.tapWheel)
+pad.buttons[2]=true;P:PollOpeningChord(.04);assert(not P.open)
+pad.buttons[2]=false;P:PollOpeningChord(.04);assert(P.tool.items.chatWheel);P:Close()
 pad.buttons[1]=false;hit(nil,'LeftButton',true);assert(not P.open)
 C_GamePad=nil
 P:SetText('keep chat');b=recipient('');b:SetFocus();P:Open()
 assert(P.searchField.kind=='recipient' and P.model.rows[5][5].label=='Set To')
 assert(P.keys[5][5].text:GetText()=='Set To' and not P.keys[5][5].shortcut and P.hint2:GetText():find('  Set To|r',1,true))
 P.model.row=2;P.model.col=1;P:Act('select');assert(P:GetText()=='q')
+P.model.row=1;P.model.col=3;P:Act('select')
+assert(P:GetText()=='q-' and b.text=='' and P.model.row==2 and P.model.col==1)
+P:Act('shift');P:Act('select');assert(P:GetText()=='q-Q' and b.text=='')
 P:SetText('Écho-Realm');P:PrepareSend();assert(not P.justSent and not P:BuildMacroText())
 P.model.row=5;P.model.col=5;P:Act('select')
 assert(b.text=='Écho-Realm' and not P.open and P:GetText()=='keep chat')
@@ -39,6 +42,14 @@ P.model.row=5;P.model.col=6;P:Refresh()
 assert(P.model.col==6 and P.model.rows[5][6].action=='edit')
 P.model.row=5;P.model.col=4;P:Act('select')
 assert(P.searchField.box==b);P:SetText('Other');P:Act('close');assert(b.text=='Écho-Realm')
+for _,name in ipairs({'Islà','Árie-Anvil','Válor-Štorm','Łódź','天使'}) do
+ b=recipient('');b:SetFocus();P:Open()
+ assert(P:RecipientDraft(' '..name..'. ') and P:GetText()==name and b.text=='')
+ assert(not P:RecipientDraft('K'..string.char(194,160)..'a') and P:GetText()==name)
+ P.model.row=5;P.model.col=5;P:Act('select')
+ assert(b.text==name and not P.open and P:GetText()=='keep chat')
+ assert(P.recentPost[1]==name)
+end
 b=recipient('');b:SetFocus();P:Open()
 C_FriendList={GetNumFriends=function() return 1 end,GetFriendInfoByIndex=function() return {name='Friend-Realm',connected=false} end}
 -- The existing Names key still stages a name for further editing.

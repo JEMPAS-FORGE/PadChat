@@ -24,10 +24,11 @@ function P:OpenRecipient()
 end
 local function validName(s)
  -- WoW validates delivery. Preserve accents, realm suffixes and regional surnames.
- return s~='' and not s:find('[%c|/#;]') and not s:find('[.,!?]') and not s:find('%s%s')
+ return P.PlayerText(s,100) and not s:find('[/#;.,!?]') and not s:find('  ',1,true)
 end
 function P:RecipientDraft(body)
- local text=body:match('^%s*(.-)%s*$'):gsub('[.,!?]+$',''):gsub('%s*%-%s*','-')
+ if issecretvalue and issecretvalue(body) or type(body)~='string' then return false end
+ local text=body:match('^ *(.-) *$'):gsub('[.,!?]+$',''):gsub(' *%- *','-')
  if not validName(text) or not self.model:Accepts(text) then
   self:VoiceChannelNotice('Say a character name or choose Names. Nothing was sent.');return false
  end
@@ -39,7 +40,8 @@ function P:RecipientDraft(body)
 end
 function P:SetRecipient(field,text)
  if not self:SearchFieldReady() or self.searchField~=field or self.tvActionFailed then return false end
- text=text:match('^%s*(.-)%s*$')
+ if issecretvalue and issecretvalue(text) or type(text)~='string' then return false end
+ text=text:match('^ *(.-) *$')
  if not validName(text) then
   self:VoiceChannelNotice('Enter a character name, or choose Names.');return false
  end
@@ -50,6 +52,7 @@ function P:SetRecipient(field,text)
  if self.tvActionFailed or not actual or issecretvalue and issecretvalue(actual) or actual~=text then
   self:VoiceChannelNotice('Could not verify To. Check the name in WoW before sending.');return false
  end
+ if self.NoteMailAddress then self:NoteMailAddress(text) end
  self:Close()
  self:VoiceChannelNotice('To filled. Check the recipient before sending in WoW.')
  return true
@@ -66,8 +69,7 @@ local function rosterCount(fn,...)
  return type(n)=='number' and n>=1 and n<=2000 and math.floor(n) or 0
 end
 local function mailText(s)
- return not (issecretvalue and issecretvalue(s)) and type(s)=='string' and validName(s)
-  and not s:match('^%s') and not s:match('%s$') and s or nil
+ return validName(s) and not s:match('^ ') and not s:match(' $') and s or nil
 end
 local function gameAddress(g)
  if not g or g.isAppearOffline or g.isOnline==false then return nil,'Character offline' end
@@ -84,8 +86,8 @@ local function gameAddress(g)
  -- If only a name is available, let the player check the realm and edit
  -- the draft. Never silently assume it is a same-realm address.
  if not realm then return name,nil,true end
- realm=realm:gsub('%s','')
- local here=rosterValue(GetNormalizedRealmName) or (rosterValue(GetRealmName) or ''):gsub('%s','')
+ realm=realm:gsub(' ','')
+ local here=rosterValue(GetNormalizedRealmName) or (rosterValue(GetRealmName) or ''):gsub(' ','')
  if realm~=here then name=name..'-'..realm end
  return name,nil,check
 end
@@ -94,7 +96,7 @@ local function mailRoster(p)
  local function add(name,tag,check)
   name=mailText(name)
   if not name or not p.model:Accepts(name) then return false end
-  local key=name:lower()
+  local key=P.Normalize(name)
   local row=seen[key]
   if not row then
    row={name=name,review=check};rows[#rows+1]=row;seen[key]=row
@@ -143,7 +145,7 @@ local function mailRoster(p)
  if C_BattleNet then for i=1,rosterCount(BNGetNumFriends) do pcall(account,i) end end
  table.sort(rows,function(a,b)
   if a.unavailable~=b.unavailable then return not a.unavailable end
-  return a.label:lower()<b.label:lower()
+  return P.Normalize(a.label)<P.Normalize(b.label)
  end)
  return rows
 end

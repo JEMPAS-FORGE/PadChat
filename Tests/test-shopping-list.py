@@ -20,6 +20,37 @@ local function help()
 end
 """
 cases={
+ 'mouse only plan list and sources':"""
+ market();spoke(-1,-1,'Recipes');P:NoteInput(false);P:RefreshInputHints()
+ local p=P.recipePanel
+ local function click(b)
+  assert(b:IsShown())
+  if b.scripts.OnMouseDown then b.scripts.OnMouseDown(b,'LeftButton') end
+  b.scripts.OnClick(b,'LeftButton')
+ end
+ assert(p.shopping.text.text=='Shopping List' and p.filter.point[2]+p.filter.w<p.shopping.point[2])
+ assert(p.shopping.point[2]+p.shopping.w<=740 and not p.prices:IsShown())
+ click(p.quantity);assert(not p.shopping:IsShown() and p.tabs[2].text.text=='Save plan')
+ for i=1,5 do click(p.tabs[4]) end
+ click(p.tabs[2]);assert(P.tool.book.right)
+ click(p.shopping);assert(P.tool.auction=='ahList' and P.tool.planCount==1 and P.tool.items[1].missing==4)
+ local h=P.toolHeader
+ assert(h.actions[1].text.text=='Recipes' and h.actions[3].text.text=='Used by')
+ click(h.actions[3]);assert(P.tool.auction=='ahUses')
+ click(h.actions[1]);assert(P.tool.auction=='ahList')
+ local row=P.toolButtons[1]
+ row.scripts.OnMouseDown(row,'RightButton');row.scripts.OnClick(row,'RightButton')
+ assert(P.tool.auction=='ahUses');click(h.actions[1])
+ click(h.shopping[2]);assert(P.searchField.planRecipes);click(P.toolButtons[1]);assert(P.tool.book.edit==6)
+ click(p.tabs[3]);assert(P.searchField.planRecipes)
+ click(h.actions[1]);assert(P.tool.book and p.shopping:IsShown())
+ """,
+ 'controller list entry':"""
+ market();spoke(-1,-1,'Recipes');hit('PADDUP');hit('PADDUP');hit('PADDLEFT')
+ assert(P.topKey=='shopping');hit('PAD1')
+ assert(P.tool.auction=='ahList' and not P.searchField.planRecipes)
+ hit('PAD1');assert(P.tool.book)
+ """,
  'recipe finder':"""market();P:SetText('p');P.model.row=1;P.model.col=2;P:Refresh()
  hit('PAD1');assert(P.tool.auction=='ahFind' and P.tool.items[1].spell)
  local id=P.tool.items[1].spell;hit('PADFORWARD');assert(not P.tool.book)
@@ -44,9 +75,11 @@ cases={
  'mouse tabs':"""planSix();local tabs=P.toolHeader.shopping
  assert(tabs[1].text.text=='Missing Materials' and tabs[2].text.text=='Planned Crafts')
  assert(tabs[1].w<tabs[2].point[2] and tabs[2].point[2]+tabs[2].w<P.toolHeader.middle.point[2])
- tabs[2].scripts.OnClick(tabs[2]);assert(P.searchField.planRecipes)
- tabs[1].scripts.OnClick(tabs[1]);assert(not P.searchField.planRecipes)
- hit('PAD2');tabs[2].scripts.OnClick(tabs[2]);assert(not P.tool)""",
+ local function click(b) b.scripts.OnMouseDown(b,'LeftButton');b.scripts.OnClick(b,'LeftButton') end
+ click(tabs[2]);assert(P.searchField.planRecipes)
+ assert(P.marketSummary.source.text:find('Save 0'))
+ click(tabs[1]);assert(not P.searchField.planRecipes)
+ hit('PAD2');local wheel=P.tool;tabs[2].scripts.OnClick(tabs[2]);assert(P.tool==wheel and wheel.auctionWheel and not P.searchField.planRecipes)""",
  'controller tabs':"""planSix();hit('PADDUP');hit('PADDRIGHT');assert(P.topKey=='crafts')
  hit('PADFORWARD');assert(P.topKey=='crafts' and not P.searchField.planRecipes)
  hit('PAD1');assert(P.searchField.planRecipes and not P.topKey)

@@ -21,7 +21,7 @@ local function save(n)
 end
 local panel=P.recipePanel
 assert(panel.plan:IsShown())
-panel.plan.scripts.OnClick(panel.plan)
+panel.plan.scripts.OnMouseDown(panel.plan,'LeftButton');panel.plan.scripts.OnClick(panel.plan,'LeftButton')
 assert(not panel.plan:IsShown() and P.tool.book.edit==1)
 key('PADRTRIGGER');assert(P.tool.book.edit==11)
 key('PADLTRIGGER');assert(P.tool.book.edit==1)

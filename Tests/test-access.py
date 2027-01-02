@@ -76,7 +76,8 @@ P.voiceLastChannel=saved
 insert('test-auction-navigation.py',"assert(P.searchField and P.model.auction and P.model.rows[1][1].label=='Auction wheel')",r"""
 P:RememberAuctionSearch('Silver Ore')
 P:SetText('si');P:Refresh()
-assert(P.model.rows[5][8].action=='ahComplete' and P.keyboardHint.text:find('Silver Ore'))
+assert(P.model.rows[5][8].action=='ahComplete' and P.auctionPick:IsShown())
+assert(P.auctionPick.text:GetText()=='Silver Ore' and P.keyboardHint.text:find('Matches'))
 local x,w=P.model:KeyGeometry(5,8);assert(x+w/2<=761)
 P.model.row=5;P.model.col=8;P:Act('select')
 assert(P:GetText()=='Silver Ore' and b.text=='' and not P.model.completion)

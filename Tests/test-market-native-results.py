@@ -19,7 +19,7 @@ end
 """
 cases={
  'Market results shortcut':"reopen();P.model.row=1;P.model.col=1;hit('PAD1');hit('PADRSHOULDER');assert(P.tool and P.tool.viewListing and not P.tool.empty);back()",
- 'shoulder':"reopen();results();hit('PADDDOWN');assert(P.tool.index==2);hit('PAD1');assert(selected==12)",
+ 'shoulder':"reopen();results();hit('PADDDOWN');assert(P.tool.index==2);hit('PAD1');assert(not selected and P.open and P.searchField.market and P.searchField.job.id==12 and #queries==1 and not P.order)",
  'from results':"arrived();openResults();hit('PADDLEFT');results();back()",
  'refresh':"reopen();results();hit('PAD4');back()",
  'sort':"reopen();results();hit('PAD3');back()",
@@ -32,7 +32,7 @@ cases={
  'close mid press':"reopen();results();edge('PAD1','Down');visit('CLOSED');edge('PAD1','Up');assert(not selected and not P.open)",
 }
 for name,case in cases.items():
- script=g['g']['env']['prefix']+setup+case+'\nassert(#queries==0 and b.text=="ore" and attempts==0 and #sent==initial and #deliveries==0)\n""")'
+ script=g['g']['env']['prefix']+setup+case+f'\nassert(#queries=={1 if name=="shoulder" else 0} and b.text=="ore" and attempts==0 and #sent==initial and #deliveries==0)\n""")'
  try:exec(compile(script,str(src),'exec'),{'__file__':str(src)})
  except Exception:
   print("Failed",name)

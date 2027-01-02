@@ -71,14 +71,23 @@ function GetMouseFoci() return {hovered} end
 P:PollBagLink();assert(not P.bagCover)
 shift=true;P:PollBagLink()
 local b=P.bagCover;assert(b and b:IsShown())
-b.scripts.OnClick(b);assert(P:BuildMacroText()=='/s Selling '..axe)
+local function press() b.scripts.OnMouseDown(b,'LeftButton') end
+local function release() b.scripts.OnClick(b,'LeftButton') end
+release();assert(not P.bagLinks)
+press();items[2]=ore;P:PollBagLink();release();assert(not P.bagLinks)
+items[2]=axe;P:PollBagLink();press();P:SetText('Changed');release();assert(not P.bagLinks)
+P:SetText('Selling')
+local rect=hovered.GetRect
+hovered.GetRect=function() error('recycled frame') end
+P:PollBagLink();assert(not b:IsShown())
+hovered.GetRect=rect;P:PollBagLink();press();release();assert(P:BuildMacroText()=='/s Selling '..axe)
 shift=false;P:PollBagLink();assert(not b:IsShown())
 P:SetText('/lol');P:PrepareSend();assert(P.sendButton.attrs.macrotext=='')
 P:SetText(string.rep('a',215));P:PrepareSend();assert(P.sendButton.attrs.macrotext=='')
 P:SetText('');assert(P:BuildMacroText()=='/s '..axe)
 P:Close();assert(not P.bagLinks and not b:IsShown())
 P:Open();shift=true
-P:PollBagLink();items[2]=ore;b.scripts.OnClick(b);assert(not P.bagLinks)
+P:PollBagLink();press();items[2]=ore;release();assert(not P.bagLinks)
 combat=true;P:PollBagLink();assert(not b:IsShown());combat=false
 P:Close()
 -- The shared gamepad bag menu must be left entirely to WoW.
@@ -97,12 +106,12 @@ items[2]=axe;P:SetText('Inspect');P:Open()
 trigger=true;shift=true;P:PollBagLink()
 assert(not b:IsShown(),'Controller trigger became mouse Shift')
 trigger=false;P:PollBagLink();assert(b:IsShown())
-carrying=true;b.scripts.OnClick(b);P:PollBagLink()
+press();carrying=true;release();P:PollBagLink()
 assert(not b:IsShown() and not P.bagLinks)
 P:BagItemMenu();assert(not P.tool)
 carrying=false;P:PollBagLink();assert(b:IsShown())
-StaticPopup1={IsVisible=function() return true end}
-b.scripts.OnClick(b);P:PollBagLink();assert(not b:IsShown() and not P.bagLinks)
+press();StaticPopup1={IsVisible=function() return true end}
+release();P:PollBagLink();assert(not b:IsShown() and not P.bagLinks)
 local box=CreateFrame('EditBox')
 box.HookScript=never
 P:WatchVoiceSearchBox(box)
@@ -116,5 +125,84 @@ assert(P:BagRouteBlocked() and not P:ItemMacro('/bnw 7.2','Do not transmit'))
 P.voiceLastChannel={chatType='SAY'};P:BagItemMenu();P:Act('right');assert(tip:IsShown())
 P:Close();assert(not tip:IsShown())
 P:Close()
+-- Count the final message including multibyte text, the actual whisper address
+-- and the spaces before text and every link. Do not leave a ghost attachment.
+local start=#sent
+P:SetText('');P:RememberVoiceChannel('WHISPER','Élodie-Realm');P:Open()
+local prefix=P:VoiceDestination()
+assert(prefix=='/w Élodie-Realm',prefix)
+local room=255-#prefix-2-#ore
+local full=string.rep('x',room-2)..'é'
+local function attachOre()
+ P:AttachItem({bag=0,slot=1,link=ore,label='[Copper Ore]'})
+end
+P:SetText(full..'x');attachOre()
+assert(not P.bagLinks and P:GetText()==full..'x' and P.typeButton:IsShown())
+P:BeginPhysicalTyping();assert(focus==P.typeBox);P:EndPhysicalTyping()
+P:SetText(full);attachOre()
+assert(P:BuildMacroText()==prefix..' '..full..' '..ore and #P:BuildMacroText()==255)
+assert(P.keyboardHint.text:find('255 / 255',1,true) or P.draftMeter.text=='Limit reached')
+P:SetText('  ');assert(P:BuildMacroText()==prefix..' '..ore)
+assert(P:LinkedBytes(prefix,P:GetText())==#P:BuildMacroText())
+P:SetText('Price?');P:BeginPhysicalTyping()
+local input=P.typeBox
+assert(focus==input and input.text=='Price?' and P.typeTip.text=='[Copper Ore]')
+input.text=full..'x';input.scripts.OnTextChanged(input,true)
+assert(P:GetText()==full..'x' and P.keyboardHint.text:find('1 byte ',1,true),P.keyboardHint.text)
+P:PrepareSend();assert(P.sendButton.attrs.macrotext=='' and not focus and not P.keyboardDispatch)
+assert(P:GetText()==full..'x' and P.preview.text:find('[Copper Ore]',1,true))
+P:BeginPhysicalTyping();input.text='Price?';input.scripts.OnTextChanged(input,true)
+input.scripts.OnEnterPressed(input)
+assert(P:GetText()=='Price?' and not focus and P:BuildMacroText()==prefix..' Price? '..ore)
+assert(P.db.draft=='Price?' and not P.db.draft:find('item:'))
+-- Individual removal keeps order and invalidates a previous destination review.
+P:AttachItem({bag=0,slot=2,link=axe,label='[Sample Axe]'})
+local herb='|Hitem:45|h[Élixir]|h'
+items[3]=herb
+P:AttachItem({bag=0,slot=3,link=herb,label='[Élixir]'})
+attachOre();assert(#P.bagLinks==3)
+P:RememberVoiceChannel('SAY');P:Refresh()
+P:PrepareSend();assert(P.routeConfirm and P.sendButton.attrs.macrotext=='')
+P:BagItemMenu();P:Act('right');assert(P.tool.items[P.tool.index].label:find('Sample Axe'))
+P:Act('select')
+assert(not P.routeConfirm and #P.bagLinks==2 and P:BuildMacroText()=='/s Price? '..ore..' '..herb)
+P:PrepareSend();assert(P.routeConfirm and P.sendButton.attrs.macrotext=='')
+items[3]=axe;P.openBindingOwner.scripts.OnEvent(nil,'BAG_UPDATE_DELAYED');P:RefreshInputHints()
+assert(not P.routeConfirm and P.keyboardHint.text:find('Item 2 changed',1,true),P.keyboardHint.text)
+P:PrepareSend();assert(P.sendButton.attrs.macrotext=='' and not P.routeConfirm)
+items[3]=herb;P.openBindingOwner.scripts.OnEvent(nil,'BAG_UPDATE_DELAYED');P:RefreshInputHints()
+assert(not P.keyboardHint.text:find('changed',1,true))
+P:PrepareSend();assert(P.routeConfirm and P.sendButton.attrs.macrotext=='')
+P:PrepareSend();assert(P.sendButton.attrs.macrotext=='/s Price? '..ore..' '..herb)
+P.sendButton.scripts.PostClick()
+assert(P.open and not P.justSent and P:GetText()=='Price?')
+P:Close()
+-- Unavailable slots, malformed names, control characters and untrusted display
+-- labels never enter a draft. Also exercise the equipped item event.
+P:Open()
+local original=C_Container
+C_Container={GetContainerNumSlots=function() error('bag unavailable') end,GetContainerItemLink=never}
+attachOre();assert(not P.bagLinks)
+C_Container.GetContainerNumSlots=original.GetContainerNumSlots
+attachOre();assert(not P.bagLinks);C_Container=original
+P:AttachItem({bag=0,slot=1,link=ore,label='[Another name]'});assert(not P.bagLinks)
+for _,name in ipairs({'bad\n/run','\255','\194\128','|Hspell:1|h','\226\128\169'}) do
+ items[1]='|Hitem:42|h['..name..']|h'
+ P:AttachItem({bag=0,slot=1,link=items[1],label='['..name..']'})
+ assert(not P.bagLinks)
+end
+items[1]=ore
+P.voiceLastChannel={chatType='REPLY',replyType='BN_WHISPER'}
+attachOre();assert(not P.bagLinks)
+P.voiceLastChannel={chatType='SAY'}
+local equipped=axe
+function GetInventoryItemLink(unit,slot) if slot==16 then return equipped end end
+P:AttachItem({equipped=16,link=axe,label='[Sample Axe]'})
+assert(P:BuildMacroText()=='/s Price? '..axe)
+equipped=nil;P.openBindingOwner.scripts.OnEvent(nil,'PLAYER_EQUIPMENT_CHANGED',16);P:RefreshInputHints()
+assert(P.keyboardHint.text:find('Item 1 changed',1,true) and not P:BuildMacroText())
+P:BagItemMenu();P:Act('select');assert(not P.bagLinks and P:GetText()=='Price?')
+assert(#sent==start)
+P:Close()
 """)
-print('PASS controller and Shift targets, rich item links, stale bag, expiry, chat-only scope, byte limits and command refusal')
+print('PASS controller and Shift targets, rich item links, stale bag, expiry, chat-only scope, byte limits and command refusal, individual removal, slot changes, linked typing and exact whisper limits')

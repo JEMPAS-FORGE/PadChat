@@ -1,6 +1,6 @@
 local _,P=...
 -- The companion reads only this versioned, bounded settings record. WoW owns
--- its SavedVariables; Save & reload is the supported write boundary.
+-- its SavedVariables on reload or logout.
 local pads={'SHARE','START','LSTICK','RSTICK','NORTH','SOUTH','WEST','EAST','UP','DOWN','LEFT','RIGHT','LSHOULDER','RSHOULDER','LTRIGGER','RTRIGGER','NONE'}
 P.voiceButtonChoices=pads
 local modifiers={'NONE','LTRIGGER','RTRIGGER','LSHOULDER','RSHOULDER'}
@@ -36,6 +36,8 @@ function P:UnusedVoiceDefault()
  return {kind='keyboard',key=121,mods=0,keyName='F10',enabled=false}
 end
 function P:InitVoiceOptions()
+ local step=self.db.voiceGuideStep
+ if step~=1 and step~=2 and step~=3 and step~=4 then self.db.voiceGuideStep=nil end
  local s=self.db.voiceOptions
  if type(s)~='table' then s={mic='@windows-default',review=true,enabled=true,startup='KEEP',pad='SHARE',padMod='NONE',autoDefault=true};for k,v in pairs(self:UnusedVoiceDefault()) do s[k]=v end
   if self.voiceInitialShortcut then for k,v in pairs(self.voiceInitialShortcut) do s[k]=v end end
@@ -65,7 +67,8 @@ function P:VoiceControllerBindingName(s)
 end
 function P:VoiceTestInstructions()
  local s=self.db.voiceOptions
- if not s.enabled then return 'Saved voice is Off. Set Voice: On, Save & reload UI, then return here to test.' end
+ if not s.enabled then return 'Saved voice is Off. Turn on Voice, choose Save, then reload or log out to sync.' end
+ if self.voiceAwaitingSync then return 'Hold your current push-to-talk shortcut to test. Windows reads your new settings on reload or logout.' end
  local bindings=self:VoiceBindingKey(s)
  if s.pad~='NONE' then bindings=bindings..' or '..self:VoiceControllerBindingName(s) end
  return 'Hold '..bindings..', speak, then release with this panel open. This test sends nothing. Close the Windows companion configuration windows first; return focus to WoW.'
@@ -73,12 +76,12 @@ end
 function P:UpdateSavedVoiceSummary()
  if not self.voiceSavedSummary then return end
  local saved=self.db.voiceOptions;local pending=self.pendingVoice;local changed=false
- for _,key in ipairs({'kind','key','mods','mic','enabled','startup','pad','padMod','review','vocabulary','draftFirst','correctChat'}) do
+ for _,key in ipairs({'kind','key','mods','mic','enabled','startup','pad','padMod','review','vocabulary','draftFirst','correctChat','wowWords','wowDirect'}) do
   if pending and pending[key]~=saved[key] then changed=true;break end
  end
  local mic=saved.mic=='' and 'keep companion input' or saved.mic
  if #mic>65 then mic=mic:sub(1,62)..'...' end
- self.voiceSavedSummary:SetText('Saved in WoW: '..self:VoiceBindingKey(saved)..' | Controller: '..self:VoiceControllerBindingName(saved)..'\nMic: '..mic..' | Voice: '..(saved.enabled and 'On' or 'Off')..'\n'..(changed and 'Unsaved changes above. Test uses saved controls until Save & reload UI.' or 'These are saved choices; a successful test checks the companion.'))
+ self.voiceSavedSummary:SetText('Saved in WoW: '..self:VoiceBindingKey(saved)..' | Controller: '..self:VoiceControllerBindingName(saved)..'\nMic: '..mic..' | Voice: '..(saved.enabled and 'On' or 'Off')..'\n'..(changed and 'Unsaved changes above. Windows reads saved changes on reload or logout.' or 'These are saved choices; a successful test checks the companion.'))
 end
 function P:VoiceShortcutProblem(s,opening)
  if not s then return end
@@ -117,10 +120,16 @@ function P:WriteChatWords()
    if valid(a) and valid(b) and #words<60 then words[#words+1]=a..'='..b end
   end
  end
+ if self.WarcraftChatWords then self:WarcraftChatWords(words,self.db.studio and self.db.studio.dictionary) end
  table.sort(words);self.db.chatWordPairs=table.concat(words,',')
 end
+function P:VoiceWireFor(s)
+ return table.concat({'PCV3',s.kind,tostring(s.key),tostring(s.mods),encode(s.mic),s.enabled and '1' or '0',s.startup,s.pad,s.padMod,s.review and '1' or '0',encode(s.vocabulary or '')},';')
+end
 function P:WriteVoiceWire(s)
- self.db.voiceSettingsWire=table.concat({'PCV3',s.kind,tostring(s.key),tostring(s.mods),encode(s.mic),s.enabled and '1' or '0',s.startup,s.pad,s.padMod,s.review and '1' or '0',encode(s.vocabulary or '')},';')
+ local wire=self:VoiceWireFor(s)
+ if self.db.voiceSettingsWire~=wire then self.voiceAwaitingSync=true end
+ self.db.voiceSettingsWire=wire
 end
 function P:AddApprovedHint(value)
  local s=self.db.voiceOptions
@@ -137,14 +146,14 @@ function P:AddApprovedHint(value)
  self:VoiceChannelNotice('Speech hint saved for the next reload.')
  return true
 end
-function P:SaveVoiceOptions(s)
+function P:SaveVoiceOptions(s,keepBindings)
  if InCombatLockdown() then return false,'Save voice options outside combat.' end
  local problem=self:VoiceShortcutProblem(s);if problem then return false,problem end
  local valid,why=self:ValidVoiceWords(s.vocabulary or '');if not valid then return false,why end
  self.db.voiceOptions=copy(s);self.db.voiceOptions.autoDefault=nil
  self:WriteChatWords()
  self:WriteVoiceWire(s)
- if self.ApplyVoiceBindings then self:ApplyVoiceBindings() end
+ if not keepBindings and self.ApplyVoiceBindings then self:ApplyVoiceBindings() end
  return true
 end
 -- SavedVariables is the supported addon-to-companion write boundary. A restart
@@ -205,7 +214,7 @@ function P:SetVoiceCapture(kind,key,name)
  local s=copy(self.pendingVoice);s.kind=kind;s.key=key;s.keyName=name
  s.mods=(IsControlKeyDown and IsControlKeyDown() and 1 or 0)+(IsShiftKeyDown and IsShiftKeyDown() and 2 or 0)+(IsAltKeyDown and IsAltKeyDown() and 4 or 0)
  local why=self:VoiceShortcutProblem(s,self.pendingOptions);if why then self.voiceInfo:SetText(why);return end
- self.pendingVoice=s;self:EndVoiceCapture('Binding selected. Save & reload UI to apply.');self:UpdateVoiceOptions();local warning=self:VoiceBindingWarnings(s);if warning~='' then self.voiceInfo:SetText(warning..'\nChange the binding or explicitly accept this warning when saving.') end
+ self.pendingVoice=s;self:EndVoiceCapture('Binding selected. Choose Save. Windows syncs on reload or logout.');self:UpdateVoiceOptions();local warning=self:VoiceBindingWarnings(s);if warning~='' then self.voiceInfo:SetText(warning..'\nChange the binding or explicitly accept this warning when saving.') end
 end
 function P:EndVoiceCapture(message)
  self.voiceCapture=false;self.actionCapture=nil
@@ -218,7 +227,7 @@ function P:BeginVoiceCapture()
 end
 function P:UpdateVoiceOptions()
  local s=self.pendingVoice;if not s then return end
- if self.voiceConflictAccepted~=self:VoiceConflictSignature(s) then self.voiceSave.text:SetText('Save & reload UI') end
+ if self.voiceConflictAccepted~=self:VoiceConflictSignature(s) then self.voiceSave.text:SetText('Save') end
  self.voiceKey.text:SetText('Bind push-to-talk: '..self:VoiceBindingKey(s))
  self.voiceMic.text:SetText(s.mic=='' and 'Microphone: keep current companion input' or 'Microphone: '..s.mic)
  self.voiceEnabled.text:SetText('Voice: '..(s.enabled and 'On' or 'Off'))
@@ -267,8 +276,8 @@ function P:BuildVoiceOptions()
  self.voiceRestart=button(f,'Restart voice + reload UI',480,-340,240,function() self:RestartVoiceFromGame() end)
  label(f,'The Windows companion must be installed and running. Recognition stays local.\nTap PTT: channel | Hold: speak | Release: send/review | Escape: cancel speech.\nChoose a microphone available to Windows. PadChat does not change game sound.',20,-389,700,72)
  self.voiceSavedSummary=label(f,'',20,-468,700,80)
- self.voiceInfo=label(f,'Save & reload UI writes these choices for the companion to apply.\nReload only when it is safe. It does not restart the game.',20,-555,700,115)
- self.voiceSave=button(f,'Save & reload UI',20,-690,230,function() self:SaveVoiceWithWarnings() end)
+ self.voiceInfo=label(f,'Save applies changes in WoW. Windows syncs on reload or logout.',20,-555,700,115)
+ self.voiceSave=button(f,'Save',20,-690,230,function() self:SaveVoiceWithWarnings() end)
  self.voiceBack=button(f,'Back',580,-690,140,function() self:VoiceOptionsAction('close') end)
  self.voiceControls={self.voiceKey,self.voiceMic,self.voicePad,self.voicePadMod,self.voiceEnabled,self.voiceStartup,self.voiceRefresh,self.voiceReview,self.voiceTest,self.voiceRestart,self.voiceSave,self.voiceBack}
  self:BuildVoiceSetupControls(label,button)
@@ -288,7 +297,7 @@ function P:BuildVoiceOptions()
 end
 function P:ShowVoiceOptions()
  if InCombatLockdown() then return end
- self:BuildOptions();self:BuildVoiceOptions();self.optionsFrame:Hide();self.pendingVoice=copy(self.db.voiceOptions);self.voiceConflictAccepted=nil;self.voiceSave.text:SetText("Save & reload UI");self.voiceRestart.text:SetText("Restart voice + reload UI");self.voiceIndex=1;self.voiceNavX=nil;self:UpdateVoiceOptions();local _,_,help=self:ControllerHelp();self.voiceHelp:SetText('D-pad: move   '..help);self.voiceInfo:SetText(self.voiceCompanionStatus or 'Companion status not checked. Hold your saved PTT here to test without sending. Save & reload applies changed settings.');self.voiceOptionsFrame:Show();if self.db.voiceGuideStep then self.voiceGuide.text:SetText('Setup '..self.db.voiceGuideStep..'/4: next');self.voiceInfo:SetText(self:VoiceGuideText()) end
+ self:BuildOptions();self:BuildVoiceOptions();self.optionsFrame:Hide();self.pendingVoice=copy(self.db.voiceOptions);self.voiceConflictAccepted=nil;self.voiceSave.text:SetText("Save");self.voiceRestart.text:SetText("Restart voice + reload UI");self.voiceIndex=1;self.voiceNavX=nil;self:UpdateVoiceOptions();local _,_,help=self:ControllerHelp();self.voiceHelp:SetText('D-pad: move   '..help);self.voiceInfo:SetText(self.voiceCompanionStatus or 'Companion status not checked. Hold your saved PTT here to test without sending. Windows syncs saved changes on reload or logout.');self.voiceOptionsFrame:Show();if self.db.voiceGuideStep then self.voiceGuide.text:SetText('Setup '..self.db.voiceGuideStep..'/4: next');self.voiceInfo:SetText(self:VoiceGuideText()) end
  for key,control in pairs(self.optionActions) do SetOverrideBindingClick(self.optionOwner,true,key,control:GetName(),'LeftButton') end
 end
 local voiceOwner=P.NewFrame('Frame')
@@ -327,17 +336,25 @@ local function releasePhysical()
  if armed and not InCombatLockdown() then ClearOverrideBindings(physicalOwner) end
  armed=false
 end
+-- The chat keyboard consumes L2 as Shift. Forever can then deliver L2+R3
+-- as plain R3 without ever dispatching a crossbar modifier event. Reserve
+-- the ping button before either edge, including on the wheel and in Inbox.
+-- The companion still checks both physical buttons before it records.
+local function chatOwnsInput()
+ return P.keyboardBindingsActive and P.open and not P.searchField and not P.browseKeys
+end
 local function updatePhysical()
  if InCombatLockdown() or not r3OverrideKey then return end
  local left=IsKeyDown('PADLTRIGGER')
  if waitForRelease then
-  if not left and not IsKeyDown('PADRSTICK') then waitForRelease=false end
-  return
+  if left or IsKeyDown('PADRSTICK') then return end
+  waitForRelease=false
  end
- if P.padInactive then releasePhysical();return end
- if not left and not armed then return end
+ local chat=chatOwnsInput()
+ if P.padInactive and not chat then releasePhysical();return end
+ if not chat and not left and not armed then return end
  local stick=IsKeyDown('PADRSTICK')
- if not left and not stick then releasePhysical();return end
+ if not chat and not left and not stick then releasePhysical();return end
  local ctx=Enum.BindingContext.GamepadModeInGameCore
  local controls=GamepadMode and GamepadMode.FrameControlsManager
  -- A window can take focus before the game's binding stack changes.
@@ -353,21 +370,30 @@ local function updatePhysical()
  if not s or not s.enabled or s.pad~='RSTICK' or s.padMod~='LTRIGGER'
   or P.tvActionFailed or P.conflictingAddon or not manager or manager.currentCoreBindingActive~=true
   or not C_KeyBindings.IsBindingContextActive(ctx)
-  or (focus and focus~=P.pttBox and not (P.CanDictateToField and P:CanDictateToField(focus)))
-  or P:IsOpen() or P.voiceCapture
+  or (focus and focus~=P.pttBox and not (chat and focus==P.typeBox) and not (P.CanDictateToField and P:CanDictateToField(focus)))
+  or (P:IsOpen() and not chat) or P.voiceCapture
   or (P.optionsFrame and P.optionsFrame:IsShown()) or (P.voiceOptionsFrame and P.voiceOptionsFrame:IsShown())
-  or IsKeyDown('PADRTRIGGER') or GetBindingAction('PADRSTICK',false,ctx)~=ping
+  or (not chat and IsKeyDown('PADRTRIGGER')) or GetBindingAction('PADRSTICK',false,ctx)~=ping
   or GetBindingAction(r3OverrideKey,true,ctx)~=voiceR3 then
   releasePhysical();return
  end
  -- A panel can push a non-core group before its SHOW event and before
  -- the manager updates the cached core flag. Inspect both before arming.
- if armed or stick or P:GameplayBindingsPending() or GetBindingAction('PADRSTICK',true,ctx)~=ping then return end
+ if P:GameplayBindingsPending() then releasePhysical();return end
+ if armed or stick or GetBindingAction('PADRSTICK',true,ctx)~=ping then return end
  SetOverrideBinding(physicalOwner,true,'PADRSTICK',voiceR3)
  armed=true
 end
+function P:ChatVoiceInputChanged()
+ if not r3OverrideKey or not driverInstalled or InCombatLockdown() then return end
+ if chatOwnsInput() then
+  updatePhysical()
+ elseif armed and not IsKeyDown('PADRSTICK') and not IsKeyDown('PADLTRIGGER') then
+  releasePhysical()
+ end
+end
 function P:VoiceR3Up()
- if armed and not IsKeyDown('PADLTRIGGER') then releasePhysical() end
+ if armed and not chatOwnsInput() and not IsKeyDown('PADLTRIGGER') then releasePhysical() end
 end
 physicalOwner:RegisterEvent('PLAYER_LEAVING_WORLD')
 physicalOwner:RegisterEvent('GAME_PAD_DISCONNECTED')

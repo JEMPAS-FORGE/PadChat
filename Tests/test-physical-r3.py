@@ -6,6 +6,7 @@ import xml.etree.ElementTree as ET
 
 here = Path(__file__).resolve().parents[1]
 lua = runpy.run_path(str(here/'Tests/test-runtime.py'))['l']
+lua.execute((here/'PadChat/VoiceDirect.lua').read_text(encoding='utf8'),'PadChat',lua.globals().P)
 source = here/'API/HoldBindings.lua'
 def pinned(path, sha):
     data = path.read_bytes()
@@ -120,6 +121,83 @@ input(false);poll();assert(not bindings.PADRSTICK);trigger(false);input(true)
 TradeFrame={IsVisible=function() return true end}
 trigger(true);assert(not bindings.PADRSTICK);trigger(false)
 TradeFrame=nil
+-- PadChat takes L2 for Shift. It can receive both edges before the first
+-- frame poll and without a native crossbar callback. Drive the real PingUI
+-- timer for a hold and both release orders, including mouse-first entry.
+do
+ local initial=#sent
+ local function l2(v)
+  left=v
+  local b=P.buttons.PADLTRIGGER
+  b.scripts.OnClick(b,'LeftButton',v)
+ end
+ local function exercise(stage)
+  local draft=P:GetText()
+  for _,long in ipairs({false,true}) do
+   for _,leftFirst in ipairs({false,true}) do
+    P.lastVoiceR3Edge=nil
+    l2(true);press(true)
+    if long then poll();hold() end
+    if leftFirst then l2(false);poll() end
+    press(false)
+    if not leftFirst then l2(false) end
+    assert(plain==0 and wheels==0 and P.lastVoiceR3Edge=='up',stage..' leaked to PingUI')
+    assert(#sent==initial and P:GetText()==draft and P.open)
+   end
+  end
+ end
+ input(false);P:Open();assert(P.keyboardBindingsActive)
+ P:SetText('Meet me');exercise('chat')
+ input(true);P:Wheel();assert(P.tool.wheel);exercise('channel wheel')
+ P:InitInbox();P:RememberIncomingVoiceWhisper('Tester','WHISPER',nil,'hello')
+ P:InboxMenu();assert(P.tool.items.inboxTitle);exercise('inbox')
+ P.tool.items[1].run();assert(P.tool.items.inboxPreview);exercise('conversation')
+ -- The companion probes during the hold. If the query is not selected,
+ -- its copy shortcut can fall through to the game's character binding.
+ for _,fromList in ipairs({true,false}) do
+  P:InboxMenu()
+  if not fromList then P.tool.items[1].run() end
+  l2(true);press(true);poll();hold()
+  P:PTTReleaseFocus();P:AbortDirectVoice()
+  widgets.PadChatVoiceProbe.scripts.OnClick(widgets.PadChatVoiceProbe,'LeftButton')
+  assert(focus==P.pttBox and P.pttBox:GetText():find(';NORMAL;%%2Fsearch ') and P:DraftVoiceReady())
+  assert(not P.tool and P:VoiceDestination()=='/w Tester')
+  P:ReadVoiceStatus('PCVS1;'..P.voiceProbeToken..';ready;0;')
+  if fromList then l2(false);poll();press(false) else press(false);poll();l2(false) end
+  assert(plain==0 and wheels==0 and not focus and P:DraftVoiceReady())
+  P:PreparePTT();assert(P:AppendVoiceDraft('Thanks')=='ISSUED')
+  assert(P:GetText()=='Thanks' and #sent==initial)
+  P:AbortDirectVoice();P:SetText('')
+ end
+ P:InboxMenu()
+ local manager=GamepadSharedUtility.InputBindingManager
+ manager.bindingSetStack={{treatBindsAsCore=false}};poll();assert(not bindings.PADRSTICK)
+ manager.bindingSetStack=nil;poll();assert(bindings.PADRSTICK)
+ GamepadMode.FrameControlsManager.isUIFocused=true;poll();assert(not bindings.PADRSTICK)
+ GamepadMode.FrameControlsManager.isUIFocused=false;poll();assert(bindings.PADRSTICK)
+ event('GAME_PAD_DISCONNECTED');assert(not bindings.PADRSTICK)
+ left=true;poll();assert(not bindings.PADRSTICK)
+ left=false;poll();assert(bindings.PADRSTICK)
+ P:Close();assert(not bindings.PADRSTICK)
+ P:RememberVoiceChannel('SAY');P:Open();P:SetText('Meet me')
+ l2(true);press(true);P:PrepareVoiceProbe();poll();hold()
+ assert(P.voiceDraft and P:DraftVoiceReady() and focus==P.pttBox)
+ l2(false);poll();press(false)
+ P:PTTReleaseFocus();P:PreparePTT()
+ assert(P:AppendVoiceDraft('at the bank')=='ISSUED' and P:GetText()=='Meet me at the bank')
+ P:AbortDirectVoice();P:Close()
+ assert(not bindings.PADRSTICK and #sent==initial and plain==0 and wheels==0)
+ -- A prior physical override must survive the handoff. Closing with the
+ -- stick still down must not turn its release into a contextual ping.
+ trigger(true);P:Open();press(true);trigger(false);P:Close();poll()
+ press(false);assert(not bindings.PADRSTICK and plain==0 and wheels==0)
+ -- A custom action on either button, or disabling voice, wins.
+ bindings.PADRSTICK={name='OTHER',owner={}}
+ P:Open();poll();assert(bindings.PADRSTICK.name=='OTHER');P:Close()
+ assert(bindings.PADRSTICK.name=='OTHER');bindings.PADRSTICK=nil
+ chord='OTHER';P:Open();poll();assert(not bindings.PADRSTICK);P:Close();chord=voice
+ saved.enabled=false;P:Open();poll();assert(not bindings.PADRSTICK);P:Close();saved.enabled=true
+end
 press(true);press(false);assert(plain==1)
 press(true);hold();press(false);assert(wheels==1 and wheelRelease==1)
 for i=1,5 do
@@ -153,4 +231,4 @@ setfenv(snippet,{self={ClearBindings=function() bindings.PADRSTICK=nil end},news
 event('PLAYER_REGEN_DISABLED');assert(not bindings.PADRSTICK);trigger(false);trigger(true);assert(not bindings.PADRSTICK)
 combat=false;trigger(false);press(true);press(false);assert(plain==2)
 """)
-print('PASS physical L2, native R3 tap/hold, both release orders, raw-first, remaps, menu, feature disable, disconnect and combat fallback.')
+print('PASS L2+R3 chat, wheel, Inbox, conversation, draft dictation, tap/hold, release orders, gameplay ping, remaps, disconnect and combat fallback.')

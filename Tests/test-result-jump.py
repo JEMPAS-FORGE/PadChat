@@ -74,9 +74,10 @@ a.SelectBrowseResult=AuctionHouseFrameMixin.SelectBrowseResult
 arrived();openResults();assert(P.tool.viewListing)
 """
 for key,body in {
- 'commodity':"""edge('PAD1','Down');assert(not selected);edge('PAD1','Up')
+ 'isolated results':"""hit('PAD1');assert(not selected and P.open and P.tool.notice)""",
+ 'commodity':"""P.nativeIsolation=false;edge('PAD1','Down');assert(not selected);edge('PAD1','Up')
  assert(selected==13 and mode==AuctionHouseFrameDisplayMode.CommoditiesBuy and P:GetText()=='old draft' and b.text=='ore')""",
- 'gear':"""commodity=false;hit('PADDDOWN');hit('PAD1')
+ 'gear':"""P.nativeIsolation=false;commodity=false;hit('PADDDOWN');hit('PAD1')
  assert(selected==12 and mode==AuctionHouseFrameDisplayMode.ItemBuy)""",
  'stale price':"""rows[13].minPrice=5;hit('PAD1');assert(not selected and P.open and P.tool.notice)""",
  'stale quantity':"""rows[13].totalQuantity=0;hit('PAD1');assert(not selected and P.open)""",
@@ -84,17 +85,17 @@ for key,body in {
  'stale query':"""a.activeSearches[1]={1,'ore'};arrived();hit('PAD1');assert(not selected)""",
  'mouse swap':"""edge('PAD1','Down');event('GAME_PAD_ACTIVE_CHANGED',false);edge('PAD1','Up');assert(not selected)""",
  'button moved':"""edge('PAD1','Down');hit('PADDDOWN');edge('PAD1','Up');assert(not selected)""",
- 'hidden':"""local close=P.Close;function P:Close() close(self);rows[13].minPrice=3 end;hit('PAD1');assert(not selected)""",
- 'visit changed':"""local close=P.Close;function P:Close() close(self);visit('CLOSED');visit('SHOW') end;hit('PAD1');assert(not selected)""",
+ 'hidden':"""P.nativeIsolation=false;local close=P.Close;function P:Close() close(self);rows[13].minPrice=3 end;hit('PAD1');assert(not selected)""",
+ 'visit changed':"""P.nativeIsolation=false;local close=P.Close;function P:Close() close(self);visit('CLOSED');visit('SHOW') end;hit('PAD1');assert(not selected)""",
  'protected':"""a.IsProtected=function() return true end;hit('PAD1');assert(not selected)""",
  'popup':"""a.BuyDialog={IsVisible=visible};hit('PAD1');assert(not selected)""",
  'options fill':"""hit('PADFORWARD');assert(not selected and b.text=='Item 13' and P:GetText()=='old draft')""",
- 'sort':"""hit('PAD3');assert(not selected and P.tool.viewListing);hit('PAD1');assert(selected==1)""",
+ 'sort':"""P.nativeIsolation=false;hit('PAD3');assert(not selected and P.tool.viewListing);hit('PAD1');assert(selected==1)""",
 }.items(): cases[key]=setup+body
 cases['early open then R1']=setup.split('arrived();openResults();assert(P.tool.viewListing)')[0]+"""
 PadChat_Toggle();assert(not P.tool);arrived();assert(not P.tool)
 hit('PADRSHOULDER');assert(P.tool.viewListing)
-hit('PAD1');assert(selected==13)
+P.nativeIsolation=false;hit('PAD1');assert(selected==13)
 """
 cases['draft stays editable']=setup.split('arrived();openResults();assert(P.tool.viewListing)')[0]+"""
 PadChat_Toggle();P:SetText('new query');arrived();hit('PADRSHOULDER')

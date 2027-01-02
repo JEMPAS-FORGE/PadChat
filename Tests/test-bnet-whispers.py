@@ -84,6 +84,55 @@ for reason in ['changed-channel','recycled-id','expired','api-false','api-error'
  commit();assert l.eval('#bnSent')==before,reason
  assert not l.eval('P.pttBox:GetText()').endswith('ISSUED;0'),reason
  l.execute("accounts[31].gameAccountInfo.isOnline=true;accounts[31].battleTag='Example#1234';bnResult=true;bnThrow=false;P:RememberBNetRecipient(31)")
+# A receipt can arrive long after the user has started another whisper.
+l.execute("""
+P:PTTReleaseFocus();P:Close();P:SetText('')
+P:RememberVoiceChannel('BN_WHISPER',31);P:Open();P:SetText('Hello there')
+local count=#bnSent
+P.pttOwner.scripts.OnEvent(P.pttOwner,'CHAT_MSG_BN_WHISPER_INFORM','earlier','unused',nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,52)
+assert(P:VoiceDestination():match('^/bnw 31%.') and P:GetText()=='Hello there')
+assert(P.inbox[1].id==52 and P.inbox[1].lines[1].mine)
+P.sendButton.scripts.PreClick();P:SetText('Hello|there');P.sendButton.scripts.PostClick()
+assert(#bnSent==count and P:GetText()=='Hello|there')
+P:SetText('Hello there');P.sendButton.scripts.PreClick();clock=clock+1;P.sendButton.scripts.PostClick()
+assert(#bnSent==count and P:GetText()=='Hello there' and P.pttNotice.text:GetText():find('recipient'))
+bnResult=false;P.sendButton.scripts.PreClick();P.sendButton.scripts.PostClick();bnResult=true
+assert(#bnSent==count and P:GetText()=='Hello there' and P.pttNotice.text:GetText():find('Check Battle.net'))
+P.sendButton.scripts.PreClick();P.sendButton.scripts.PostClick();P.sendButton.scripts.PostClick()
+assert(#bnSent==count+1 and bnSent[#bnSent].id==31)
+P:Close();P:SetText('');P:RememberVoiceChannel('SAY')
+local friend=C_BattleNet.GetFriendAccountInfo
+local byID=C_BattleNet.GetAccountInfoByID
+C_BattleNet.GetFriendAccountInfo=function(i) if i==1 then return accounts[31] end end
+assert(not P:FindBNetRecipient('Example Friend'))
+C_BattleNet.GetFriendAccountInfo=function(i) if i==2 then error('unavailable') end return accounts[31] end
+assert(not P:FindBNetRecipient('Example Friend'))
+C_BattleNet.GetFriendAccountInfo=friend
+C_BattleNet.GetAccountInfoByID=function(id) return {bnetAccountID=id,battleTag='Other#1234',accountName='Example Friend'} end
+assert(not P:FindBNetRecipient('Example Friend'))
+C_BattleNet.GetAccountInfoByID=byID
+assert(P:FindBNetRecipient('Example Friend').id==31)
+incoming(31);P:Open();P:SetText('Draft')
+local thread=P:WheelSender()
+local reads=0
+C_BattleNet.GetAccountInfoByID=function(id)
+ reads=reads+1
+ if id==31 and reads>1 then return {bnetAccountID=31,battleTag='Replacement#8888'} end
+ return byID(id)
+end
+P:ReplyToThread(thread)
+assert(P:VoiceDestination()=='/s' and P:GetText()=='Draft' and #bnSent==count+1)
+C_BattleNet.GetAccountInfoByID=byID
+P:Close();P:SetText('')
+""")
+for event in ['GAME_PAD_DISCONNECTED','PLAYER_LEAVING_WORLD','PLAYER_REGEN_DISABLED']:
+ before=l.eval('#bnSent')
+ direct()
+ l.execute("P.openBindingOwner.scripts.OnEvent(P.openBindingOwner,...)",event)
+ commit()
+ assert l.eval('#bnSent')==before,event
+l.execute('P:PTTReleaseFocus()')
+
 l.execute('''
 accounts[52].accountName='Example Friend'
 assert(not P:FindBNetRecipient('Example Friend'),'Ambiguous display name picked a friend')

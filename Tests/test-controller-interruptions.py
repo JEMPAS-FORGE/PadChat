@@ -40,7 +40,7 @@ clock=clock+9;fire('TRADE_TARGET_ITEM_CHANGED',3)
 assert(P.pttNotice.text.text:find('Their slot 3 changed',1,true))
 function GetTargetTradeMoney()return 43210 end
 fire('TRADE_MONEY_CHANGED')
-assert(P.pttNotice.text.text:find('4g  32s  10c',1,true))
+assert(P.pttNotice.text.text:find(P.Coins(43210),1,true))
 table.remove(queue)
 """)
 replay("trade-bindings","ev(o,'GROUP_ROSTER_UPDATE');flush()", """

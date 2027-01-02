@@ -31,6 +31,22 @@ edge('PADFORWARD','Down');event('GAME_PAD_DISCONNECTED')
 event('GAME_PAD_CONNECTED');edge('PADFORWARD','Up')
 assert(b.text=='' and P.open)
 """,
+"physical release without button up":"""
+local pad={buttons={true}}
+C_GamePad={GetActiveDeviceID=function() return 8 end,GetDeviceMappedState=function() return pad end,
+ ButtonBindingToIndex=function(key) if key=='PADDDOWN' then return 0 end end}
+local function tick() clock=clock+.5;P.frame.scripts.OnUpdate(P.frame,.5) end
+hit('PADRSHOULDER');edge('PADDDOWN','Down')
+assert(P.repeatAction and P.tool.index==2)
+pad.buttons[1]=false;tick()
+assert(not P.repeatAction and not P.browseKeys.PADDDOWN and P.tool.index==2)
+pad.buttons[1]=true;edge('PADDDOWN','Down');tick()
+assert(P.tool.index==4,'the next deliberate hold still works')
+pad.buttons[1]=false;edge('PADDDOWN','Up');tick()
+assert(P.tool.index==4 and not P.repeatAction)
+edge('PADDDOWN','Down');P:NoteInput(false);tick();edge('PADDDOWN','Up')
+assert(P.tool.index==5 and not P.repeatAction and not P:PadHints() and b.text=='')
+""",
 "zone transition":"""
 P:SetText('Must not apply');event('PLAYER_LEAVING_WORLD')
 assert(not P.open and not P.browseKeys and P:GetText()=='old draft')

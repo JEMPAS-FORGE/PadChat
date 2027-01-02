@@ -44,7 +44,10 @@ P:Act('select');assert(P.tool.items[1].label:match('Group leader'))
 LFGListFrame.SearchPanel.selectedResult=8;P:Act('select');assert(P:VoiceDestination()=='/s')
 P:Recipients('Whisper');P:Act('select');assert(P:VoiceDestination()=='/w Leader-Realm')
 P:HistoryMenu();assert(P.tool.items[1].label=='No entries available');P:CloseTools()
-P:EditMenu();assert(#P.tool.items==6 and P.tool.items[2].label=='Done');P:Act('close')
+P:EditMenu();assert(#P.tool.items==10 and P.tool.items[2].label=='Done')
+assert(P.tool.items[7].label=='Shopping List')
+assert(P.tool.items[8].label:match('^Inbox') and P.tool.items[9].label=='Quick replies' and P.tool.items[10].label=='Bank items')
+P:Act('close')
 local pages={}
 for i=1,43 do pages[i]={label='Row '..i} end
 P:Tools('Paging',pages)
@@ -58,8 +61,12 @@ for _,pair in ipairs({{1,14},{1.15,10},{1.3,8},{.9,16},{.8,20},{1.3,8}}) do
 end
 P:Act('close');P.db.appearance=saved;P:RefitPanels()
 P:ShowOptions();P.studioOptions.scripts.OnClick();assert(P.open and P.tool)
-P:CloseTools();P:LayoutMenu();P:Act('select');assert(P.db.appearance.theme=='Classic')
-P:Close();P:Open();assert(not P.tool and P:AppearanceSettings().theme=='Classic')
+P:CloseTools();P:LayoutMenu();P:Act('select');assert(P.db.appearance.theme=='Modern')
+for _,theme in ipairs({'Horde','Alliance','Dark','Contrast','DeathKnight','DemonHunter','Druid','Evoker','Hunter','Mage','Monk','Paladin','Priest','Rogue','Shaman','Warlock','Warrior','Warcraft','Modern'}) do
+ P:Act('select')
+ assert(P.db.appearance.theme==theme and P.db.voiceStyleWire=='PCS1;'..theme..';Full')
+end
+P:Close();P:Open();assert(not P.tool and P:AppearanceSettings().theme=='Modern')
 P:Close()
 clock=100;function GetTime() return clock end
 function edge(k,d) P:SlotEdge(k,'down');clock=clock+d;P:SlotEdge(k,'up') end

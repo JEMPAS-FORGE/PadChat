@@ -7,7 +7,12 @@ function expectedMoney(g,s,c,size)
  local path='|TInterface'..string.char(92)..'MoneyFrame'..string.char(92)..'UI-'
  local tag='Icon:'..(size or 14)..':'..(size or 14)..':0:0|t'
  local gap=size==12 and '' or ' '
- return g..path..'Gold'..tag..gap..s..path..'Silver'..tag..gap..c..path..'Copper'..tag
+ local parts={}
+ for i,metal in ipairs({'Gold','Silver','Copper'}) do
+  local n=({g,s,c})[i]
+  if n~=0 or i==3 and #parts==0 then parts[#parts+1]=n..path..metal..tag end
+ end
+ return table.concat(parts,gap)
 end
 local function visit(evt)
  local o=P.openBindingOwner

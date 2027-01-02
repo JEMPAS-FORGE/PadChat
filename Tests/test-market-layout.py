@@ -15,15 +15,23 @@ assert(P.preview.text=='Peacebloom' and #queries==0)
  'recipe edges and availability':"""
 market();spoke(-1,-1,'Recipes')
 local t=P.tool
+local p=P.recipePanel
+local function split()
+ assert(p.left.text:find('^Recipes') and p.right.text:find('^Ingredients'))
+ assert(p.divider:IsShown() and p.divider.w==1 and p.divider.point[2]==386)
+ assert(p.rows[1].point[2]+p.rows[1].w<p.divider.point[2] and p.parts[1].point[2]>p.divider.point[2])
+ assert(p.divider.h-p.divider.point[3]==P.recipeStripHeight+34+48*t.book.lines)
+end
+split()
 local r=t.book.items[t.book.row]
 local old,min,incomplete=r.yieldMax,r.yieldMin,r.incomplete
 r.incomplete=false;r.yieldMin=1;r.yieldMax=3
 P:DrawTools()
 assert(P.keyboardHint.text:find('number of items'),P.keyboardHint.text)
 r.yieldMax,r.yieldMin,r.incomplete=old,min,incomplete
-hit('PADDRIGHT');assert(t.book.right and P.hint.text:find('In bags'),P.hint.text)
+hit('PADDRIGHT');split();assert(t.book.right and P.hint.text:find('In bags'),P.hint.text)
 local i=t.index
-hit('PADDRIGHT');assert(P.tool==t and t.book.right and t.index==i)
+hit('PADDRIGHT');assert(P.tool==t and t.book.right and t.index==i and not P.topKey)
 local row=t.items[i]
 -- Pending order hints apply when that ingredient is still needed.
 stock[row.item]=row.qty-1
@@ -44,18 +52,19 @@ local p=P.recipePanel
 local function controls(set)
  local edge=0
  for _,button in ipairs(set) do
-  assert(button:IsShown() and button.point[2]>=edge and button.point[3]==55)
+  assert(button:IsShown() and button.point[2]>=edge and button.point[3]==48 and button.h==28)
   edge=button.point[2]+button.w
  end
  assert(edge<=740)
 end
 hit('PADFORWARD')
 controls({p.prev,p.tabs[1],p.tabs[4],p.forward,p.tabs[3],p.tabs[2]})
+assert(p.left.text:find('^Recipes') and p.right.text:find('^Ingredients') and p.divider:IsShown())
 assert(p.editCount.text=='1 craft' and p.editRecipe:IsShown())
 hit('PADDRIGHT');assert(p.editCount.text=='2 crafts' and p.next.text=='All materials in bags')
 hit('PADDLEFT');hit('PADDLEFT');assert(p.next.text=='Clear saved count?')
-hit('PAD2');assert(not p.editCount:IsShown() and p.plan:IsShown())
-assert(p.tabs[1].point[2]==75 and p.tabs[1].w==143 and p.tabs[1].action=='tab1')
+hit('PAD2');assert(not p.editCount:IsShown() and p.quantity:IsShown())
+assert(not p.tabs[1]:IsShown() and p.category:IsShown() and p.category.action=='category')
 """,
 'list':"""
 market();spoke(-1,-1,'Recipes');hit('PADFORWARD')
@@ -63,19 +72,26 @@ for i=1,5 do hit('PADDUP') end
 hit('PAD1');P:ShoppingList(false)
 local h=P.marketSummary
 assert(h.name.text=='Sungrass' and h.value.text=='4' and h.caption.text=='Still needed')
+assert(P.toolHeader.shopping[1].h==28 and P.toolHeader.quantityRule:IsShown() and P.toolHeader.priceRule:IsShown())
 assert(P.toolHeader.middle.text=='Have / Need' and P.toolButtons[1].available.text=='2 / 6')
 hit('PAD3');assert(P.toolHeader.middle.text=='Profession' and h.caption.text=='Planned crafts')
-hit('PAD2');assert(not h:IsShown() and not P.toolHeader:IsShown())
+hit('PAD2');assert(P.tool.auctionWheel and not h:IsShown() and not P.toolHeader.shopping[1]:IsShown() and not P.toolHeader.quantityRule:IsShown())
 """,
  'backpack coins':"""
 prices()
 local item=P.tool.items[1]
-for _,sample in ipairs({{208,0,2,8},{587901,58,79,1},{0,0,0,0},{10000,1,0,0},{101,0,1,1},{50109,5,1,9}}) do
+for _,sample in ipairs({{208,0,2,8},{89,0,0,89},{10005,1,0,5},{300,0,3,0},{10100,1,1,0},{587901,58,79,1},{0,0,0,0},{10000,1,0,0},{101,0,1,1},{50109,5,1,9}}) do
  item.minimum=sample[1];P:DrawTools()
  local expected=expectedMoney(sample[2],sample[3],sample[4])
  assert(P.toolButtons[1].price.text==expected and P.marketSummary.value.text==expected)
  assert(item.minimum==sample[1] and P.toolButtons[1].available.text==tostring(item.quantity))
 end
+local function plain(n)
+ return (P.Coins(n):gsub('|T.-UI%-(%a+)Icon:.-|t','%1'))
+end
+assert(plain(208)=='2Silver 8Copper' and plain(89)=='89Copper' and plain(0)=='0Copper')
+assert(plain(10005)=='1Gold 5Copper' and plain(300)=='3Silver' and plain(10000)=='1Gold')
+assert(plain(10100)=='1Gold 1Silver' and plain(10203)=='1Gold 2Silver 3Copper')
 item.minimum=nil;P:DrawTools()
 assert(P.toolButtons[1].price.text=='Unavailable' and P.marketSummary.value.text=='Unavailable')
 """,
@@ -97,6 +113,9 @@ assert(line.size==16 and line.text==expectedMoney(0,2,8))
 'result columns':"""
 prices();local h=P.marketSummary
 assert(h.name.text=='Item 13' and h.caption.text=='Lowest price')
+local row=P.toolButtons[1]
+assert(row.quantityRule.point[2]==P.toolHeader.quantityRule.point[2] and row.priceRule.point[2]==P.toolHeader.priceRule.point[2])
+assert(row.quantityRule.point[2]<row.available.point[2] and row.priceRule.point[2]>row.available.point[2]+row.available.w)
 assert(P.toolHeader.middle.text=='Listed' and P.toolPage.text:find('From'))
 assert(h.name.point[2]+h.name.w<h.separator.point[2] and h.value.point[2]+h.value.w<=h.w)
 assert(h.itemArt.w==62 and h.itemArt.icon.w==58)

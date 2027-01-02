@@ -25,8 +25,72 @@ local function block(enter,label)
 end
 P.nativeIsolation=true
 P:RememberVoiceChannel('SAY')
+local function nativeBack(action,line)
+ function debugstack()
+  return '/PadChat/Events.lua:1 /MainActionBarFrame.lua:'..line..' /MainActionBarFrame.lua:461 /MainActionBarFrame.lua:488'..own
+ end
+ event('ADDON_ACTION_BLOCKED','PadChat',action..'()')
+end
 """
 cases={
+"mixed input and native back":"""
+local writes=0
+local function write() writes=writes+1 end
+SetOverrideBindingClick=write;SetOverrideBinding=write;ClearOverrideBindings=write
+PadChat_Toggle();assert(P.browseKeys)
+event('GAME_PAD_ACTIVE_CHANGED',false);event('GAME_PAD_ACTIVE_CHANGED',true)
+hit('PAD2');visit('CLOSED');clock=clock+120;visit('SHOW')
+block(false);clock=clock+2
+nativeBack('SpellStopCasting',462)
+nativeBack('SpellStopTargeting',463)
+nativeBack('ClearTarget',464)
+visit('CLOSED');visit('CLOSED');clock=clock+1
+function debugstack()return '/MainActionBarFrame.lua:373 /MainActionBarFrame.lua:355' end
+for i=1,3 do event('ADDON_ACTION_FORBIDDEN','PadChat','SetPreferredGamepadInteractTarget()') end
+clock=clock+43;own=' /Blizzard_StaticPopup/StaticPopupGamepad.lua:260'
+for i=1,5 do block(i%2==1) end
+assert(P.auctionPaused and not P.tvActionFailed and writes==0)
+assert(P.db.lastBlockedAction=='SetPreferredGamepadInteractTarget()' and P:GetText()=='old draft')
+own='';block(false);assert(P.tvActionFailed)
+""",
+"unrelated spell":"nativeBack('SpellStopCasting',462);assert(P.tvActionFailed)",
+"unexpected caller":"block(false);nativeBack('SpellStopCasting',999);assert(P.tvActionFailed)",
+"different visit":"block(false);visit('CLOSED');visit('SHOW');nativeBack('SpellStopCasting',462);assert(P.tvActionFailed)",
+"wrong sequence":"block(false);nativeBack('ClearTarget',464);assert(P.tvActionFailed)",
+"delayed spell":"block(false);clock=clock+6;nativeBack('SpellStopCasting',462);assert(P.tvActionFailed)",
+"own caller":"block(false);own=' /PadChat/Tools.lua:55';nativeBack('SpellStopCasting',462);assert(P.tvActionFailed)",
+"no background binding maintenance until sustained recovery":"""
+block(false);visit('CLOSED');AuctionHouseFrame=nil
+local clean=false
+GamepadSharedUtility={InputBindingManager={currentCoreBindingActive=true,bindingSetStack={}}}
+function issecurevariable()return clean end
+local released,updated=0,0
+function P:ReleaseUnusedControls()released=released+1 end
+function P:RecheckR3Bindings()updated=updated+1 end
+P.auctionR3Pending=true;P.tradeBindingPending=nil
+local function wait(n)
+ for i=1,n do clock=clock+.26;o.scripts.OnUpdate(o,.26) end
+end
+wait(20);assert(P.auctionPaused and released==0 and updated==0,'maintenance during focus warning '..released..'/'..updated)
+clean=true;wait(2)
+clock=clock+2;wait(1);assert(P.auctionPaused and released==0 and updated==0,'untested interval')
+wait(8);assert(not P.auctionPaused and released>=1 and updated==1)
+""",
+"clean recovery":"""
+block(false);visit('CLOSED');AuctionHouseFrame=nil
+local clean=false
+GamepadSharedUtility={InputBindingManager={currentCoreBindingActive=true,bindingSetStack={}}}
+function issecurevariable()return clean end
+local function wait(n)
+ for i=1,n do clock=clock+.26;o.scripts.OnUpdate(o,.26) end
+end
+wait(24);assert(P.auctionPaused)
+clean=true;wait(3);assert(P.auctionPaused)
+GamepadSharedUtility.InputBindingManager.bindingSetStack[1]={};wait(8);assert(P.auctionPaused)
+GamepadSharedUtility.InputBindingManager.bindingSetStack[1]=nil
+wait(8);assert(not P.auctionPaused and not P.tvActionFailed and not P.open)
+AuctionHouseFrame=a;visit('SHOW');PadChat_Toggle();assert(P.open and P.browseKeys);hit('PAD2')
+""",
 "burst":"""
 local writes=0
 local function count() writes=writes+1 end
@@ -39,7 +103,7 @@ for i=1,500 do
  assert(P.auctionPaused and not P.tvActionFailed and not P.browseKeys and not P.open)
  assert(writes==0 and P:GetText()=='old draft')
 end
-assert(#P.db.firstBlocks==1 and not P.db.firstBlocks[1].auction and P.db.firstBlocks[1].build=='0.2.4-beta.4')
+assert(#P.db.firstBlocks==1 and not P.db.firstBlocks[1].auction and P.db.firstBlocks[1].build=='0.2.4-beta.6')
 assert(#P.db.blockedHistory==24 and #P.db.auctionTrace==96)
 assert(P.db.blockedHistory[24].scope=='auction' and P.db.blockedHistory[24].context=='auction open')
 -- Recovery must not swallow an unfamiliar action. Further notifications
@@ -47,7 +111,10 @@ assert(P.db.blockedHistory[24].scope=='auction' and P.db.blockedHistory[24].cont
 block(false,'ClearTarget()')
 assert(P.tvActionFailed and P.db.lastBlockedAction=='ClearTarget()')
 local paused=writes
+local steps=P.db.blockSteps
+assert(steps and P.db.lastBlockedBuild==P.db.blockedHistory[24].build)
 for i=1,100 do block(false) end
+assert(P.db.blockSteps==steps,'lost the triggering steps in a burst')
 assert(writes==paused and P.db.lastBlockedAction=='ClearTarget()' and #P.db.firstBlocks==1)
 print('PASS 500 idle blocks, one unexpected action and 100 follow-up notifications')
 """,
@@ -68,7 +135,7 @@ event('GAME_PAD_ACTIVE_CHANGED',false);event('GAME_PAD_ACTIVE_CHANGED',true)
 block(false);assert(P.auctionPaused and not P.tvActionFailed,'idle exit')
 block(true);assert(not P.tvActionFailed and writes==0,'refocus')
 assert(P.db.blockedHistory[#P.db.blockedHistory].scope=='auction')
-assert(P.db.blockedHistory[#P.db.blockedHistory].build=='0.2.4-beta.4')
+assert(P.db.blockedHistory[#P.db.blockedHistory].build=='0.2.4-beta.6')
 PadChat_Toggle();assert(not P.open)
 visit('CLOSED');visit('SHOW');PadChat_Toggle();assert(not P.open)
 P:PrepareVoiceProbe();assert(not P.voiceProbeToken and not P:VoiceTransportDestination())

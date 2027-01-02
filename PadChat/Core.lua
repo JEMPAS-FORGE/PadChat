@@ -37,15 +37,27 @@ end
 function P:Print(message,...)
  DEFAULT_CHAT_FRAME:AddMessage('|cff7ee7d6PadChat|r: '..string.format(message,...))
 end
-function P.Normalize(value) return string.lower(value or '') end
+-- Windows Lua character classes can interpret parts of a UTF-8 name as
+-- whitespace, punctuation or controls. Preserve every non-ASCII byte for
+-- recipient identity. Search suggestions may relax spelling separately.
+function P.Normalize(s)
+ return (string.gsub(s or '','[A-Z]',string.lower))
+end
+function P.PlayerText(s,limit)
+ if issecretvalue and issecretvalue(s) or type(s)~='string' or #s==0 or #s>limit or P.InvalidDraft(s) then return false end
+ -- Only ordinary ASCII spaces can separate a regional first and last name.
+ return not (s:find('\194\160') or s:find('\225\154\128') or s:find('\226\128[\128-\143\170-\175]')
+  or s:find('\226\129[\159-\175]') or s:find('\227\128\128') or s:find('\239\187\191'))
+end
 function P:InitDB()
  PadChatDB=type(PadChatDB)=='table' and PadChatDB or {};self.db=PadChatDB
+ if self.SyncTheme then self:SyncTheme() end
  local action=self.db.lastBlockedAction
  if type(action)~='string' or #action>96 or not action:match('^[%a_][%w_%.:%(%)]+$') then self.db.lastBlockedAction=nil end
  local entries={}
  if type(self.db.words)=='table' then
   for word,count in pairs(self.db.words) do
-   if type(word)=='string' and #word>=2 and #word<=30 and not word:find('[%c|]')
+   if type(word)=='string' and #word>=2 and #word<=30 and not P.InvalidDraft(word)
     and type(count)=='number' and count==count and count>0 and count<math.huge then
     entries[#entries+1]={word,math.min(1000000,math.floor(count))}
    end
@@ -58,11 +70,30 @@ function P:InitDB()
  self.model=self:NewModel(self.db.draft);self.open=false
  -- A saved draft has no reliable recipient after login or reload.
  self.draftRoute=self.db.draft:match('%S') and 'restored' or nil
+ -- The retired PadUI setup shortcut can survive every reload as a draft.
+ -- Only retire the bare saved shortcut. Keep an Undo entry in this editor.
+ if not SLASH_PADUI1 and self.db.draft:lower():match('^%s*/padui%s*$') then
+  self:EditorInit(self.model)
+  if self.model:Replace('',0,#self.db.draft) then
+   self.db.draft='';self.draftRoute=nil
+  end
+ end
 end
 function P:IsOpen() return self.open end
 function P:GetText() return self.model and self.model.text or '' end
+-- The private Auction House surface records raw down edges separately.
+-- Only retire movement that already fired. Confirmations still need their
+-- original up edge, and an unrelated release must never edit a new field.
+function P:StopRepeat()
+ if self.repeatAction and self.browseKeys then
+  local press=self.browseKeys[self.repeatKey]
+  if type(press)=='table' and press.moved then self.browseKeys[self.repeatKey]=nil end
+ end
+ self.repeatAction=nil;self.repeatKey=nil;self.repeatPress=nil
+end
 function P:SetText(text)
  local m=self.model
+ if m.text~=text then self:StopRepeat() end
  m.retryVoice=nil
  if m.editor and m.text~=text then
   m.pos=nil;m.anchor=nil;m.back={};m.forward={};m.pair=nil;m.voiceUndo=nil;m.fix=nil;m.typingFix=nil;m.rememberPair=nil
@@ -82,8 +113,8 @@ function P:KnownNames()
  return names
 end
 function P:Learn(text)
- for word in string.lower(text):gmatch("[%a][%a\128-\255'-]*") do
-  if #word>=2 and #word<=30 then self.db.words[word]=math.min(1000000,(self.db.words[word] or 0)+1) end
+ for word in P.Normalize(text):gmatch("[A-Za-z\128-\255][A-Za-z\128-\255'-]*") do
+  if #word>=2 and #word<=30 and not P.InvalidDraft(word) then self.db.words[word]=math.min(1000000,(self.db.words[word] or 0)+1) end
  end
  -- Keep the personal dictionary bounded.
  local entries={};for word,count in pairs(self.db.words) do entries[#entries+1]={word,count} end

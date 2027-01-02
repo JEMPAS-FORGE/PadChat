@@ -63,14 +63,21 @@ end
 SLASH_WHISPER1='/w'
 ChatFrameUtil={
  GetActiveWindow=function() return nativeChat end,
+ ReplyTell=function() if nativeChat then nativeChat:SetFocus() end end,
+ ReplyTell2=function() if nativeChat then nativeChat:SetFocus() end end,
  SendTell=function(name)
   if nativeChat and not nativeChat.skipFocus then nativeChat:SetFocus() end
  end,
 }
 ''')
-for name in ['Core','Model','Numbers','Options','VoiceOptions','VoiceSetup','Minimap','Layout','UI','BNetWhispers','VoicePTT','Invites','Editor','Tools','Studio','Fields','Events']:
+# Derived fixtures attach the companion and full settings UI themselves.
+# Everything else follows the same module order as the game.
+toc=(root/'PadChat'/'PadChat.toc').read_text(encoding='utf-8-sig').splitlines()
+for name in [line[:-4] for line in toc if line.endswith('.lua')]:
+ if name in {'VoiceField','VoiceDirect','OptionsUX','Demand','WarcraftWords'}: continue
  l.execute((root/'PadChat'/f'{name}.lua').read_text(encoding='utf-8-sig'),'PadChat',l.globals().P)
 l.execute('''
+assert(P.toolModules==nil and P.IsReportView and P.RecipeMargin and P.Recipients and P.BankEvent and P.ReadSaleMail)
 P:InitDB();P.openBindingOwner.scripts.OnEvent(P.openBindingOwner,'PLAYER_LOGIN');P:Open();assert(P.open)
 assert(bindings.PAD1.name=='PadChatActionPAD1')
 assert(bindings.PADFORWARD.name=='PadChatSend')
@@ -172,7 +179,7 @@ local oldEnum,oldCVar=Enum,GetCVar
 Enum={BindingContext={GamepadModeInGameCore=1}}
 GetCVar=function(key) return key=='GamePadEmulateShift' and 'PADLTRIGGER' or 'NONE' end
 P:ApplyOpenBindings()
-assert(not bindings.PADBACK and bindings['SHIFT-PADBACK'].name=='PadChatShare')
+assert(not bindings.PADBACK and bindings['SHIFT-PADBACK'].name=='PadChatOpenTouch')
 GetCVar=function() return 'NONE' end
 P:ApplyOpenBindings()
 assert(not bindings.PADBACK and not bindings['SHIFT-PADBACK'])
@@ -300,7 +307,7 @@ local sentBefore=#sent
 ChatFrameUtil.SendTell('Group Leader')
 assert(P:VoiceDestination()=='/w Group-Leader')
 assert(focus==box and box:GetText()=='' and #sent==sentBefore)
-assert(P.pttNotice.text.text:find('Whisper to Group Leader',1,true))
+assert(P.pttNotice.title.text:find('Whisper to Group Leader',1,true) and P.pttNotice.text.text:find('hold PTT',1,true))
 P:PrepareVoiceProbe();assert(focus==box and not P.voiceProbeToken)
 box:ClearFocus()
 P:RememberIncomingVoiceWhisper('Someone-Else')

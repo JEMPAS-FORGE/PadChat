@@ -32,7 +32,7 @@ class InstallState { public string Game,Version; public bool Voice,Startup,Exter
 
 class Engine {
 
-  public const string Version="0.2.4-beta.3";
+  public const string Version="0.2.4-beta.6";
 
  public readonly string Root; public readonly bool Test;
 

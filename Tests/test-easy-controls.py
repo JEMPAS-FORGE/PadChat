@@ -68,4 +68,35 @@ P.model.retryVoice={expires=GetTime()-1}
 assert(not P:DraftRetry() and not P.model.retryVoice)
 assert(#sent==0)
 """)
+run("""
+P:ChooseRoute('WHISPER','Nova-Moon')
+P:SetText(string.rep('a',220))
+""")
+g['env']['stage'](l,'Truid.')
+g['env']['commit'](l,'REFUSED')
+run("""
+assert(P:DraftRetry() and P.keyboardHint.text:find('Shorten by 7 bytes'))
+P:BeginPhysicalTyping()
+local input=P.typeBox
+assert(focus==input)
+input.text='aaa';input.scripts.OnTextChanged(input,true)
+P:EndPhysicalTyping();P:Refresh()
+assert(P:DraftRetry())
+local b=P.keys[1][1]
+b.scripts.OnMouseDown(b,'LeftButton');b.scripts.OnLeave(b);b.scripts.OnClick(b,'LeftButton')
+assert(P:GetText()=='aaa' and P:DraftRetry())
+b.scripts.OnMouseDown(b,'LeftButton');b.scripts.OnClick(b,'LeftButton')
+assert(P:GetText()=='aaa Druid.' and not P:DraftRetry())
+P:Act('suggest');press('PAD1')
+assert(P:GetText()=='aaa' and P:VoiceDestination()=='/w Nova-Moon' and #sent==0)
+P:Studio().commands=true
+P.model.retryVoice={command=P:VoiceDestination(),body='start again',expires=GetTime()+120}
+P:RetryDraft()
+assert(P:GetText()=='aaa start again' and #sent==0)
+P.model.retryVoice={command=P:VoiceDestination(),body='waiting',expires=GetTime()+120}
+P:Refresh()
+P.model.retryVoice.expires=GetTime()
+P.frame.scripts.OnUpdate(P.frame,.1)
+assert(not P.model.retryVoice and P.model.rows[1][1].action~='retryVoice' and #sent==0)
+""")
 print('PASS easy controls and refused draft recovery')

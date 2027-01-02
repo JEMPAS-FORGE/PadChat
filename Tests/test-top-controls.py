@@ -5,20 +5,69 @@ env={'__file__':str(src)}
 exec(src.read_text(encoding='utf-8-sig').split("l.execute('''\nP:InitDB()")[0],env)
 env['l'].execute("""
 P:InitDB();P.openBindingOwner.scripts.OnEvent(P.openBindingOwner,'PLAYER_LOGIN')
-P:Open();P:SetText('test draft')
+P:Open()
+local old=P.ControllerBindingMode
+function P:ControllerBindingMode()return 'sony' end
+P:NoteInput(true);P:Refresh()
+local keys=P.keys[5]
+assert(P.audience:IsShown() and P.channelBar:IsShown() and P.audience.text=='Players nearby')
+assert(keys[1].shortcut.text=='L2' and keys[2].shortcut.text=='R2' and keys[3].shortcut.text=='Triangle' and not keys[5].shortcut)
+function P:ControllerBindingMode()return 'xbox' end
+P:Refresh();assert(keys[1].shortcut.text=='LT' and keys[3].shortcut.text=='Y' and not keys[5].shortcut)
+P:NoteInput(false);P:Refresh()
+assert(not keys[1].shortcut:IsShown() and not keys[3].shortcut:IsShown() and keys[5].text.h==46)
+P.ControllerBindingMode=old;P:NoteInput(true);P:SetText('test draft')
+assert(not P.audience:IsShown() and P.channelBar:IsShown())
 local function tap(key)
  local button=P.buttons[key]
  button.scripts.OnClick(button,'LeftButton',true)
  button.scripts.OnClick(button,'LeftButton',false)
 end
 local m=P.model
+do
+ -- A release may be lost on PC/controller handoff. Stop deleting on
+ -- interruption, consume a late release once, and keep a real hold useful.
+ local saved=C_GamePad
+ local button=P.buttons.PAD3
+ local function edge(down) button.scripts.OnClick(button,'LeftButton',down) end
+ local function tick(dt) clock=clock+dt;P.frame.scripts.OnUpdate(P.frame,dt) end
+ local id,pad,slot
+ C_GamePad={GetActiveDeviceID=function()if not id then error('lost device') end;return id end,
+  GetDeviceMappedState=function()return pad end,
+  ButtonBindingToIndex=function(key)if key=='PAD3' then return slot end end}
+ for _,mode in ipairs({'up','mouse','other key','disconnect','device','partial','remap','edit','voice','draft','hold'}) do
+  m.row=3;m.col=5;P:SetText('meet at the bank')
+  id,pad,slot=2,{buttons={true,true}},0
+  edge(true);assert(P:GetText()=='meet at the ban' and P.repeatAction=='delete')
+  if mode=='up' then pad.buttons[1]=false
+  elseif mode=='mouse' then P:NoteInput(false)
+  elseif mode=='other key' then tap('PAD1')
+  elseif mode=='disconnect' then id=nil
+  elseif mode=='device' then id=3
+  elseif mode=='partial' then pad.buttons={}
+  elseif mode=='remap' then slot=1
+  elseif mode=='edit' then P:Edit('all')
+  elseif mode=='voice' then assert(P:DraftPhrase('please'))
+  elseif mode=='draft' then P:SetText('different draft') end
+  local expected=P:GetText()
+  tick(.46)
+  if mode=='hold' then expected='meet at the ba';assert(P.repeatAction=='delete')
+  else assert(not P.repeatAction,mode) end
+  id=2;pad.buttons[1]=false
+  tick(.2);edge(false);tick(.6)
+  assert(P:GetText()==expected and not P.repeatAction,mode)
+  if mode=='mouse' then assert(not P:PadHints()) end
+ end
+ C_GamePad=saved
+ P:SetText('test drafts');edge(false);assert(P:GetText()=='test draft' and not P.repeatAction)
+end
 m.row=2;m.col=5;P:Refresh()
 tap('PADDUP');assert(m.row==1 and not P.topKey)
 local col=m.col
 tap('PADDUP');assert(P.topKey=='draft' and not P.repeatAction)
 tap('PADDUP');assert(P.topKey=='options' and not P.repeatAction)
 tap('PADDLEFT');assert(P.topKey=='channels')
-tap('PAD1');assert(P.tool and P.tool.wheel)
+tap('PAD1');assert(P.tool and P.tool.wheel and not P.channelBar:IsShown())
 tap('PAD2');assert(not P.tool and P:GetText()=='test draft')
 P.destinationButton.scripts.OnClick(P.destinationButton);assert(P.tool and P.tool.wheel)
 tap('PAD2');assert(not P.tool and P:GetText()=='test draft')
@@ -102,6 +151,7 @@ up();key('PADFORWARD');assert(book.edit==1);back()
 up();up();ok();assert(book.edit==1 and not P.topKey)
 up();assert(book.edit==2);local edited=book.items[book.row].id;ok();assert(book.state.plan[edited]==2);if P.searchField.market then assert(P.tool.book.right);P:ShoppingList(false) end;assert(P.tool.planCount==1)
 up();up();right();ok()
+assert(P.tool.auctionWheel and P.tool.items[P.tool.index].label=='Recipes');back()
 assert(not P.open and b.text=='' and P:GetText()=='old draft')
 assert(attempts==0 and #sent==initial and #deliveries==0)
 \"\"\")

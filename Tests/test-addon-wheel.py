@@ -61,15 +61,27 @@ local function pick(id,go)
  end
  error('not found '..id)
 end
+P.db.appearance={theme='Alliance'}
 start()
+assert(P.channelDial.pcFaction=='Alliance' and P.channelDial.pcOrbit.pcDesign=='orbit')
+assert(not P.channelDial.hub:IsShown() and not P.channelDial.ring:IsShown())
+assert(P.channelDial.hot:IsShown() and P.channelDial.pcAura:IsShown() and P.channelDial.hot.texture:find('WheelArt'))
 assert(#P.tool.addonWheel.list==10,#P.tool.addonWheel.list)
 assert(P.tool.items[1].label=='Odd Jobs' and P.channelDial.buttons[1].badge.texture==1234)
 assert(P.tool.addonWheel.pages==2)
+local b=P.channelDial.buttons[1]
+b.scripts.OnMouseDown(b,'LeftButton');P:Act('suggest');b.scripts.OnClick(b,'LeftButton')
+assert(#calls==0 and P.open and P.tool.addonWheel.page==2)
+P:Act('channel')
 P:ToolStick(0,1);P:Act('suggest');P:ToolStick(0,0)
 assert(#calls==0 and P.tool.addonWheel.page==2)
 P:Act('channel');P:ToolStick(0,1);P:ToolStick(0,0)
 assert(#calls==1 and calls[1]=='OddJobs LeftButton' and not P.open)
-start();pick('Waylaid Helper',true);assert(calls[2]=='WaylaidHelper RightButton')
+P.db.appearance.theme='Warcraft'
+start();assert(P.channelDial.ring:IsShown() and P.channelDial.hub:IsShown() and P.channelDial.hot:IsShown())
+assert(P.channelDial.pcOrbit.pcDesign=='rubyRim' and P.channelDial.ring.texture:find('WheelArt'))
+assert(P.channelDial.pcAura:IsShown() and P.channelDial.hot:IsShown())
+pick('Waylaid Helper',true);assert(calls[2]=='WaylaidHelper RightButton')
 start();pick('BigWigs',true);assert(calls[3]=='BigWigs RightButton')
 start();pick('OneForAll',true);assert(calls[4]=='OneForAll LeftButton')
 start();pick('Extra',true);assert(calls[5]=='Extra LeftButton')
@@ -80,10 +92,26 @@ start();pick('Broken',true);assert(not P.open)
 SLASH_CRAFTSERVICES1='/cs';SlashCmdList.CRAFTSERVICES=function(arg)used('CraftServices',arg)end
 start();pick('Craft Services',true);assert(calls[9]=='CraftServices show')
 start();P:ToolStick(0,1);P:Act('close');assert(not P.tool and P.open)
-P:Wheel();P:ToolStick(0,1);P:ToolStick(0,0);assert(P.tool and P.tool.title=='Choose a destination')
+P:Wheel();P:ToolStick(0,1);P:ToolStick(0,0);assert(not P.tool and P.open and #calls==9)
 start();P:ToolStick(0,1);OddJobs_OnAddonCompartmentClick=nil;P:ToolStick(0,0);assert(not P.tool and P.open)
 start();P:ToolStick(0,1);P.padInactive=true;P:ToolStick(0,0);assert(P.open);P.padInactive=nil
 P.auctionOpen=true;assert(not P:CanLaunchAddons());P.auctionOpen=nil
-assert(#calls==9 and #sent==n)
+P.db.appearance.releaseWheel=false
+start();P:ToolStick(1,0);P:ToolStick(0,0)
+assert(P.tool.addonWheel and not P.tool.releaseWheel and P.tool.index~=1 and #calls==9)
+pick('Waylaid Helper',true);assert(calls[10]=='WaylaidHelper RightButton' and #sent==n)
+-- A long caption can shrink in the centre without changing its action or help.
+P:Open()
+local d=P.channelDial
+local label='ÉtoileWWWWWWWWWWWW42'
+local function measure(line) return #line.text*9 end
+d.buttons[1].caption.GetUnboundedStringWidth=measure
+d.target.GetUnboundedStringWidth=measure
+P:AddonWheel({{label=label,id='labeltest',mode='Open'}},1)
+for _,line in ipairs({d.buttons[1].caption,d.target}) do
+ assert(line.text:find('^É') and line.text:find('42$') and #line.text<13)
+end
+assert(d.help.text:find(label,1,true) and P.tool.items[1].label==label)
+P:Close()
 """)
 print("PASS addon wheel, icon, paging, release, launcher discovery, deduplication, stale actions, cancellation, guards")

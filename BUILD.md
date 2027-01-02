@@ -1,8 +1,4 @@
-# Build the Beta 4 addon
-
-Zip the PadChat directory from the repository root, keeping the PadChat folder at the top of the ZIP. The Windows build scripts and guide below target the unchanged Beta 3 voice companion. Beta 4 ships only the addon and source.
-
-# Build 0.2.4 Beta 3
+# Build PadChat 0.2.4 Beta 6
 
 From a clean source extraction, run python Tests/fetch-ui-fixtures.py to obtain immutable, hash-checked third-party UI references for offline tests. These reference files are not part of the source archive or licensed under PadChat's licence. Run python build-guide.py with ReportLab and pypdf before packaging if changing the PDF. README.md generates all three quick-start copies. Use a matching frozen speech backend as described below.
 

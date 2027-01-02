@@ -112,6 +112,14 @@ for setup,target,expected in [
     lua.execute("P:CommitDirectVoice();assert(P.pttBox:GetText():find('ISSUED'));P:CommitDirectVoice();P:PTTReleaseFocus()")
     assert lua.eval('#deliveries')==n+1 and lua.eval('deliveries[#deliveries].target')==target
     assert lua.eval('deliveries[#deliveries].body')==expected and lua.eval("focus==b and b.text==''")
+# The original native whisper and the dictated body keep every UTF-8 byte.
+for name in ('Islà','Válor-Ånvïl','Łódź','Árie-Vale'):
+    lua.execute("b=whisper(false);b.kind='WHISPER';b.target=...;b:SetText('Hí');probe()",name)
+    n=lua.eval('#deliveries')
+    stage("Šyla voilà")
+    lua.execute('P:CommitDirectVoice();P:PTTReleaseFocus()')
+    assert lua.eval('#deliveries')==n+1 and lua.eval('deliveries[#deliveries].target')==name
+    assert lua.eval('deliveries[#deliveries].body')=='Hí Šyla voilà'
 # Account reuse, API refusal, and other text fields cannot send a whisper.
 for change, result in [("bnOK=false","ERROR"),("bnTag='Changed#0000'","REFUSED")]:
     lua.execute("bnOK=true;bnTag='Example#0000';b=whisper(false);probe()")
@@ -122,6 +130,14 @@ for change, result in [("bnOK=false","ERROR"),("bnTag='Changed#0000'","REFUSED")
     lua.execute("P:PTTReleaseFocus();assert(b.text=='Invite please.')")
 lua.execute("bnOK=true;bnTag='Example#0000'")
 count_before_refusals=lua.eval('#deliveries')
+# A numeric ID or account name can resolve to a different BattleTag even
+# when the native box looks unchanged. Never type into that conversation.
+for target in (17,'Friend'):
+    lua.execute("bnTag='Example#0000';b=whisper(false);b.target=...;b:SetText('Before');probe()",target)
+    stage('private')
+    lua.execute("bnTag='Reassigned#0000';P:CommitDirectVoice();P:PTTReleaseFocus()")
+    assert lua.eval("b.text=='Before'") and lua.eval('#deliveries')==count_before_refusals
+lua.execute("bnTag='Example#0000'")
 for change in ["b.target='Someone else'","b.text='edited elsewhere'","b.caret=1","switch(native('other'))","b.shown=false","combat=true"]:
     lua.execute("b=whisper(false);b.text='hi';b.caret=2;probe();"+change)
     lua.execute("P:PreparePTT(); assert(not P.directVoiceToken); combat=false;P:AbortDirectVoice()")

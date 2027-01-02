@@ -23,6 +23,11 @@ partial class VoicePTT {
   AtomicVoiceFile(GameSettingsPath(),json.Serialize(settings));CheckExperience(VoiceSettingsAlreadyApplied(settings),"Unchanged voice preferences must not restart capture engine");
   voiceShortcut=new VoiceShortcut{kind="mouse",key=5,modifiers=0};CheckExperience(!VoiceSettingsAlreadyApplied(settings),"Runtime shortcut change must be reapplied");voiceShortcut=settings.shortcut;
   string preferenceFixture=Path.Combine(dataRoot,"AppearanceFixture.lua");
+  foreach(string theme in new[]{"Classic","Warcraft","Modern","Horde","Alliance","Dark","Contrast"}){
+   File.WriteAllText(preferenceFixture,"PadChatDB = { [\"appearanceWire\"] = \"PCA1;20;BOTTOM;0;1\", [\"voiceStyleWire\"] = \"PCS1;"+theme+";Subtle\" }");
+   ReadGameAppearance(preferenceFixture);LoadAppearance();
+   CheckExperience(appearance.theme==(theme=="Classic"?"Warcraft":theme)&&appearance.effects=="Subtle","Overlay theme migration");
+  }
   File.WriteAllText(preferenceFixture,"PadChatDB = { [\"appearanceWire\"] = \"PCA1;20;BOTTOM;0;1\" }");
   ReadGameAppearance(preferenceFixture);CheckExperience(appearance.size==20&&appearance.position=="BOTTOM"&&!appearance.meter&&appearance.sound&&VoiceSettingsAlreadyApplied(settings),"Appearance-only update isolation");
   File.WriteAllText(preferenceFixture,"PadChatDB = { [\"appearanceWire\"] = \"PCA1;99;TOP;1;0\" }");

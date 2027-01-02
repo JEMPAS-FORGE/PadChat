@@ -45,13 +45,13 @@ local function span(m)
  return math.min(i,j),math.max(i,j)
 end
 local function word(s)
- return type(s)=='string' and #s>0 and #s<=36 and s:match("^[%a\128-\255][%a\128-\255'%-]*$")~=nil
+ return type(s)=='string' and #s>0 and #s<=36 and not P.InvalidDraft(s) and s:match("^[%a\128-\255][%a\128-\255'%-]*$")~=nil
 end
 local function corrected(self,old,value)
   if P.model==self and P:CanFixWords() and #old>=3 and #value>=3
-   and old:lower()~=value:lower() and not P:Studio().dictionary[old:lower()] then
+   and P.Normalize(old)~=P.Normalize(value) and not P:Studio().dictionary[P.Normalize(old)] then
    local seen=P.recentFixes or {}
-   local key=old:lower()..' '..value
+   local key=P.Normalize(old)..' '..value
    for i,v in ipairs(seen) do
     if key==v then self.rememberPair=self.pair;table.remove(seen,i);break end
    end
@@ -75,7 +75,7 @@ function P:EditorInit(m)
   if not self:Accepts(result) then return false end
   local old=self.text:sub(a+1,b)
   self.pair=nil;self.rememberPair=nil
-  if word(old) and word(value) and old~=value then self.pair={old:lower(),value} end
+  if word(old) and word(value) and old~=value then self.pair={P.Normalize(old),value} end
   local typing=self.typingFix
   self.typingFix=nil
   if self.fix and self.pair and #value==1 then
@@ -88,7 +88,7 @@ function P:EditorInit(m)
    if word(typed..value) then
     typing.next=a+1;self.typingFix=typing
    elseif value:match('^[ .,!?;:]$') and word(typed) and word(typing.original) then
-    self.pair={typing.original:lower(),typed}
+    self.pair={P.Normalize(typing.original),typed}
     corrected(self,typing.original,typed)
    end
   end
@@ -108,7 +108,7 @@ function P:EditorInit(m)
      end
      if before:sub(-1)==' ' then return false end
     end
-    if value:match('^[.,!?:;]$') and before:match('%S +$') then
+    if value:match('^[.,!?:;]$') and before:match('[^ \n] +$') then
      return self:Replace(value,#before:gsub(' +$',''),a)
     end
    end
@@ -165,6 +165,7 @@ function P:EditorInit(m)
  end
 end
 function P:Edit(action,arg)
+ self:StopRepeat()
  local m=self.model
  if not self.open or not m or m.fix or m.numeric or self.invitePicking or self.tvActionFailed or InCombatLockdown() then return end
  if self.searchField and not self:SearchFieldReady() then self:Close();return end
@@ -191,7 +192,7 @@ function P:Edit(action,arg)
  elseif action=='delWord' then
   if a==b then
    local before=s:sub(1,a)
-   a=(before:find('%S+%s*$') or 1)-1
+   a=(before:find('[^ \n]+[ \n]*$') or 1)-1
   end
   m:Replace('',a,b)
  elseif action=='clear' then m:Replace('',0,#s)
@@ -209,7 +210,7 @@ function P:Edit(action,arg)
 end
 function P:RememberDraft()
  local text=self:GetText()
- if not self.open or self.searchField or self.invitePicking or not text:match('%S') or text:match('^%s*/') or text:find('[%c|]') then return end
+ if not self.open or self.searchField or self.invitePicking or not text:match('%S') or text:match('^%s*/') or P.InvalidDraft(text) then return end
  local route=self.draftRoute
  if not route then return end
  self.sentDrafts=self.sentDrafts or {}
@@ -225,7 +226,8 @@ local names={
  {'storm wind','Stormwind'}, {'hearth stone','Hearthstone'},
 }
 local function suggestedName(m,first,phrase)
- local value=phrase:lower()
+ if P.WarcraftSuggestion then return P:WarcraftSuggestion(m,first,phrase) end
+ local value=P.Normalize(phrase)
  local best
  for _,pair in ipairs(names) do
   local a,b=value:find("%f[%w\128-\255'%-]"..pair[1].."%f[^%w\128-\255'%-]")
@@ -247,18 +249,54 @@ function P:AcceptNameFix()
   or self.voiceCapture or self.voiceDraft or self.tool or m.fix or InCombatLockdown() then return end
  if not m:Replace(fix.name,fix.first,fix.last) then return end
  m.voiceUndo={before=u.after,after=m.text,route=self.draftRoute,corrected=fix.first}
+ if fix.finish and fix.finish>fix.last then
+  local start=fix.first+#fix.name
+  m.voiceUndo.nameFix=suggestedName(m,start,u.after:sub(fix.last+1,fix.finish))
+ end
  m.pos=nil;m.row=1;m.col=1;m.navX=nil
  self:Refresh()
 end
-function P:DraftPhrase(body)
+-- Share formatting and byte accounting between initial dictation and a
+-- deliberate retry. Recovered speech is text only, never an edit command.
+local function voiceWords(self,m,phrase,a,b,opt)
+ if opt.punctuation=='plain' then phrase=phrase:gsub('[.,!?;:]+$','')
+ elseif opt.punctuation=='sentence' and a==b and b==#m.text and not phrase:match('[.!?]$') then phrase=phrase..'.' end
+ if m.fix then phrase=phrase:gsub('[.,!?;:]+$','')
+ elseif a~=b and word(m.text:sub(a+1,b)) then phrase=phrase:gsub('[.!?]+$','') end
+ if opt.dictionary then
+  phrase=phrase:gsub("[%a\128-\255][%a\128-\255'%-]*",function(w)
+   local v=opt.dictionary[P.Normalize(w)]
+   if word(v) then return v end
+  end)
+ end
+ if phrase=='' then return end
+ local before=m.text
+ if a==b and before:sub(1,a):match('[^ \n]$') and not phrase:match('^[.,!?:;]') then phrase=' '..phrase end
+ local trimSpace=a==b and not self.searchField and not before:match('^%s*/') and phrase:match('^[.,!?:;]')
+  and before:sub(1,a):match('[^ \n] +$') and #before:sub(1,a):gsub(' +$','') or nil
+ if a==b and before:sub(b+1):match('^[%w\128-\255]') then phrase=phrase..' ' end
+ if self.WarcraftPhrase then phrase=self:WarcraftPhrase(m,trimSpace or a,b,phrase,opt.dictionary) end
+ return phrase,trimSpace or a
+end
+function P:RetryVoiceHint(body)
+ local m=self.model
+ local phrase,first=voiceWords(self,m,body:match('^ *(.-) *$'),#m.text,#m.text,self:Studio())
+ if not phrase then return 'No words to add. Hold push-to-talk to dictate again.' end
+ local extra=first+#phrase-(m.maxBytes or 220)
+ if extra>0 then return 'Shorten by '..extra..(extra==1 and ' byte' or ' bytes')..', then choose Retry voice.' end
+ return 'Retry voice adds the missed words to this draft. Nothing is sent.'
+end
+function P:DraftPhrase(body,retry)
+ self:StopRepeat()
  local m=self.model
  self:EditorInit(m)
  local opt=not self.searchField and self:Studio() or {}
  local a,b=span(m)
- local phrase=body:match('^%s*(.-)%s*$')
+ local phrase=body:match('^ *(.-) *$')
  if phrase=='' or phrase:sub(1,1)=='/' then return false end
- if opt.commands and not m.fix then
-  local cmd=phrase:lower():gsub('[.!?]+$','')
+ if retry then a,b=#m.text,#m.text end
+ if not retry and opt.commands and not m.fix then
+  local cmd=P.Normalize(phrase):gsub('[.!?]+$','')
   if cmd=='new sentence' and not m.text:match('^%s*/') then
    if a~=b or a~=#m.text then self:VoiceChannelNotice('Move to the end to start a new sentence.');return true end
    local last=m.text:gsub(' +$','')
@@ -276,29 +314,18 @@ function P:DraftPhrase(body)
    return true
   end
  end
- if opt.punctuation=='plain' then phrase=phrase:gsub('[.,!?;:]+$','')
- elseif opt.punctuation=='sentence' and a==b and b==#m.text and not phrase:match('[.!?]$') then phrase=phrase..'.' end
- if m.fix then phrase=phrase:gsub('[.,!?;:]+$','')
- elseif a~=b and word(m.text:sub(a+1,b)) then phrase=phrase:gsub('[.!?]+$','') end
- if opt.dictionary then
-  phrase=phrase:gsub("[%a\128-\255][%a\128-\255'%-]*",function(w)
-   local v=opt.dictionary[w:lower()]
-   if word(v) then return v end
-  end)
- end
- if phrase=='' then return false end
+ local first
+ phrase,first=voiceWords(self,m,phrase,a,b,opt)
+ if not phrase then return false end
  local before=m.text
- if a==b and before:sub(1,a):match('%S$') and not phrase:match('^[.,!?:;]') then phrase=' '..phrase end
- local trimSpace=a==b and not self.searchField and not before:match('^%s*/') and phrase:match('^[.,!?:;]')
-  and before:sub(1,a):match('%S +$') and #before:sub(1,a):gsub(' +$','') or nil
- if a==b and before:sub(b+1):match('^[%w\128-\255]') then phrase=phrase..' ' end
  local pos,anchor=m.pos,m.anchor
  local fixing=m.fix
  if fixing and phrase==before:sub(a+1,b) then self:CancelWordFix();return true end
- if not m:Replace(phrase,trimSpace) then self:VoiceChannelNotice('Draft unchanged. Check the selection and space available.');return false end
+ if not m:Replace(phrase,first,b) then self:VoiceChannelNotice('Draft unchanged. Check the selection and space available.');return false end
+ if retry then m.retryVoice=nil;m.row=2;m.col=5;m.navX=nil end
  if fixing then m.pos=nil;m.row=1;m.col=1 end
  m.voiceUndo={before=before,after=m.text,route=self.draftRoute,pos=pos,anchor=anchor,corrected=fixing and a}
- if not fixing and self:CanFixWords() then m.voiceUndo.nameFix=suggestedName(m,trimSpace or a,phrase) end
+ if not fixing and self:CanFixWords() then m.voiceUndo.nameFix=suggestedName(m,first,phrase) end
  self:Refresh();return true
 end
 function P:SelectedWord()
@@ -386,12 +413,19 @@ function P:WordAlternatives()
  local w=self:SelectedWord()
  local results={}
  if not w then return results end
- w=w:lower()
+ w=P.Normalize(w)
  local seen={}
- local function add(v)
-  if not word(v) or seen[v:lower()] or v:lower()==w or math.abs(#v-#w)>3 then return end
-  seen[v:lower()]=true
-  local lower=v:lower()
+ local function add(v,alias)
+  if not word(v) or P.Normalize(v)==w or not alias and math.abs(#v-#w)>3 then return end
+  if seen[P.Normalize(v)] then
+   if not alias then return end
+   for _,r in ipairs(results) do
+    if P.Normalize(r.name)==P.Normalize(v) then r.score=0;r.name=v;return end
+   end
+  end
+  if alias then seen[P.Normalize(v)]=true;results[#results+1]={name=v,score=0};return end
+  seen[P.Normalize(v)]=true
+  local lower=P.Normalize(v)
   local d={[0]=0}
   for j=1,#w do d[j]=j end
   for i=1,#v do
@@ -404,6 +438,7 @@ function P:WordAlternatives()
  for v in pairs(self.db.words or {}) do add(v) end
  pcall(localWords,self,add)
  for v in ('Sungrass Deadmines Stratholme Stormwind Azeroth Durotar Blackrock tank healer healing party guild group quest vendor whisper invite ready summon portal dungeon damage crafting leather silver gold ore herbs spells'):gmatch('%a+') do add(v) end
+ if self.WarcraftAlternatives and (self.db.voiceOptions or {}).wowWords~='off' then self:WarcraftAlternatives(w,add) end
  table.sort(results,function(x,y) if x.score==y.score then return x.name<y.name end return x.score<y.score end)
  return results
 end
@@ -440,12 +475,12 @@ function P:FocusFixWord(f,index)
  local choices={}
  f.choices=choices
  local function add(name)
-  if not word(name) or name:lower()==token.label:lower() or #name>13 then return end
+  if not word(name) or P.Normalize(name)==P.Normalize(token.label) or #name>13 then return end
   if not m:Accepts(f.text:sub(1,token.first)..name..f.text:sub(token.last+1)) then return end
   for _,choice in ipairs(choices) do if choice.replacement==name then return end end
   choices[#choices+1]={label=name,action='replaceWord',replacement=name}
  end
- add(self:Studio().dictionary[token.label:lower()])
+ add(self:Studio().dictionary[P.Normalize(token.label)])
  for _,alt in ipairs(self:WordAlternatives()) do
   if alt.score<=math.min(2,math.floor(#token.label/3)) then add(alt.name) end
   if #choices>=4 then break end

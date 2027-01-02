@@ -8,6 +8,7 @@ end
 
 function P:CanDictateToField(box)
  if self.StudioModal and self:StudioModal() then return false end
+ if self:NativeBagSearch(box) or self:NativeAuctionEditor(box) then return false end
  if not box or secret(box) or box==self.pttBox or box==self.typeBox or InCombatLockdown() then return false end
  if box.IsForbidden and box:IsForbidden() or self.RestrictedField and self:RestrictedField(box) then return false end
  if box.IsNumeric and box:IsNumeric() and self.NumberField and not self:NumberField(box) then return false end
@@ -37,6 +38,8 @@ end
 local function accessible(f)
  local box=f.box
  return not P.tvActionFailed and not InCombatLockdown() and not (P.StudioModal and P:StudioModal())
+  and not P:NativeBagSearch(box) and not P:NativeChatOwnsFocus(box) and not P:NativeAuctionEditor(box)
+  and (not P.ControllerInputStable or P:ControllerInputStable())
   and (not box.IsForbidden or not box:IsForbidden())
   and not (P.RestrictedField and P:RestrictedField(box))
   and not box:IsProtected() and box:IsEnabled() and not box:IsPassword()
@@ -77,7 +80,11 @@ function P:ParkVoiceField()
   not same(f.original,snapshot(f.box)) then return end
  -- Record only changes made synchronously by Blizzard's own focus-loss handler.
  f.switching=true
- self.pttBox:Show();self.pttBox:SetFocus()
+ self.pttBox:Show()
+ if self.voiceField~=f or f.cancelled or not accessible(f) or GetCurrentKeyBoardFocus()~=f.box then
+  f.switching=nil;f.cancelled=true;self.pttBox:Hide();return
+ end
+ self.pttBox:SetFocus()
  f.switching=nil
  f.parked=snapshot(f.box)
  if f.cancelled or not accessible(f) or GetCurrentKeyBoardFocus()~=self.pttBox or not f.parked or f.original.text~=f.parked.text then return end
@@ -111,8 +118,12 @@ function P:ResumeVoiceField()
    elseif original.kind=='CHANNEL' then box:SetChannelTarget(original.target) end
   end
  end
- if not box:IsVisible() then return end
- box:SetFocus()
+ -- Show and chat setters may have activated a different editor or changed
+ -- the controller UI. The original snapshot alone cannot grant focus.
+ local focus=GetCurrentKeyBoardFocus()
+ if secret(focus) or focus and focus~=self.pttBox and focus~=box then return end
+ if self.voiceField~=f or f.cancelled or f.visit~=self.auctionVisit or not box:IsVisible() or not accessible(f) then return end
+ if focus~=box then box:SetFocus() end
  f.parked=nil
  return self:VoiceFieldValid()
 end
@@ -154,14 +165,18 @@ function P:CommitVoiceField(words)
  if box:IsNumeric() then return 'REFUSED' end
  local before=o.text:sub(1,o.cursor)
  local after=o.text:sub(o.cursor+1)
- if not box:IsNumeric() and after=='' and before:match('[%w]$') and words:match('^[%w]') then words=' '..words end
+ if not box:IsNumeric() and after=='' and before:match('[%w\128-\255]$') and words:match('^[%w\128-\255]') then words=' '..words end
  local value=before..words..after
- if f.whisperKind and (#value>245 or value:find('[%c|]') or value:match('^%s*/')) then return 'REFUSED' end
+ if f.whisperKind and (#value>245 or P.InvalidDraft(value) or value:match('^%s*/')) then return 'REFUSED' end
  local bytes,letters=box:GetMaxBytes(),box:GetMaxLetters()
  if bytes>0 and #value>bytes or letters>0 and #value:gsub('[\128-\191]','')>letters then return 'REFUSED' end
  -- Use the captured byte caret even if focus changes cleared native selection.
  box:SetCursorPosition(o.cursor)
  if not self:VoiceFieldValid() or GetCurrentKeyBoardFocus()~=box then return 'REFUSED' end
+ -- A display name or numeric ID may now point at another account. Do
+ -- this before insertion as well as checking the recipient at commit.
+ if f.whisperKind=='BN_WHISPER' and (not f.whisperAccount or
+   f.whisperTarget~=f.whisperAccount.tag and self:FindBNetRecipient(f.whisperTarget)~=f.whisperAccount) then return 'REFUSED' end
  box:Insert(words)
  f.original=snapshot(box)
  if not f.original or f.original.text~=value then return 'REFUSED' end

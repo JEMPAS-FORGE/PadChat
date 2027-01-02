@@ -15,7 +15,9 @@ local function tab(label)
  for i,v in ipairs(book.tabs) do if v.label==label then return i end end
  error('missing '..label)
 end
-local function press(btn) btn.scripts.OnClick(btn) end
+local function press(btn)
+ btn.scripts.OnMouseDown(btn,'LeftButton');btn.scripts.OnClick(btn,'LeftButton')
+end
 assert(#book.tabs[tab('Brews')].items==1)
 tap('PADDUP');assert(P.topKey=='tab1' and book.row==1);tap('PADDDOWN');assert(not P.topKey and book.row==1)
 tap('PADDUP')

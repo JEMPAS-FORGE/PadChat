@@ -30,6 +30,19 @@ partial class VoicePTT {
   else if(appearance.position=="BOTTOM")top=area.Bottom-margin-height;
   return new Rectangle(area.Left+(area.Width-width)/2,top,width,height);
  }
+ // Match Layout.lua's top-centred notification stack. Use the game client
+ // height for scale, never the primary monitor's size or a second DPI scale.
+ static Rectangle VoiceNoticeBounds(Rectangle client,Rectangle work,int rows) {
+  var area=Rectangle.Intersect(client,work);
+  if(area.Width<1||area.Height<1)area=work;
+  if(area.Width<1||area.Height<1)return Rectangle.Empty;
+  double unit=Math.Max(.8,Math.Min(2.25,area.Height/960.0));
+  double scale=unit*appearance.size/16.0;
+  int inset=Math.Min((int)Math.Round(24*unit),Math.Min(area.Width,area.Height)/8);
+  int width=Math.Min((int)Math.Round(432*scale),area.Width-2*inset);
+  int height=Math.Min((int)Math.Round((72+Math.Max(0,rows-3)*20)*scale),area.Height-2*inset);
+  return new Rectangle(area.Left+(area.Width-width)/2,area.Top+inset,width,height);
+ }
  static bool PositionVoiceOverlay() {
   IntPtr foreground=GetForegroundWindow();
   IntPtr game=IsGame(foreground)?foreground:IsGame(target)?target:IntPtr.Zero;
@@ -41,23 +54,46 @@ partial class VoicePTT {
   // physical DWM rectangles with DPI-virtualised WinForms coordinates.
   if(game!=IntPtr.Zero&&GetClientRect(game,out rect)&&ClientToScreen(game,ref origin))
    client=new Rectangle(origin.x,origin.y,Math.Max(0,rect.right-rect.left),Math.Max(0,rect.bottom-rect.top));
-  ApplyOverlayFont();Rectangle bounds=VoiceOverlayBounds(client,work);
+  ApplyOverlayFont();
+  var bounds=badge.InNotice?VoiceNoticeBounds(client,work,3):VoiceOverlayBounds(client,work);
+  if(badge.InNotice&&!badge.CaptureVisible&&bounds.Width>=160){
+   // Review and recovery messages must remain readable, even for long drafts.
+   int rows=badge.StatusRows(bounds.Width,bounds.Height);
+   if(rows>3)bounds=VoiceNoticeBounds(client,work,rows);
+  }
   if(bounds.IsEmpty)return false;
   if(badge.Bounds!=bounds)badge.Bounds=bounds;
   return true;
  }
+ static void UpdateVoiceBadge(long now) {
+  badge.UpdateProcessing(phase=="processing");
+  badge.SetMicrophoneState(phase=="recording"||phase=="probe"&&!probeResult,
+    phase=="recording"&&overlayMicReady,level,overlayLevelAt,now);
+ }
  static void ShowVoiceOverlay() {
-  // Badge.ShowWithoutActivation and WS_EX_NOACTIVATE preserve the game focus.
-  // Bounds change only this application's window, never the game or display.
-  try{if(PositionVoiceOverlay()){badge.UpdateProcessing(appearance.meter&&phase=="processing",Now);badge.SetMicrophoneState(appearance.meter&&(phase=="recording"||phase=="probe"&&!probeResult),phase=="recording"&&overlayMicReady,level,overlayLevelAt,Now);badge.Show();badge.RenderOverlay(Now,true);RaiseOwnVoiceOverlay();}else badge.Hide();}
-  catch{try{badge.Hide();}catch{}} // Display failures must not cancel speech.
+  // Keep this notice pinned through review, delivery and its acknowledgement.
+  // Independent helper diagnostics still respect the separate overlay preference.
+  if(badge==null||badge.IsDisposed)return;
+  try{
+   bool ending=badge.Visible&&badge.CaptureVisible;
+   long now=Now;
+   UpdateVoiceBadge(now);
+   badge.SetNotice(ending||badge.CaptureVisible||phase=="review"||phase=="result"||phase=="delivery");
+   if(!PositionVoiceOverlay()){badge.Hide();return;}
+   // A layered window retains its previous bitmap when hidden. Replace it
+   // while still hidden so the first visible frame belongs to this press.
+   badge.RenderOverlay(now,true);
+   if(!badge.Visible)badge.Show();
+   RaiseOwnVoiceOverlay();
+  }catch{try{badge.Hide();}catch{}} // Display failures must not cancel speech.
  }
  static void MaintainVoiceOverlay() {
   if(badge==null||badge.IsDisposed||!badge.Visible)return;
   try{
-   if(Now>=overlayFollowAt){overlayFollowAt=Now+100;if(!PositionVoiceOverlay()){badge.Hide();return;}RaiseOwnVoiceOverlay();}
-   badge.UpdateProcessing(appearance.meter&&phase=="processing",Now);badge.SetMicrophoneState(appearance.meter&&(phase=="recording"||phase=="probe"&&!probeResult),phase=="recording"&&overlayMicReady,level,overlayLevelAt,Now);
-   badge.RenderOverlay(Now,false);
+   long now=Now;
+   UpdateVoiceBadge(now);
+   if(now>=overlayFollowAt){overlayFollowAt=now+100;if(!PositionVoiceOverlay()){badge.Hide();return;}RaiseOwnVoiceOverlay();}
+   badge.RenderOverlay(now,false);
   }catch{badge.Hide();} // Display failure never sends or cancels a message.
  }
  static void TestVoiceOverlay() {
@@ -76,10 +112,23 @@ partial class VoicePTT {
   };
   foreach(var pair in cases) {
    var area=Rectangle.Intersect(pair[0],pair[1]);if(area.Width<1||area.Height<1)area=pair[1];
+   var notice=VoiceNoticeBounds(pair[0],pair[1],3);
+   if(!area.Contains(notice)||notice.Top-area.Top>area.Height/8||
+      Math.Abs(notice.Left*2+notice.Width-(area.Left*2+area.Width))>1)
+    throw new Exception("Recording notice not top-centred in the visible game client");
    var bounds=VoiceOverlayBounds(pair[0],pair[1]);
    if(bounds.Width<1||bounds.Height<1||!area.Contains(bounds)||bounds.Width>900||bounds.Height>160)
     throw new Exception("Voice overlay escaped the game/monitor work area");
   }
+  var previous=appearance;
+  try {
+   var screen=new Rectangle(200,90,1600,960);
+   foreach(string position in new[]{"CENTER","TOP","BOTTOM"}) {
+    appearance=ParseAppearance("PCA1;16;"+position+";1;0");
+    if(VoiceNoticeBounds(screen,screen,3)!=new Rectangle(784,114,432,72))
+     throw new Exception("Saved diagnostic position moved the voice notification");
+   }
+  }finally{appearance=previous;}
   var right=VoiceOverlayBounds(cases[1][0],cases[1][1]);
   var left=VoiceOverlayBounds(cases[2][0],cases[2][1]);
   if(right.Left<1920||left.Right>0||right==left)throw new Exception("Voice overlay retained the primary-monitor anchor");

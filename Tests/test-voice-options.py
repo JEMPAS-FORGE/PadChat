@@ -39,8 +39,8 @@ assert(not P.voiceCapture and P.pendingVoice.kind=='mouse' and P.pendingVoice.ke
 assert(P:VoiceBindingKey(P.pendingVoice)=='BUTTON5')
 assert(P.db.voiceOptions.kind=='keyboard') -- pending edits do not save
 combat=true;P.voiceSave.scripts.OnClick();assert(reloads==0 and P.db.voiceSettingsWire==nil);combat=false
-P.voiceSave.scripts.OnClick();assert(P.reloadPrompt:IsShown() and P.reloadPrompt.request=='saved')
-P.reloadPrompt.cancel.scripts.OnClick()
+P.voiceSave.scripts.OnClick();assert(not P.reloadPrompt and P.voiceOptionsFrame:IsShown())
+P.voiceOptionsFrame:Hide()
 assert(reloads==0 and P.db.voiceSettingsWire=='PCV3;mouse;6;0;Microphone %28USB%29;1;KEEP;SHARE;LTRIGGER;1;')
 assert(not P.voiceOptionsFrame:IsShown() and not bindings.PAD1)
 assert(bindings.BUTTON5.name=='PadChatVoiceKey')
@@ -91,4 +91,4 @@ P.minimapButton.scripts.OnClick();assert(not P.optionsFrame:IsShown()) -- no cli
 combat=true;P.minimapButton.scripts.OnClick();assert(not P.optionsFrame:IsShown());combat=false
 PadChatDB=saved
 ''')
-print('Passed in-game voice binding capture, mouse clicks, controller navigation, microphone refresh and persistence, protocol encoding, cancelled edits, combat guard, settings reload, no chat while configuring, and minimap click/drag.')
+print('Passed in-game voice binding capture, mouse clicks, controller navigation, microphone refresh and persistence, protocol encoding, cancelled edits, combat guard, no reload on Save, no chat while configuring, and minimap click/drag.')

@@ -5,6 +5,11 @@ using System.Windows.Forms;
 
 partial class VoicePTT {
  static uint probeCopySequence;
+ // A slow game frame can deliver the original copy after the first check.
+ // Only wait for that same copy. Never repeat Ctrl+C or change chat focus.
+ static bool AwaitProbeCopy(uint before,uint current,long late,bool held){
+  return held&&before!=0&&before==current&&late>=0&&late<240;
+ }
  static bool FreshTransportCopy(uint before,uint after,string previous,string value) {
   return before!=0 && after!=0 && before!=after && !string.IsNullOrEmpty(value) && value!=previous;
  }
@@ -45,10 +50,14 @@ partial class VoicePTT {
   if(!SameGame()){probeStage=0;RestoreProbeClipboard();phase="idle";hideAt=0;badge.Hide();return;}
   if(probeStage==1){if(Clip()!=probeClipboard){Cancel("Clipboard changed. Try again.");return;}probeCopySequence=GetClipboardSequenceNumber();Keys(0x11,0x43);probeStage=2;probeDeadline=Now+120;return;}
   if(probeStage==2) {
+   if(AwaitProbeCopy(probeCopySequence,GetClipboardSequenceNumber(),Now-probeDeadline,held))return;
    string value=Clip();bool test,recover;string token,destination,destinationLabel;
-   if(!FreshTransportCopy(probeCopySequence,GetClipboardSequenceNumber(),probeClipboard,value)||
-      !ParseProbeDetails(value,out token,out test,out recover,out destination,out destinationLabel)) {
-    probeStage=0;phase="idle";ReleaseOwnedVoiceTransport();Status("Addon connection check failed; the microphone has not been tested.\nClose chat/search or binding capture, keep WoW selected and update both PadChat parts.\nIf it repeats, report: PC-VOICE-BRIDGE (keyboard or controller).",8000);return;
+   bool fresh=FreshTransportCopy(probeCopySequence,GetClipboardSequenceNumber(),probeClipboard,value);
+   if(!fresh||!ParseProbeDetails(value,out token,out test,out recover,out destination,out destinationLabel)) {
+    // No response and unrelated clipboard content both leave recording off.
+    probeStage=0;phase="idle";ReleaseOwnedVoiceTransport();
+    Status(probeResult?"Voice test ended. Reopen Voice diagnostics to try again.\nNothing sent.  PC-VOICE-BRIDGE":
+     "Voice paused. No recording started.\nClose empty WoW chat with Circle / B or Esc.\nFor whispers, use [Reply] or Inbox.  PC-VOICE-BRIDGE",5500);return;
    }
    probeOwned=value;probeToken=token;microphoneTest=test;probeRecover=recover;
    if(recipeCapture&&(!held||!RecipeOnly(test,recover,destination,destinationLabel))){
@@ -66,7 +75,7 @@ partial class VoicePTT {
     probeStage=3;probeDeadline=Now;return;
    }
    string state=probeResult?"test":!voiceEnabled?"disabled":ready?"ready":"loading";
-   string record=recover?RecoveryRecord(token):VoiceStatusRecord(token,state,level,probeResult?pendingTestWords:"helper-0.2.4-beta.3");
+   string record=recover?RecoveryRecord(token):VoiceStatusRecord(token,state,level,probeResult?pendingTestWords:"helper-0.2.4-beta.6");
    if(Clip()!=value){Cancel("Clipboard changed. Try again.");return;}
    Clipboard.SetText(record);probeOwned=record;Keys(0x11,0x56);
    probeStage=3;probeDeadline=Now+140;return;
@@ -88,6 +97,8 @@ partial class VoicePTT {
  }
  static bool RequiresReview(bool test,bool enabled){return !test&&enabled;}
  static void TestVoiceDiagnostics() {
+  if(!AwaitProbeCopy(1,1,0,true)||!AwaitProbeCopy(1,1,239,true)||AwaitProbeCopy(1,1,240,true)
+   ||AwaitProbeCopy(1,2,1,true)||AwaitProbeCopy(1,1,1,false)||AwaitProbeCopy(0,0,0,true))throw new Exception("Probe copy wait failed");
   if(!FreshTransportCopy(1,2,"original","marker")||FreshTransportCopy(1,1,"original","marker")||
      FreshTransportCopy(0,2,"original","marker")||FreshTransportCopy(1,0,"original","marker")||
      FreshTransportCopy(1,2,"marker","marker"))throw new Exception("Stale transport copy accepted");

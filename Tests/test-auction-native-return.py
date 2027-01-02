@@ -42,6 +42,13 @@ for i=1,60 do
   assert(mgr.focusedFrame==other and mgr.isUIFocused and not P:AuctionReturning())
   assert(not P:ShouldLeaveVoiceUIFocus())
   box:SetFocus();P:Open(box,true)
+  if other==bags then
+   -- The native Bag Search footer owns Back while its text box has focus.
+   assert(not P.open and focus==box and not bindings.PAD1,'stole Bag Search focus')
+   box:ClearFocus() -- player pressed native Back
+   click(box);PadChat_Toggle()
+   assert(not focus,'highlighted Bag Search took keyboard focus')
+  end
   assert(P.open and P.searchField.box==box,'failed to edit remaining panel')
   P:Close();focus=nil;mgr:FrameHidden(other)
  end

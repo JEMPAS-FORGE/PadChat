@@ -4,7 +4,8 @@ root=Path(__file__).resolve().parent.parent
 from lupa.lua51 import LuaRuntime
 lua=LuaRuntime(unpack_returned_tuples=True)
 lua.execute('P={}; function GetTime() return 1 end')
-lua.execute((root/'PadChat/Model.lua').read_text(), 'PadChat',lua.globals().P)
+for filename in ('Core.lua','Model.lua'):
+ lua.execute((root/'PadChat'/filename).read_text(encoding='utf8'), 'PadChat',lua.globals().P)
 lua.execute('''
 local m=P:NewModel('');m:Rows({})
 local right=20
@@ -41,6 +42,9 @@ m.text='';m.numbers=true;m:Rows({});m.row=2;m.col=1;m:Select(4);assert(m.text=='
 m.text='caf'..string.char(195,169);m:Delete();assert(m.text=='caf')
 m.text=string.rep('a',220);assert(not m:Insert('x') and #m.text==220)
 m.text='';m:Rows({customword=50});assert(m.rows[1][1].word=='customword')
+local amount=P:NewModel('');amount.numeric=true;amount:Rows({})
+amount.row=1;amount.col=2;amount:Select(5);amount:Select(6)
+assert(amount.row==1 and amount.col==2 and amount.text=='22')
 ''')
 print('Passed deterministic navigation, stick hysteresis/repeat, confirmation drift lock, shift/symbols, suggestions, Unicode backspace and length limit.')
 # Compile every source with Lua 5.1 (the game's dialect).

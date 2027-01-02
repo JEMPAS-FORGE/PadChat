@@ -3,8 +3,10 @@ import json,urllib.parse,zlib
 from lupa.lua51 import LuaRuntime
 root=Path(__file__).resolve().parent
 l=LuaRuntime(unpack_returned_tuples=True)
+l.execute('P={}')
+l.execute((root.parent/'PadChat/Core.lua').read_text(encoding='utf-8-sig'),'PadChat',l.globals().P)
 l.execute('''
-P={}; clock=1; focus=nil; combat=false; sent={}; widgets={}; bindings={}; broken=false
+clock=1; focus=nil; combat=false; sent={}; widgets={}; bindings={}; broken=false
 UIParent={}; GameFontNormal={}; GameFontNormalLarge={}; LE_PARTY_CATEGORY_INSTANCE=2
 C_Timer={After=function(_,fn) fn() end}
 function GetTime() return clock end
@@ -56,6 +58,19 @@ for kind,command,target in [('SAY','/s',None),('PARTY','/p',None),('WHISPER','/w
   assert l.eval('P.pttBox:GetText()')=='PCVD_ACK1:1;7;ISSUED;0'
   commit();assert l.eval('#sent')==before+1
 l.globals().combat=False
+# The mock only records calls. The recipient is part of the confirmed route.
+for name in ('VÁlora-Aerie','Islà','Lía-Storm','Šyla-Realm','Łódź','天使'):
+ command='/w '+name
+ prepare('WHISPER',name);stage(command,'Hí '+name+' voilà')
+ before=l.eval('#sent');commit();commit()
+ assert l.eval('#sent')==before+1 and l.eval('sent[#sent].target')==name
+ assert l.eval('sent[#sent].body')=='Hí '+name+' voilà'
+ prepare('WHISPER',name);stage(command,'Do not redirect')
+ l.execute("P:RememberVoiceChannel('WHISPER','Different-Realm')")
+ before=l.eval('#sent');commit();assert l.eval('#sent')==before
+for sep in ('\n','\t','\x7f','\x85','\u00a0','\u2028','\u200b','\u202e','\ufeff'):
+ prepare();l.execute('P.pttBox:SetText(...)',packet('/w A'+sep+'lice','test'))
+ assert l.eval('P.directVoicePending') is None
 for wire in [packet('/s','hello',token='999'),packet('/run','hello'),packet('/s','bad\nmessage'),packet('/s','bad|message'),packet('/s','x'*250),packet('/s','hello')+'w',packet('/s','hello').replace('hello','other'), 'PCVD1;7;1;/s;%ZZ;12']:
  prepare();l.execute('P.pttBox:SetText(...)',wire);assert l.eval('P.directVoicePending') is None
  before=l.eval('#sent');commit();assert l.eval('#sent')==before

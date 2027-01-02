@@ -19,8 +19,8 @@ local function destination(command)
  if id then return 'BN_WHISPER',id end
  if command:match('^/search [1-9]%d*$') then return 'SEARCH' end
  if channels[command] then return channels[command] end
- local target=command:match('^/w ([^%s/|;%c]+)$')
- if target and #target<=100 then return 'WHISPER',target end
+ local target=command:match('^/w ([^ /|;]+)$')
+ if P.PlayerText(target,100) then return 'WHISPER',target end
  local id=tonumber(command:match('^/([1-9]%d?)$'))
  if id and id>=1 and id<=99 then return 'CHANNEL',tostring(id) end
 end
@@ -33,13 +33,11 @@ function P:ReceiveDirectVoice(value)
  if self.directVoiceWriting or not self.directVoiceToken then return end
  local id,token,command,encoded,sum=value:match('^PCVD1;(%d+);([0-9.]+);([^;]+);([^;]*);(%d+)$')
  local valid=id and #id<=10 and token==self.directVoiceToken and
-  self.directVoiceDeadline and GetTime()<=self.directVoiceDeadline and #value<=2200
+  self.directVoiceDeadline and GetTime()<self.directVoiceDeadline and #value<=2200
  local body=valid and decode(encoded)
  local kind,target
  if valid then kind,target=destination(command) end
- local market=kind=='SEARCH' and self.searchField and self.searchField.auction and self.searchField.market
- if not body or #body==0 or #body>245-#command-1 or
-  (market and P.InvalidDraft(body)) or (not market and body:find('[%c|]')) or
+ if not body or #body==0 or #body>245-#command-1 or P.InvalidDraft(body) or
   body:match('^%s*$') or not kind or checksum(command..'\n'..body)~=sum then
   -- Held keys may type into the invisible transport. Keep acknowledgements
   -- immutable; an incomplete/malformed payload can never become a send.
@@ -50,16 +48,16 @@ function P:ReceiveDirectVoice(value)
  end
  self.directVoiceDeadline=GetTime()+3
  self.directVoicePending={id=id,token=token,command=command,body=body,kind=kind,
-  target=target,expires=self.directVoiceDeadline}
+  target=target,expires=self.directVoiceDeadline,epoch=self.deliveryEpoch}
  self:DirectVoiceMarker('PCVD_ACK1:'..token..';'..id..';READY')
 end
 function P:AppendVoiceDraft(body)
  local d=self.voiceDraft
  if not self:DraftVoiceReady() then return 'REFUSED' end
  if self.DraftPhrase then return self:DraftPhrase(body) and 'ISSUED' or 'REFUSED' end
- local phrase=body:match('^%s*(.-)%s*$')
+ local phrase=body:match('^ *(.-) *$')
  if phrase=='' or phrase:sub(1,1)=='/' then return 'REFUSED' end
- local gap=d.before:match('%S$') and not phrase:match('^[.,!?]') and ' ' or ''
+ local gap=d.before:match('[^ ]$') and not phrase:match('^[.,!?]') and ' ' or ''
  local after=d.before..gap..phrase
  if not self.model:Accepts(after) then
   self:VoiceChannelNotice('Draft full. Shorten the message and try again.')
@@ -75,27 +73,20 @@ function P:DraftRetry()
  local m=self.model
  local r=m and m.retryVoice
  if not r then return end
- if GetTime()>r.expires then m.retryVoice=nil;return end
+ if GetTime()>=r.expires then m.retryVoice=nil;return end
  if not self.open or self.searchField or self.tool or self.auctionOpen or self.tvActionFailed or self.voiceDraft
+  or self.controllerHandoff or self.uxModal or self:TradeActive() or self.pendingNativeWhisper
   or self.invitePicking or self.inviteReady or self.bagLinks or m.fix or m.anchor or m.text:match('^%s*/')
   or InCombatLockdown() or self:StudioModal() then return end
  local cmd=self:VoiceDestination()
- if cmd==r.command and self:ChannelIdentity(cmd)==r.identity and (not self.draftRoute or self.draftRoute==self.displayRoute) then return r end
+ if cmd==r.command and self:ChannelIdentity(cmd)==r.identity and self:VoiceDraftMatches(cmd,r.identity)
+  and (not self.draftRoute or self.draftRoute==self.displayRoute) then return r end
 end
 function P:RetryDraft()
- if self.directVoicePending or self.directVoiceDeadline or self.voiceProbeToken then return end
+ if self.directVoicePending or self.directVoiceDeadline or self.voiceProbeToken or GetCurrentKeyBoardFocus() then return end
  local r=self:DraftRetry()
  if not r then self:Refresh();return end
- local m=self.model
- local text=m.text
- local gap=text:match('%S$') and not r.body:match('^[.,!?;:]') and ' ' or ''
- local before={before=text,route=self.draftRoute,pos=m.pos,anchor=m.anchor}
- if not m:Replace(gap..r.body,#text,#text) then
-  self:VoiceChannelNotice('Shorten the draft before retrying.');return
- end
- m.retryVoice=nil;before.after=m.text;m.voiceUndo=before
- m.row=2;m.col=5;m.navX=nil
- self:Refresh()
+ if not self:DraftPhrase(r.body,true) then return end
  self:VoiceChannelNotice('Restored to the draft. Review before sending.')
 end
 function P:CommitDirectVoice()
@@ -104,13 +95,14 @@ function P:CommitDirectVoice()
  local search,voice,draft,visit=self.searchField,self.voiceField,self.voiceDraft,self.auctionVisit
  -- Refuse a different input field, stale channel, menu, or changed draft.
  local focus=GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
- local command=self:VoiceTransportDestination()
+ local command,reason=self:VoiceTransportDestination()
  local problem
  if self.tvActionFailed then problem='WoW blocked an action. Reload the interface when safe.'
  elseif self.tool or self.StudioModal and self:StudioModal() then problem='A new menu opened. Nothing sent.'
- elseif GetTime()>pending.expires then problem='Delivery timed out.'
+ elseif pending.epoch~=self.voiceDeliveryEpoch then problem='Voice interrupted. Nothing sent.'
+ elseif GetTime()>=pending.expires then problem='Delivery timed out.'
  elseif command~=pending.command or self:ChannelIdentity(command)~=self.deliveryChannelName then
-  problem='Destination or field changed before delivery.'
+  problem=draft and not command and reason or 'Destination or field changed before delivery.'
  elseif focus and focus~=self.pttBox then problem='A different text box took focus.'
  elseif self:IsOpen() and pending.kind~='SEARCH' then problem='PadChat keyboard is open.'
  elseif not self.voiceField and (self.voiceOptionsFrame and self.voiceOptionsFrame:IsShown() or
@@ -123,7 +115,7 @@ function P:CommitDirectVoice()
  local replaced=search~=self.searchField or voice~=self.voiceField or draft~=self.voiceDraft or visit~=self.auctionVisit
  if not problem then
   local current=GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
-  if current or self.tvActionFailed or replaced or GetTime()>pending.expires or self.tool
+  if current or self.tvActionFailed or replaced or pending.epoch~=self.voiceDeliveryEpoch or GetTime()>=pending.expires or self.tool
     or (pending.kind~='SEARCH' and self:IsOpen()) or self:VoiceTransportDestination()~=pending.command
     or self:ChannelIdentity(pending.command)~=self.deliveryChannelName
     or self.StudioModal and self:StudioModal() then
@@ -164,7 +156,7 @@ function P:CommitDirectVoice()
    elseif self.searchField.kind=='recipient' then
     local field=self.searchField
     if self:RecipientDraft(query) then
-     if field.directID==field.voiceID and not query:match('%s') then
+     if field.directID==field.voiceID and not query:find(' ',1,true) then
       state=self:ApplySearchField() and 'ISSUED' or 'REFUSED'
      else
       self:VoiceChannelNotice('Check the name, then choose Set To.');state='ISSUED'
@@ -221,7 +213,7 @@ function P:CommitDirectVoice()
   and not self.tradeVoiceInterrupted and not self:TradeActive() and not (self.TransferVisible and self:TransferVisible())
   and (not focus or focus==self.pttBox) and (not current or current==self.pttBox) then
   self.directVoiceDeadline=GetTime()+3
-  self.pttBox:Show();self.pttBox:SetFocus();self.pttBox:HighlightText()
+  self.pttBox:Show();if not self:FocusVoiceMarker() then return end
   self:DirectVoiceMarker('PCVD_ACK1:'..pending.token..';'..pending.id..';'..state..';'..(state=='ISSUED' and pending.kind~='SEARCH' and self:ShouldLeaveVoiceUIFocus() and '1' or '0'))
  end
 end
@@ -245,6 +237,7 @@ function P:PreparePTT(invite)
  if self.voiceField and self.voiceField.phase=='delivery' and self.directVoiceToken then return end
  self.directVoicePending=nil;self.directVoiceToken=nil;self.directVoiceConsumed=nil
  self.directVoiceDeadline=nil
+ self.deliveryEpoch=self.voiceDeliveryEpoch
  previousPrepare(self,invite)
  -- Invites retain their independently guarded legacy path.
  if not self.pttBox:IsShown() then return end

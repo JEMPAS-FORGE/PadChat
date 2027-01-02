@@ -47,8 +47,8 @@ local function enter()
 end
 """
 cases={
-'video':"enter();hit('PADDDOWN');assert(P.tool.index==2);hit('PAD1');assert(selected==2 and P:GetText()=='old draft' and not P.open)",
-'first':"enter();hit('PAD1');assert(selected==1)",
+'video':"enter();hit('PADDDOWN');assert(P.tool.index==2);hit('PAD1');assert(not selected and P.open and P.tool.notice and P.tool.items[P.tool.index].historyID==2)",
+'first':"enter();hit('PAD1');assert(not selected and P.open and P.tool.notice and P.tool.items[P.tool.index].historyID==1)",
 'back':"enter();hit('PAD2');assert(not P.open and not selected)",
 'up':"enter();hit('PADDUP');assert(not P.open and not selected)",
 'sort':"enter();hit('PAD3');assert(P.tool.items[1].label==labels[2]);hit('PAD3');assert(P.tool.items[1].label==labels[1])",

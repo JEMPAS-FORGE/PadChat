@@ -145,24 +145,26 @@ def main():
     next_preview = 0
     last_meter = 0
     last_callback = 0
+    meter_rms = None
+    capture_epoch = 0
     started = 0
 
-    def callback(data, count, timing, status):
-        nonlocal last_meter, last_callback
-        with lock:
-            chunks.append(data[:, 0].copy())
-        now = time.monotonic()
-        last_callback = now
-        if now-last_meter > .15:
-            last_meter = now
-            rms = float(np.sqrt(np.mean(data[:, 0] ** 2)))
-            # An audio meter uses a logarithmic scale; linear amplitude looked
-            # like 0-2% despite enough signal for accurate recognition.
-            dbfs = 20 * math.log10(max(rms, 1e-8))
-            emit('level', id=session, level=max(0, min(100, round((dbfs+65)*100/55))))
+    def capture_callback(epoch):
+        def callback(data, count, timing, status):
+            nonlocal last_callback, meter_rms
+            with lock:
+                if epoch != capture_epoch:
+                    return
+                chunks.append(data[:, 0].copy())
+                last_callback = time.monotonic()
+                # Keep a brief syllable even when the next block is silent.
+                meter_rms = max(meter_rms or 0.0, float(np.sqrt(np.mean(data[:, 0] ** 2))))
+        return callback
 
     def close_capture():
-        nonlocal stream
+        nonlocal stream, capture_epoch
+        with lock:
+            capture_epoch += 1
         active, stream = stream, None
         if active is None:
             return True
@@ -181,18 +183,28 @@ def main():
     emit('ready')
     while True:
         now = time.monotonic()
-        if stream is not None and now-last_callback > 1.5:
+        with lock:
+            callback_at = last_callback
+            rms = None
+            if meter_rms is not None and now-last_meter >= .045:
+                rms, meter_rms = meter_rms, None
+        if stream is not None and now-callback_at > 1.5:
             close_capture(); jobs.cancel()
             with lock:
                 chunks.clear()
             emit('error', id=session, microphone=True, message='Microphone stopped delivering audio; interrupted speech discarded.')
+        # Do not block the audio callback on the output pipe or replay old levels.
+        if stream is not None and rms is not None:
+            last_meter = now
+            dbfs = 20 * math.log10(max(rms, 1e-8))
+            emit('level', id=session, level=max(0, min(100, round((dbfs+65)*100/55))))
         if stream is not None and now >= next_preview:
             with lock:
                 audio = np.concatenate(chunks) if chunks else np.zeros(0, dtype=np.float32)
             if jobs.submit('partial', session, audio):
                 next_preview = now + .65
         try:
-            command = commands.get(timeout=.1)
+            command = commands.get(timeout=.05 if stream is not None else .1)
         except queue.Empty:
             if stream is not None and time.monotonic()-started > 30:
                 close_capture()
@@ -235,11 +247,14 @@ def main():
                 device_index = resolve_selection(input_devices(sd), read_selection())
                 with lock:
                     chunks.clear()
+                    capture_epoch += 1
+                    meter_rms = None
+                    last_meter = 0
                 started = time.monotonic()
                 last_callback = started
                 next_preview = started + .75
                 stream = sd.InputStream(device=device_index, samplerate=16000,
-                                        channels=1, dtype='float32', callback=callback)
+                                        channels=1, dtype='float32', callback=capture_callback(capture_epoch))
                 stream.start()
                 emit('listening', id=session)
             except Exception as exc:

@@ -11,6 +11,7 @@ local function click(b,button) b.scripts.OnClick(b,button or 'LeftButton') end
 assert(not C_GamePad and not focus and bindings.F9)
 click(widgets[bindings.F9.name])
 assert(P.open and not focus and P.typeButton.shown and not P.typeBox.shown)
+assert(P.audience:IsShown() and P.channelBar:IsShown())
 local b=P.typeBox
 function b:GetCursorPosition() return self.cursor end
 function b:SetCursorPosition(n) self.cursor=n end
@@ -24,11 +25,17 @@ local function change(text,pos)
 end
 local function start()
  click(P.typeButton)
- assert(focus==b and b.shown and not P.preview.shown and b.text==P:GetText())
+ assert(focus==b and b.shown and not P.preview.shown and not P.audience:IsShown() and b.text==P:GetText())
 end
 start()
 change('Hi');change('Hi café');change('Hi there café',8)
+for i=1,6 do
+ event('GAME_PAD_ACTIVE_CHANGED',true)
+ assert(focus==b and P.physicalTyping and P.hintPad==false and b.cursor==8)
+ event('GAME_PAD_ACTIVE_CHANGED',false)
+end
 assert(P:GetText()=='Hi there café' and P.model.pos==8 and P.db.draft==P:GetText())
+assert(P.draftMeter:IsShown() and P.draftMeter.text=='14 / 220 bytes' and P.destinationButton.plate:IsShown())
 P:PrepareVoiceProbe();assert(focus==b and not P.voiceProbeToken and not P:CanDictateToField(b))
 b.scripts.OnEnterPressed(b)
 assert(not focus and not b.shown and P.preview.shown and P.open and not P.keyboardDispatch and #sent==0)
@@ -43,7 +50,10 @@ change('hello')
 for _,bad in ipairs({'a|b','a\nb','a\tb','PCVD1;7;abc',string.rep('é',111)}) do
  change(bad);assert(P:GetText()=='hello' and b.text=='hello' and not P.keyboardDispatch)
 end
+change(string.rep('é',109)..'a')
+assert(P.draftMeter.text=='1 byte left' and P.draftMeter.fill.w<128)
 change(string.rep('é',110));assert(#P:GetText()==220)
+assert(P.draftMeter.text=='Limit reached' and P.draftMeter.fill.w==128)
 change('private');P.sendButton.scripts.PreClick()
 assert(not focus and P.sendButton.attrs.macrotext=='/w Friend-Realm private')
 P.sendButton.scripts.PostClick()
@@ -60,6 +70,7 @@ click(P.minimapButton,'RightButton');assert(P.open and not focus)
 start();b.over=true;event('GLOBAL_MOUSE_DOWN','LeftButton');assert(focus==b)
 b.over=false;event('GLOBAL_MOUSE_DOWN','LeftButton');assert(not focus and P.open)
 start();click(P.destinationButton);assert(not focus and P.tool and not P.typeButton.shown)
+assert(not P.draftMeter:IsShown() and not P.draftMeter.fill:IsShown() and not P.destinationButton.plate:IsShown())
 P:CloseTools();start();event('GAME_PAD_ACTIVE_CHANGED',true)
 assert(not focus and P.open);event('GAME_PAD_ACTIVE_CHANGED',false)
 start();local foreign=CreateFrame('EditBox','Foreign')

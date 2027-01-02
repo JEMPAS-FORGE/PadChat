@@ -19,14 +19,14 @@ local function choose(box,unit,value)
  assert(P.searchField.number.max==(unit=='Gold' and 9999999 or 99))
  P:SetText(value);P:Refresh()
  if unit=='Copper' then
-  local msg=P.preview.text:gsub('|T.-|t','')
-  assert(msg:find('Each  0 1 25',1,true) and msg:find('Total before fees  0 17 50',1,true),msg)
+  local msg=P.preview.text:gsub('|T.-UI%-(%a+)Icon:.-|t','%1')
+  assert(msg:find('Each  1Silver 25Copper',1,true) and msg:find('Total before fees  17Silver 50Copper',1,true),msg)
  end
  P:ApplySearchField()
  assert(not P.open and box.text==value and b.text=='14' and posts==0,unit)
 end
 local preview=P:SaleTotalPreview(P:NumberField(b),'10')
-assert(preview and preview:gsub('|T.-|t',''):find('Total before fees  0 18 0',1,true),tostring(preview))
+assert(preview and preview:gsub('|T.-UI%-(%a+)Icon:.-|t','%1'):find('Total before fees  18Silver',1,true),tostring(preview))
 assert(not P:SaleTotalPreview(P:NumberField(b),'90'))
 choose(copper,'Copper','25')
 choose(silver,'Silver','99')

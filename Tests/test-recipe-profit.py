@@ -4,6 +4,7 @@ src=Path(__file__).with_name('test-market-order.py')
 g={'__file__':str(src)}
 exec(src.read_text().split('\ncases={')[0],g)
 setup=g['g']['g']['env']['prefix']+g['setup'].replace('outputItemID=i==11459 and 77 or nil','quantityMin=1,quantityMax=1,outputItemID=i+100000')+"""
+P.db.showRecipeTopTen=true -- exercise expanded rankings unless explicitly testing the default
 function GetRealZoneText()return 'Orgrimmar' end
 local function moveHouse(t,zone)
  function GetRealZoneText()return zone or 'Tanaris' end
@@ -22,6 +23,14 @@ end
 function P.frame:GetLeft()return 300 end
 function P.frame:GetRight()return 1060 end
 function UIParent:GetWidth()return 1500 end
+local function toolbarClick(btn,key)
+ key=key or 'LeftButton';assert(btn:IsShown(),btn.action)
+ btn.scripts.OnMouseDown(btn,key);btn.scripts.OnClick(btn,key)
+end
+local function chooseRanking()
+ P:BookAction(P.tool,'rankingMenu')
+ assert(P.recipePanel.ranking:IsShown() and P.tool.book.dropdown.owner=='ranking')
+end
 local function openRecipes()
  market();spoke(-1,-1,'Recipes');P:PollMarket(.1)
  return P.tool,P.searchField.rank
@@ -64,7 +73,11 @@ local titles={[1]='Flower',[2]='Vial',[dye]='Magenta Dye',[5]='Red Dye'}
 function C_Item.GetItemNameByID(i)return titles[i] end
 local mail={}
 function GetInboxNumItems()return #mail end
-function GetInboxHeaderInfo(i)return nil,nil,nil,nil,nil,nil,30-(epoch-mail[i].at)/86400 end
+local function payout(i)
+ local m=mail[i]
+ return m.kind=='seller' and m.total-(m.cut or 0)+55 or 0
+end
+function GetInboxHeaderInfo(i)return nil,nil,nil,nil,payout(i),0,30-(epoch-mail[i].at)/86400 end
 function GetInboxInvoiceInfo(i)
  local m=mail[i]
  return m.kind,titles[m.id],nil,m.total,999999,55,m.cut or 0,0,0,0,m.qty
@@ -97,12 +110,375 @@ local function sell(n,c,at)
  return collect().receipts[1]
 end
 """
+postings=receipts+"""
+ market()
+ local owned={}
+ local sell={Deposit={GetAmount=function()return 20 end},GetQuantity=function()return 2 end,
+ GetTotalPrice=function()return 550 end,GetItem=function()return {} end,IsVisible=function()return true end}
+ AuctionHouseFrame.ItemSellFrame=sell
+ function AuctionHouseFrame:IsShown()return true end
+ function C_Item.GetItemID()return dye end
+ function api.GetOwnedAuctions()return owned end
+ local function post(id)
+  P:ObserveSellDeposit();assert(P.sellPreview)
+  event('AUCTION_HOUSE_AUCTION_CREATED',id)
+  owned={{auctionID=id,status=0,itemKey={itemID=dye},quantity=2,buyoutAmount=550,timeLeftSeconds=600}}
+  event('OWNED_AUCTIONS_UPDATED')
+  local offer=P.db.materialPrefs.A.postDeposits[id];assert(offer and offer.confirmed)
+ end
+ local function overview(lost)
+  P:AuctionReport('ahSummary')
+  local o=P.tool.items[1].overview
+  assert(o.sales==0 and o.received==0 and o.lost==lost and o.failed==lost/20)
+  if lost>0 then assert(P.tool.items[6].label=='Lost deposits' and P.tool.items[6].price==o.balance) end
+ end
+  local function review()
+   event('OWNED_AUCTIONS_UPDATED')
+   return P.db.materialPrefs.A.postDeposits
+  end
+"""
+expired=postings+"""
+ function GetInboxHeaderInfo(i)return nil,nil,'Auction House','Auction expired: Magenta Dye',0,0,30-(epoch-mail[i].at)/86400,1,false,false,false,false end
+ function GetInboxItem(i)return 'Magenta Dye',dye,123,2 end
+ AUCTION_HOUSE='Auction House';AUCTION_EXPIRED_MAIL_SUBJECT='Auction expired: %s'
+ local function returned(at)
+  add('seller',dye,2,550,27,at)
+ end
+"""
+
 cases={
+ 'world planner shares stock, quantities and quotes with a later AH visit':"""
+visit('CLOSED'); AuctionHouseFrame=nil; clock=clock+3
+local function choose(label)
+ local t=P.tool
+ for i,v in ipairs(t.items) do
+  if v.label:sub(1,#label)==label then t.index=i;P:DrawTools();P:Act('select');return end
+ end
+ error(label..' not found in '..t.title)
+end
+P:StudioAction('Shopping List')
+assert(P.open and P.tool and P.tool.items.planTitle and not P.searchField,P.tool and P.tool.title or tostring(P.open))
+local state=P.db.materialPrefs.A
+assert(P:GetText()=='old draft')
+local oldTime=time
+function time()return 100000 end
+state.recipeQuotes={['local']={Alchemy={[1]={10,4,12,3,at=99000},[2]={30,11,at=99001}},Cooking={[2]={1,100,at=98000}}}}
+tap('PAD1');assert(P.tool.title=='Alchemy')
+tap('PAD1');assert(P.tool.title:find('Craft quantity'))
+choose('+ 1 craft');choose('Save plan')
+assert(state.plan[11459]==2 and not state.bankQueue[11459])
+choose('Add a recipe');choose('Potion 2329');choose('+ 10 crafts');choose('Save + queue')
+assert(state.plan[2329]==11 and state.bankQueue[2329].qty==11)
+assert(P.preview.text:find('Buy 17') and P.preview.text:find('Saved 16m') and P.preview.text:find(P.Coins(394,' '),1,true),P.preview.text)
+assert(not P:SavedMaterialCost(state,1,8))
+P.recipeRate=15;assert(not P:SavedMaterialCost(state,1,2));P.recipeRate=5
+choose('Ingredients')
+assert(#P.tool.items==2)
+assert(P.tool.items[1].label=='Buy 6   Crystal Vial',P.tool.items[1].label)
+assert(P.tool.items[2].label=='Buy 11   Sungrass')
+P:Act('close');P:Act('close')
+assert(P.tool.items.chatWheel and P:GetText()=='old draft')
+tap('PADRSHOULDER')
+assert(P.tool.title=='Recipe Plans   /   2 saved' and P.preview.text:find('Buy 17'))
+assert(P.preview.text:find(P.Coins(394,' '),1,true) and not P.searchField)
+choose('Ingredients');assert(P.tool.items[1].label=='Buy 6   Crystal Vial')
+P:Act('close');P:Act('close')
+assert(P.tool.items.chatWheel and P:GetText()=='old draft')
+tap('PADLSHOULDER');assert(P.open and not P.tool and P:GetText()=='old draft')
+P:EditMenu();choose('Shopping List');assert(P.channel.text=='Shopping List')
+local function mouse(i)
+ local b=P.toolButtons[i];b.scripts.OnMouseDown(b,'LeftButton');b.scripts.OnClick(b,'LeftButton')
+end
+mouse(3);mouse(4);local stale=P.tool.items[1].run
+P:Act('close');stale();assert(state.plan[11459]==2)
+mouse(3);choose('Remove plan');choose('Keep plan');assert(state.plan[11459]==2)
+P:Act('close');P:Act('close');assert(P.tool.title=='Edit draft')
+time=oldTime
+P:Close();AuctionHouseFrame=a;visit('SHOW');market();P:ShoppingList(false)
+assert(P.tool.planCount==2 and P.tool.supply.buy==17)
+""",
+ 'first tips keep page controls on short screens':"""P.db.showRecipeTopTen=nil
+ local t=manual();respond()
+ function UIParent:GetHeight()return 560 end
+ for _,theme in ipairs(P.themeChoices) do
+  P.db.appearance={theme=theme,keyboardSize=1.3}
+  P:PlaceKeyboard();P:DrawTools()
+  assert(#t.book.items>t.book.lines and P.hint2.text:find('L1/R1  Page'))
+  hit('PADDDOWN');assert(P.hint2.text:find('L1/R1  Page'));hit('PADDUP')
+ end""",
+ 'first use and details from Actions or the mouse':"""P.db.showRecipeTopTen=nil
+ local t=manual();respond()
+ local p=P.recipePanel;local d=p.totals
+ assert(d:IsShown() and d.h==52 and d.toggle:IsShown() and d.lines[1][1]:IsShown() and d.lines[4][1]:IsShown())
+ assert(not d.lines[2][1]:IsShown() and not d.lines[3][2]:IsShown() and not d.margin:IsShown())
+ local base=d.point[3]-d.h
+ assert(P.db.marketTipsSeen.recipes and not P:MarketTip({},'recipes'))
+ toolbarClick(d.toggle);assert(P.db.recipeDetails and d.h==92 and d.point[3]-d.h==base)
+ assert(d.lines[2][1]:IsShown() and d.lines[3][2]:IsShown())
+ P.topKey='actions';hit('PAD1');hit('PADDDOWN');hit('PADDDOWN');hit('PAD1')
+ assert(not P.db.recipeDetails and d.h==52 and not d.lines[2][1]:IsShown() and not t.book.dropdown)
+ toolbarClick(p.topToggle);assert(P.db.marketTipsSeen.ranks)
+ toolbarClick(p.drawer.close);toolbarClick(p.actions);toolbarClick(p.popup.rows[4])
+ assert(P.db.marketTipsSeen.recipes and not P.db.marketTipsSeen.ranks and not t.book.dropdown)""",
+ 'high demand excludes personal sales low volume and expired estimates':"""local now=10000000
+ function time()return now end
+ function GetCurrentRegion()return 1 end
+ function UnitFactionGroup()return 'Horde' end
+ Enum=Enum or {};Enum.GameRule={PvPRuleset=1,RPRuleset=2}
+ C_GameRules={IsGameRuleActive=function(id)return id==1 end}
+ local t=manual();respond()
+ local side=P.recipePanel.rank
+ t.book.state.recipeRanking='sales'
+ t.book.state.observedSales={[44]={id=102329,qty=11,at=now}}
+ P.marketReport={at=now-36*3600+1,house='US PvP Horde',stamp='Snapshot',units={[111459]=34,[102329]=20,[102331]=10,[102332]=9}}
+ P:DrawTools()
+ local a,b=side.lines[1].button,side.lines[2].button
+ assert(a.highDemand==34 and a.signal:IsShown() and not b.highDemand and not b.signal:IsShown())
+ t.book.state.recipeRanking='mine';P:DrawTools()
+ assert(not a.highDemand and not a.signal:IsShown())
+ t.book.state.recipeRanking='sales';P:DrawTools()
+ assert(a.highDemand);local before=clock
+ clock=clock+86400;P.recipePanel.scripts.OnUpdate(P.recipePanel,1)
+ assert(not a.highDemand and not a.signalLine:IsShown())
+ clock=before;P:DrawTools();assert(a.highDemand)
+ now=now+1;P:DrawTools()
+ assert(not a.highDemand and not a.signalLine:IsShown())""",
+ 'detached Top 10 remembers its position and docks by drag or button':"""local F=getmetatable(P.frame).__index
+ local x,y=1090,680
+ function GetCursorPosition()return x,y end
+ function IsMouseButtonDown()return true end
+ function UIParent:GetEffectiveScale()return 1 end
+ function UIParent:GetHeight()return 900 end
+ function F:GetEffectiveScale()return 1 end
+ function F:GetSize()return self.w,self.h end
+ function F:GetLeft()return 1072 end
+ function F:GetTop()return 700 end
+ function F:RegisterForDrag()end
+ function F:SetTexCoord(...)self.uv={...}end
+ local t=openRecipes();finish();local p=P.recipePanel
+ local f=p.drawer;local g=f.pcGrip
+ assert(g and f:IsShown() and not f.dock:IsShown() and f.point[2]==P.frame and f.point[4]==12)
+ local function detach()
+  x,y=1090,680;g.scripts.OnDragStart(g);x,y=80,600;g.scripts.OnUpdate(g);g.scripts.OnDragStop(g)
+  local pos=P:WindowPosition('recipeTopTen')
+  assert(pos and pos.x<.1 and f.point[2]==UIParent and f.dock:IsShown())
+  assert(P.frame.w==780 and P.frame.pcBookSpan==780 and not p.topToggle:IsShown() and f.close.text.text=='×')
+  return pos
+ end
+ local saved=detach()
+ toolbarClick(p.ranking)
+ assert(p.popup:IsShown() and p.popup.point[2]==p.ranking and p.ranking.point[2]==f)
+ g.scripts.OnDragStart(g);assert(not P.windowDrag)
+ toolbarClick(p.ranking);toolbarClick(f.close);assert(not f:IsShown())
+ toolbarClick(p.topToggle);assert(f:IsShown() and P:WindowPosition('recipeTopTen').x==saved.x)
+ P:Close();t=openRecipes()
+ assert(f.point[2]==UIParent and f.dock:IsShown() and P:WindowPosition('recipeTopTen').y==saved.y)
+ toolbarClick(f.dock);assert(not P:WindowPosition('recipeTopTen') and f.point[2]==P.frame and not f.dock:IsShown())
+ detach()
+ x,y=1090,680;g.scripts.OnDragStart(g);x,y=80,600;g.scripts.OnUpdate(g);assert(not P.windowDrag.snap)
+ x,y=1080,690;g.scripts.OnUpdate(g);assert(P.windowDrag.snap);g.scripts.OnDragStop(g)
+ assert(not P:WindowPosition('recipeTopTen') and f.point[2]==P.frame and P.frame.pcBookSpan==1070)
+ assert(scans==0 and buys==0 and attempts==0)""",
+ 'dropdown browsing stays local until confirmation':"""local t,s=openRecipes();finish()
+ local p,b=P.recipePanel,t.book
+ local shownRecipe=b.items[b.row]
+ assert(p.category.direction=='down' and p.drawer.close.direction=='left' and not p.popup:IsShown())
+ assert(not p.prev:IsShown() and not p.tabs[1]:IsShown() and not p.prices:IsShown())
+ hit('PADDUP');hit('PAD1')
+ assert(P.topKey=='recipeMenu' and p.popup:IsShown() and p.category.direction=='up')
+ hit('PADDDOWN');assert(b.items[b.row]==shownRecipe and scans==0)
+ hit('PAD2');assert(not b.dropdown and not p.popup:IsShown() and P.topKey=='category')
+ hit('PAD2');assert(not P.topKey and b.items[b.row]==shownRecipe)
+ toolbarClick(p.actions);assert(p.menuPin:IsShown() and p.prices:IsShown())
+ local stale=p.menuPin;stale.scripts.OnMouseDown(stale,'LeftButton')
+ p.dismiss.scripts.OnClick();toolbarClick(p.actions);stale.scripts.OnClick(stale,'LeftButton')
+ assert(not b.state.pins[shownRecipe.id] and b.dropdown)
+ toolbarClick(p.menuPin);assert(b.state.pins[shownRecipe.id] and not b.dropdown)
+ toolbarClick(p.category);assert(p.popup.rows[2].text.text:find('Pinned') and tonumber(p.popup.rows[2].count.text)==1)
+ toolbarClick(p.popup.rows[2]);assert(b.tabs[b.tab].key=='pins' and b.items[1]==shownRecipe)
+ assert(not p.popup:IsShown() and not p.dismiss:IsShown() and scans==0)""",
+ 'long dropdown, stale press and visible choice':"""local t=openRecipes();local p,b=P.recipePanel,t.book
+ for i=#b.tabs+1,17 do b.tabs[i]={label='Category '..i,items={b.items[1]},key='example'..i} end
+ toolbarClick(p.category);assert(p.popup.next:IsShown() and p.popup.prev:IsShown())
+ local first=b.tab
+ local old=p.popup.rows[1];old.scripts.OnMouseDown(old,'LeftButton')
+ for i=1,12 do hit('PADDDOWN') end
+ old.scripts.OnClick(old,'LeftButton')
+ assert(b.tab==first and b.dropdown.index==13 and p.popup.rows[4].choice==13)
+ toolbarClick(p.popup.prev);assert(b.dropdown.index==12)
+ toolbarClick(p.popup.next);assert(b.dropdown.index==13)
+ edge('PAD1','Down');P:RecipeMenuAction(t,'down');edge('PAD1','Up')
+ assert(b.tab==first and b.dropdown.index==14 and not b.edit)
+ hit('PADFORWARD');assert(not b.edit and b.dropdown)
+ hit('PAD1');assert(b.tab==14 and not b.dropdown and p.category.text.text:find('Category 14'))""",
+ 'Top 10 theme trim switches without stretching the corners':"""local F=getmetatable(P.frame).__index
+ function F:SetTexCoord(...)self.uv={...}end
+ local t=openRecipes();local p=P.recipePanel;local f=p.drawer
+ for _,theme in ipairs({'Warcraft','Modern','Horde','Alliance','Dark','Contrast','Warcraft'}) do
+  P.db.appearance={theme=theme};P:PlaceKeyboard();P:DrawTools()
+  assert(f.h==P.frame.h and f.w==278 and f.point[2]==P.frame and f.point[3]=='TOPRIGHT')
+  assert(p.ranking.point[2]==f and p.ranking.point[5]==-61 and f.title.text=='Top 10')
+  local faction=theme=='Horde' or theme=='Alliance'
+  assert(f.point[4]==(faction and 33 or 12))
+  if theme=='Dark' or theme=='Contrast' then
+   assert(f.pcEdgesShown and not f.pcTrim:IsShown())
+  else
+   local edge=f.pcBorder1;local scale=theme=='Modern' and 2 or 1
+   assert(not f.pcEdgesShown and #f.pcBorderTiles==8 and f.pcTrim.pcDesign=='bookInset')
+   assert((edge.uv[2]-edge.uv[1])*1024*scale==48 and (edge.uv[4]-edge.uv[3])*1024*scale==56)
+   assert(edge.point[3]=='TOPLEFT' and edge.point[4]==48 and edge.point[5]==-56)
+   assert(f.pcBorder8.point[3]=='BOTTOMRIGHT')
+   if faction then assert(f.pcArms:IsShown() and #P.frame.pcBorderTiles==16)
+   else assert(#P.frame.pcBorderTiles==8 and P.frame.pcTrim.pcDesign=='bookInset') end
+  end
+ end
+ P:CloseTools();assert(not p:IsShown() and P.frame.pcTrim.pcDesign=='frame')""",
+ 'top arrow animation and filters across themes':"""P.db.showRecipeTopTen=nil
+ local t=openRecipes();local p=P.recipePanel
+ function p.topToggle.foldArrow:SetTexCoord(...)self.uv={...}end
+ function p.topToggle.plate:SetVertexColor(...)self.tint={...}end
+ function p.topToggle.rim:SetVertexColor(...)self.tint={...}end
+ assert(#P.themeChoices==19)
+ for _,theme in ipairs(P.themeChoices) do
+  for _,motion in ipairs({'Full','Subtle','Off'}) do
+   P.db.appearance={theme=theme,effects=motion};P:PlaceKeyboard();P:DrawTools()
+   assert(p.topToggle.direction=='right' and P.frame.pcBookWidth==780)
+   local anchor=p.topToggle.point
+   assert(anchor[1]=='LEFT' and anchor[2]==p.shopping and anchor[3]=='RIGHT' and anchor[4]==6 and anchor[5]==0)
+   assert(p.point[2]+p.shopping.point[2]+p.shopping.w+anchor[4]+p.topToggle.w==780+P.recipeHandle)
+   for _,part in ipairs({p.topToggle.plate,p.topToggle.rim,p.topToggle.hover,p.topToggle.foldArrow}) do
+    assert(part.w==34 and part.h==68 and part.point[1]=='RIGHT' and part.point[2]==0)
+   end
+   local arrow=p.topToggle.foldArrow;assert(arrow.uv[1]==0 and arrow.uv[2]==.5 and arrow.uv[3]==.5)
+   local class=P.classStyles[theme]
+   if class then assert(p.topToggle.plate.tint[2]==class.palette[2][2] and p.topToggle.rim.tint[1]==class.ink[1] and P:TopTenGap()==0) end
+   toolbarClick(p.topToggle);local side=p.rank
+   assert(side:IsShown() and not p.topToggle:IsShown() and p.drawer.close:IsShown() and p.drawer.close.text.text=='Hide')
+   assert(p.drawer.close.direction=='left' and P.frame.pcBookWidth==780 and P.frame.pcBookSpan==780+P:TopTenGap()+P.topTenWidth and p.drawer:IsShown())
+   assert(p.drawer.h==P.frame.h and p.drawer.point[4]==P:TopTenGap())
+   if side.SetAlpha then
+    if motion=='Off' then assert(not side.scripts.OnUpdate)
+    else
+     side.scripts.OnUpdate(side,.04)
+     assert((side.point[5]<-56)==(motion=='Full'))
+     side.scripts.OnUpdate(side,.15);assert(side.point[5]==-56 and not side.scripts.OnUpdate)
+    end
+   end
+   toolbarClick(p.drawer.close);assert(not side:IsShown() and p.topToggle:IsShown() and p.topToggle.direction=='right' and P.frame.pcBookWidth==780)
+  end
+ end""",
+ 'quiet default and optional rankings':"""P.db.showRecipeTopTen=nil
+ local t,s=openRecipes();finish()
+ local p,b=P.recipePanel,t.book
+ assert(not p.rank and not p.ranking:IsShown() and P.frame.pcBookWidth==780)
+ assert(p.topToggle:IsShown() and p.topToggle.plate and p.topToggle.w==48 and p.topToggle.h==88)
+ local handle=p.topToggle
+ assert(handle.point[1]=='LEFT' and handle.point[2]==p.shopping and handle.point[3]=='RIGHT' and handle.point[4]==6 and handle.point[5]==0)
+ assert(handle.w-P.recipeHandle==20 and handle.text.text=='TOP' and handle.count.text=='10')
+ assert(handle.text.point[2]==handle.plate and handle.count.point[2]==handle.plate)
+ assert(p.quantity.text.text=='Plan purchase' and not p.quantity.count:IsShown())
+ hit('PADDDOWN');local keptRecipe=b.items[b.row]
+ local function click()
+  p.topToggle.scripts.OnMouseDown(p.topToggle,'LeftButton');p.topToggle.scripts.OnClick(p.topToggle,'LeftButton')
+ end
+ click();assert(p.rank:IsShown() and P.db.showRecipeTopTen and P.frame.pcBookWidth==780 and P.frame.pcBookSpan==780+P:TopTenGap()+P.topTenWidth and p.drawer:IsShown())
+ assert(b.items[b.row]==keptRecipe and P.searchField.rank==s and scans==0)
+ P:Close();t,s=openRecipes();assert(p.rank:IsShown() and P.frame.pcBookWidth==780 and P.frame.pcBookSpan==780+P:TopTenGap()+P.topTenWidth and p.drawer:IsShown())
+ for i=1,3 do if P.topKey~='category' then hit('PADDUP') end end;assert(P.topKey=='category')
+ hit('PADDLEFT');assert(P.topKey=='topToggle');hit('PAD1')
+ assert(not p.rank:IsShown() and not P.db.showRecipeTopTen and P.frame.pcBookWidth==780)
+ hit('PADDDOWN');assert(not P.topKey)
+ P:Close();t,s=openRecipes();assert(not p.rank:IsShown() and scans==0)""",
+ 'showing rankings during price check keeps progress and filter':"""local t=manual()
+ local p=P.recipePanel;local scan=P.priceScan
+ P:TypeRecipeFilter(t.book.items[1].name);local filter=t.book.filter;local row=t.book.row
+ assert(scan and filter and p.clearFilter:IsShown() and p.drawer.close:IsShown() and not p.topToggle:IsShown())
+ assert(p.filter.point[2]+p.filter.w<p.clearFilter.point[2] and p.clearFilter.point[2]+p.clearFilter.w<=734)
+ for _,width in ipairs({780,1070})do
+  P:BookAction(t,'topToggle')
+  assert(t.book.filter==filter and t.book.row==row and P.priceScan==scan and scans==1 and P.frame.pcBookSpan==width)
+ end
+ respond()""",
+ 'small frame ranking button uses main list':"""function UIParent:GetWidth()return 810 end
+ P.db.showRecipeTopTen=nil
+ local t,s=openRecipes();finish()
+ local p=P.recipePanel
+ assert(p.ranking:IsShown() and p.ranking.point[2]+p.ranking.w<=734 and p.actions.point[2]+p.actions.w<p.ranking.point[2])
+ P:BookAction(t,'topToggle');assert(t.book.ranked and not P.db.showRecipeTopTen)
+ assert(p.topToggle:IsShown() and p.topToggle.direction=='left')
+ hit('PADDRIGHT');hit('PADDRIGHT');assert(P.topKey=='ranking' and t.book.ranked and not P.frame.pcRankOpen)
+ hit('PAD2');hit('PAD2');assert(t.book.ranked and not t.book.right)
+ toolbarClick(p.ranking);assert(p.popup.point[2]+p.popup.w==734)
+ toolbarClick(p.popup.rows[2]);assert(t.book.ranked and s.mode=='net' and t.book.items[1]==s.best[1].r)
+ P:BookAction(t,'topToggle');assert(not t.book.ranked and scans==0)""",
+ 'plan ingredient totals across depth':"""local t,s=openRecipes();finish()
+ hit('PADFORWARD');local p=P.recipePanel;local f=p.planCosts
+ local function cost(a,b)
+  assert(f:IsShown() and f.full.text==expectedMoney(0,math.floor(a/100),a%100) and f.buy.text==expectedMoney(0,math.floor(b/100),b%100))
+  assert(f.point[3]-f.h>p.batch.point[3] and f.point[3]<p.prev.point[3]-p.prev.h)
+ end
+ cost(50,0);hit('PADDRIGHT');cost(120,0);hit('PADDRIGHT');cost(190,30)
+ assert(p.priced.text:find('AH estimate'))
+ hit('PADRTRIGGER');assert(f.full.text=='Low supply' and f.buy.text=='Low supply')
+ hit('PADLTRIGGER');cost(190,30)
+ hit('PAD2');assert(not f:IsShown() and not t.book.edit and scans==0)""",
+ 'plan prices without finished sale or enough listings':"""local t,s=openRecipes();finish()
+ local r=t.book.items[1];s.data[r.output]={reason='No listings',at=clock}
+ hit('PADFORWARD');local f=P.recipePanel.planCosts
+ assert(f.full.text==expectedMoney(0,0,50))
+ s.data[1]={reason='No listings',at=clock};P:DrawTools()
+ assert(f.full.text=='No listings' and f.buy.text==expectedMoney(0,0,0))
+ P:BookAction(t,'left');assert(t.book.edit==0)
+ assert(f.full.text==expectedMoney(0,0,0) and f.buy.text==f.full.text)""",
+ 'open from second recipe without visiting header':"""P.db.showRecipeTopTen=nil
+ local t,s=openRecipes();finish()
+ hit('PADDDOWN');local before=t.book.items[t.book.row]
+ hit('PADDRIGHT');assert(t.book.right and P.hint2.text:find('Right  Top 10'))
+ hit('PADDRIGHT');assert(P.frame.pcRankOpen and P.topKey=='rankPick' and t.book.rankCursor.btn.slot==1)
+ hit('PAD2');assert(t.book.right and t.book.items[t.book.row]==before and not P.topKey and scans==0)""",
+ 'shopping and top tab are neighbours':"""P.db.showRecipeTopTen=nil
+ local t=openRecipes();finish()
+ hit('PADDUP');hit('PADDUP');hit('PADDLEFT')
+ assert(P.topKey=='shopping' and P.keyboardHint.text:find('all saved crafts'))
+ hit('PADDRIGHT');assert(P.topKey=='topToggle')
+ hit('PADDLEFT');assert(P.topKey=='shopping')
+ hit('PADDRIGHT');hit('PAD1');assert(P.frame.pcRankOpen and P.topKey=='topToggle')
+ hit('PADDRIGHT');assert(P.topKey=='ranking')
+ hit('PADDDOWN');assert(P.topKey=='rankPick' and scans==0)""",
+ 'controller compact ranking':"""function P.frame:GetLeft()return 25 end
+ function UIParent:GetWidth()return 810 end
+ local t,s=openRecipes();finish()
+ hit('PADDRIGHT');assert(t.book.right)
+ hit('PADDRIGHT');assert(t.book.ranked and #t.book.items==6)
+ assert(P.recipePanel.left.text:find('^Recipes') and P.recipePanel.right.text:find('^Ingredients') and P.recipePanel.divider:IsShown())
+ hit('PADDDOWN');hit('PAD1')
+ assert(t.book.right and t.book.items[t.book.row].id==s.best[2].r.id and scans==0 and not P.order)""",
+ 'controller jumps to ranked recipes':"""local t,s=openRecipes()
+ t.book.items[1].parts[2].qty=3;finish()
+ local b,p=t.book,P.recipePanel
+ hit('PADDRIGHT');assert(b.right and not P.topKey)
+ hit('PADDRIGHT');assert(P.topKey=='rankPick' and b.rankCursor.btn.slot==1)
+ local before=b.row
+ hit('PADDDOWN');hit('PAD2');assert(not P.topKey and b.row==before and b.right)
+ for i=1,5 do
+  hit('PADDRIGHT')
+  for j=2,i do hit('PADDDOWN') end
+  local r=s.best[i].r
+  assert(b.rankCursor.btn.slot==i and p.rank.lines[i].button.focus:IsShown())
+  hit('PAD1');assert(not P.topKey and b.items[b.row].id==r.id and b.right and t.index==1)
+ end
+ hit('PADDRIGHT');assert(P.topKey=='rankPick')
+ local input=P.browseInput
+ input.scripts.OnGamePadButtonDown(input,'PAD1')
+ hit('PADDDOWN');input.scripts.OnGamePadButtonUp(input,'PAD1')
+ assert(P.topKey=='rankPick' and b.rankCursor.btn.slot==2)
+ hit('PADDLEFT');assert(not P.topKey and b.right)
+ assert(scans==0 and not P.order)""",
  'mouse jumps across all rankings':"""local t,s=openRecipes()
  t.book.items[1].parts[2].qty=3;finish()
  local b,p=t.book,P.recipePanel
  event('GAME_PAD_ACTIVE_CHANGED',false);P:RefreshInputHints()
- assert(p.hold.text=='Click to type' and P.hint.text:find('Top 5') and P.hint2.text:find('Right%-click'))
+ assert(p.hold.text=='Click to type' and P.hint.text:find('Top 10') and P.hint2.text:find('Actions'))
  for mode=1,3 do
   for i=1,5 do
    local btn=p.rank.lines[i].button
@@ -116,7 +492,7 @@ cases={
    assert(b.right and t.index==1 and btn.mark:IsShown() and #t.items==#r.parts)
    btn.scripts.OnLeave(btn);assert(p.rank.note.text==p.rank.info)
   end
-  p.ranking.scripts.OnClick(p.ranking,'LeftButton')
+  toolbarClick(p.ranking);toolbarClick(p.popup.rows[mode%3+1]);assert(not p.popup:IsShown() and s.mode==({'net','margin','roi'})[mode])
  end
  event('GAME_PAD_ACTIVE_CHANGED',true);P:RefreshInputHints()
  assert(not P.hint.text:find('Click') and p.hold.text:find('Type') and not p.hold.text:find('Click'))
@@ -138,6 +514,7 @@ cases={
  local b,p=t.book,P.recipePanel
  local first=b.items[b.row].id
  local btn=p.rank.lines[4].button
+ function btn:EnableMouse(on) self.mouseEnabled=on end
  local function down()btn.scripts.OnMouseDown(btn,'LeftButton')end
  local function up()
   btn.scripts.OnClick(btn,'LeftButton')
@@ -147,7 +524,10 @@ cases={
  down();btn.scripts.OnLeave(btn);up()
  down();combat=true;up();combat=false
  down();P.auctionVisit=P.auctionVisit+1;up();P.auctionVisit=P.auctionVisit-1
- down();P:BookAction(t,'plan');assert(not btn:IsShown());up();P:BookAction(t,'close')
+ down();P:BookAction(t,'plan')
+ assert(btn:IsShown() and btn.mouseEnabled==false and not btn.press and not btn.navIndex)
+ up();down();assert(not btn.press);up()
+ P:BookAction(t,'close');assert(btn.mouseEnabled and btn.navIndex)
  btn.scripts.OnMouseDown(btn,'RightButton');up()
  down();P:Close();up()""",
  'mouse empty rankings':"""lots={};local t,s=openRecipes();finish()
@@ -161,10 +541,258 @@ cases={
  assert(row.cost==107 and row.basis=='Craft' and #row.orders==2)
  local row2=sell(1,200);assert(row2.cost==106 and row2.basis=='Craft')
  PadChat_Toggle();spoke(1,0,'Sales')
- assert(P.tool.items[1].summary.sum==67 and P.hint2.text:find('Cost') and P.hint2.text:find('PO%-0001') and P.keyboardHint.text:find('Profit 2/2'))
+ assert(P.tool.items[1].summary.sum==67 and P.hint2.text:find('Cost') and P.hint2.text:find('PO%-0001') and P.keyboardHint.text:find('Profit') and P.keyboardHint.text:find('2 of 2 sales with costs'))
  hit('PADDRIGHT');assert(P.tool.items[1].summary.sum==213 and P.tool.items[1].label:find('PO%-0002'))
  hit('PADDLEFT');hit('PAD1');hit('PAD2');assert(row2.cost==106)
  local r=sell(1,200);assert(not r.cost)""",
+ 'close identical sales and a drifting countdown':receipts+"""
+  add('seller',dye,9,1737,86,epoch-20);add('seller',dye,9,1737,86,epoch-11)
+  event('MAIL_SHOW')
+  local s=P.db.materialPrefs.A
+  assert(#s.receipts==2)
+  local first,second=s.receipts[2],s.receipts[1]
+  first.basis='Manual';first.cost=1234
+  mail[2].at=mail[2].at+2
+  epoch=epoch+20;event('MAIL_INBOX_UPDATE')
+  assert(#s.receipts==2 and first.cost==1234 and s.receipts[1]==second,'same paid pair was counted twice')
+  add('seller',dye,9,1737,86)
+  event('MAIL_INBOX_UPDATE')
+  assert(#s.receipts==3 and s.receipts[3]==first,'a genuinely new copy must count')
+  """,
+ 'overlapping countdowns preserve independent deliveries':receipts+"""
+  add('buyer',1,2,100,nil,epoch-30);add('buyer',1,2,100,nil,epoch-17)
+  event('MAIL_SHOW');local s=P.db.materialPrefs.A
+  assert(#s.receipts==2 and #s.costLots==2)
+  mail[1].at=epoch-21;mail[2].at=epoch-10
+  epoch=epoch+20;event('MAIL_INBOX_UPDATE')
+  assert(#s.receipts==2 and #s.costLots==2,'an ambiguous match must leave the second receipt available')
+  epoch=epoch+20;event('MAIL_INBOX_UPDATE')
+  assert(#s.receipts==2 and #s.costLots==2)
+  """,
+ 'two deliveries with the same price split across orders':receipts+"""
+  buy(1,5,500);buy(1,5,500)
+  add('buyer',1,2,200);add('buyer',1,3,300)
+  add('buyer',1,2,200,nil,epoch-9);add('buyer',1,3,300,nil,epoch-9)
+  event('MAIL_SHOW');local s=P.db.materialPrefs.A
+  assert(#s.receipts==2 and #s.costLots==4)
+  mail[1].at=epoch+2;mail[2].at=epoch+2
+  epoch=epoch+20;event('MAIL_INBOX_UPDATE')
+  assert(#s.receipts==2 and #s.costLots==4 and #s.receipts[1].parts==2 and #s.receipts[2].parts==2)
+  """,
+ 'partial invoice gap':receipts+"""
+ function GetInboxHeaderInfo(i)return nil,nil,nil,nil,payout(i),0,30 end
+ local invoice=GetInboxInvoiceInfo
+ add('seller',dye,9,1737,86);add('buyer',2,2,23)
+ event('MAIL_SHOW');local s=P.db.materialPrefs.A;assert(#s.receipts==2)
+ epoch=epoch+12;function GetInboxInvoiceInfo(i) if i==1 then return nil end;return invoice(i) end
+ event('MAIL_INBOX_UPDATE');epoch=epoch+2;event('MAIL_INBOX_UPDATE')
+ GetInboxInvoiceInfo=invoice;epoch=epoch+10;event('MAIL_INBOX_UPDATE')
+ assert(#s.receipts==2,'duplicated a partially hidden receipt')
+ add('seller',dye,9,1737,86);event('MAIL_INBOX_UPDATE');assert(#s.receipts==3)
+ table.remove(mail,3);event('MAIL_INBOX_UPDATE')
+ epoch=epoch+12;add('seller',dye,9,1737,86);event('MAIL_INBOX_UPDATE')
+ assert(#s.receipts==4,'a genuine repeat sale disappeared')
+ """,
+ 'invoice stream interrupted':receipts+"""
+ function GetInboxHeaderInfo(i)return nil,nil,nil,nil,payout(i),0,30 end
+ add('seller',dye,9,1737,86);event('MAIL_SHOW');local s=P.db.materialPrefs.A
+ local count,invoice=GetInboxNumItems,GetInboxInvoiceInfo
+ epoch=epoch+12;function GetInboxNumItems()return nil end;event('MAIL_INBOX_UPDATE')
+ GetInboxNumItems=count;function GetInboxInvoiceInfo()return nil end;event('MAIL_INBOX_UPDATE')
+ GetInboxInvoiceInfo=invoice;epoch=epoch+12;event('MAIL_INBOX_UPDATE')
+ assert(#s.receipts==1)
+ add('seller',dye,9,1737,86);event('MAIL_INBOX_UPDATE');assert(#s.receipts==2)
+ """,
+ 'stale days on repeated mailbox scans':receipts+"""
+ function GetInboxHeaderInfo(i)return nil,nil,nil,nil,payout(i),0,30 end
+ add('seller',dye,9,1737,86);add('buyer',1,2,201)
+ event('MAIL_SHOW');local s=P.db.materialPrefs.A
+ epoch=epoch+12;event('MAIL_INBOX_UPDATE')
+ assert(#s.receipts==2 and #s.costLots==1,'recounted unchanged invoices')
+ add('seller',dye,9,1737,86)
+ epoch=epoch+35;event('MAIL_INBOX_UPDATE')
+ assert(#s.receipts==3 and #s.costLots==1,'distinct identical sale')
+ mail={};event('MAIL_INBOX_UPDATE')
+ epoch=epoch+22;add('seller',dye,9,1737,86);event('MAIL_INBOX_UPDATE')
+ assert(#s.receipts==4,'new mail after empty inbox')
+ event('MAIL_CLOSED');epoch=epoch+25;event('MAIL_SHOW')
+ assert(#s.receipts==5,'new visit')
+ """,
+ 'stale split delivery then countdown resumes':receipts+"""
+ local normal=GetInboxHeaderInfo
+ function GetInboxHeaderInfo(i)return nil,nil,nil,nil,payout(i),0,30 end
+ buy(1,5,510);add('buyer',1,2,200);add('buyer',1,3,310);event('MAIL_SHOW')
+ local s=P.db.materialPrefs.A
+ epoch=epoch+18;event('MAIL_INBOX_UPDATE')
+ assert(#s.receipts==1 and #s.receipts[1].parts==2 and #s.costLots==2)
+ GetInboxHeaderInfo=normal
+ epoch=epoch+33;event('MAIL_INBOX_UPDATE')
+ assert(#s.receipts==1 and #s.costLots==2)
+ event('PLAYER_LEAVING_WORLD');assert(not P.invoiceView)
+ """,
+ 'stale seller invoice spends costs just once':receipts+"""
+ local s=inputs();craft('first')
+ function GetInboxHeaderInfo(i)return nil,nil,nil,nil,payout(i),0,30 end
+ add('seller',dye,1,174,9);event('MAIL_SHOW')
+ local first=s.receipts[1].cost;assert(first)
+ epoch=epoch+13;event('MAIL_INBOX_UPDATE')
+ add('seller',dye,1,183,9);epoch=epoch+17;event('MAIL_INBOX_UPDATE')
+ assert(#s.receipts==4 and s.receipts[1].cost+first==213)
+ """,
+ 'paid invoices only':receipts+"""
+ add('seller',dye,1,100,5);add('seller',dye,1,200,10)
+ add('seller',dye,1,300,15);add('seller',dye,1,400,20)
+ add('seller',dye,1,500,25);add('seller_temp_invoice',dye,1,600,30)
+ add('seller',dye,1,700,35);add('seller',dye,1,800,40)
+ function GetInboxHeaderInfo(i)
+  local amount=({150,0,340,435,530,625,999})[i]
+  return nil,nil,nil,nil,amount,i==4 and 1 or 0,29,i==3 and 1 or nil,nil,i==5
+ end
+ event('MAIL_SHOW');epoch=epoch+15;event('MAIL_INBOX_UPDATE')
+ local rows=P.db.materialPrefs.A.receipts
+ assert(#rows==1 and rows[1].total==100 and rows[1].paidMail)
+ """,
+ 'historical paired refresh bursts':receipts+"""
+ market();P:AuctionReport('ahSales')
+ local st=P.db.materialPrefs.A
+ local rows=st.receipts
+ local function put(name,at,life,paid)
+  table.insert(rows,1,{kind='sold',name=name,total=100,qty=1,cut=5,deposit=3,at=at,expiry=at+life,paidMail=paid})
+ end
+ for i=0,8 do
+  local at=epoch-120+12*i
+  put('Plans: Blue Glittering Axe',at,2558741)
+  put('Scroll: UPDOG',at,2563975)
+  if i==0 or i==1 then put('Scroll: UPDOG',at,2563975) end
+ end
+ put('Plans: Blue Glittering Axe',epoch,2558741,true);put('Scroll: UPDOG',epoch,2563975,true)
+ P:AuctionReport('ahSales')
+ assert(#P.tool.items==5 and P.tool.items[1].summary.received==475 and #st.receipts==22)
+ P:AuctionReport('ahSummary');assert(P.tool.items[1].overview.sales==5)
+ """,
+ 'confirmed losses only':expired+"""
+ P:ObserveSellDeposit();assert(P.sellPreview)
+ sell.GetQuantity=function()return 4 end;sell.Deposit.GetAmount=function()return 0 end
+ P:ObserveSellDeposit();assert(not P.sellPreview)
+ sell.GetQuantity=function()return 2 end;sell.Deposit.GetAmount=function()return 20 end
+ post(23);owned={};event('OWNED_AUCTIONS_UPDATED');overview(0)
+ event('AUCTION_CANCELED',23);event('AUCTION_CANCELED',23);event('AUCTION_CANCELED',999);overview(20)
+ epoch=epoch+400;post(24);epoch=epoch+600
+ add('seller',dye,2,550,27)
+
+ event('MAIL_SHOW');epoch=epoch+12;event('MAIL_INBOX_UPDATE');overview(40)
+ assert(#P.tool.items==8 and P.tool.items[7].label:find('Expired') and P.tool.items[8].label:find('Cancelled'))
+ event('MAIL_INBOX_UPDATE');event('AUCTION_CANCELED',24);overview(40)
+ P:AuctionReport('ahSales');assert(P.tool.items[1].summary.total==0 and #P.db.materialPrefs.A.receipts==0)
+ epoch=epoch+200;post(25);post(26);epoch=epoch+600;returned()
+ event('MAIL_INBOX_UPDATE');overview(40)
+ add('seller',dye,2,550,27)
+ event('MAIL_INBOX_UPDATE');overview(80)
+ event('MAIL_INBOX_UPDATE');overview(80)
+ assert(#P.db.materialPrefs.A.receipts==0)
+ epoch=epoch+300;post(27);epoch=epoch+30;post(28);epoch=epoch+600;returned();returned()
+ event('MAIL_INBOX_UPDATE');overview(80)
+ """,
+ 'confirmed offer survives a partial refresh':postings+"""
+  post(23)
+  local row=owned[1]
+  row.buyoutAmount=nil;review()
+  row.buyoutAmount=550;review()
+  event('AUCTION_CANCELED',23);event('AUCTION_CANCELED',23);overview(20)
+  assert(#P.db.materialPrefs.A.receipts==0)
+ """,
+ 'wait for a complete listing':postings+"""
+  local function create(id)
+   P:ObserveSellDeposit();event('AUCTION_HOUSE_AUCTION_CREATED',id)
+   owned={{auctionID=id,status=0,itemKey={itemID=dye},quantity=2,timeLeftSeconds=600}}
+   local offer=review()[id];assert(offer and not offer.confirmed)
+  end
+  create(23);event('AUCTION_CANCELED',23);overview(0)
+  create(24);owned[1].buyoutAmount=550;assert(review()[24].confirmed)
+  event('AUCTION_CANCELED',24);overview(20)
+ """,
+ 'contradiction invalidates even a partial row':postings+"""
+  post(23);owned[1].buyoutAmount=520;owned[1].quantity=nil;assert(not review()[23])
+  post(24);owned[1].itemKey=nil;owned[1].quantity=1;assert(not review()[24])
+  post(25);owned[1].buyoutAmount=nil;owned[1].itemKey.itemID=5;assert(not review()[25])
+  post(26);owned[1].buyoutAmount=0;assert(not review()[26])
+  for id=23,26 do event('AUCTION_CANCELED',id) end
+  overview(0)
+ """,
+ 'sold status overrides an earlier cancellation':postings+"""
+  post(23);event('AUCTION_CANCELED',23);overview(20)
+  owned[1].status=1;owned[1].quantity=nil;review()
+  event('AUCTION_CANCELED',23);overview(0)
+  assert(#P.db.materialPrefs.A.receipts==0)
+ """,
+ 'cached countdown preserves the verified deadline':expired+"""
+  post(23);local deadline=epoch+600
+  epoch=epoch+300;assert(review()[23].ends==deadline)
+  owned[1].timeLeftSeconds=0;assert(review()[23].ends==deadline)
+  epoch=deadline;returned();event('MAIL_SHOW');overview(20)
+  epoch=epoch+300;event('MAIL_INBOX_UPDATE');overview(20)
+ """,
+ 'all close expiries need distinct proof':expired+"""
+  post(23);epoch=epoch+30;post(24);epoch=epoch+600
+  returned();event('MAIL_SHOW');overview(0)
+  returned();event('MAIL_INBOX_UPDATE');overview(0)
+  mail[2].at=epoch-30;event('MAIL_INBOX_UPDATE');overview(40)
+  epoch=epoch+20;mail[2]=nil;event('MAIL_INBOX_UPDATE');overview(40)
+  assert(#P.db.materialPrefs.A.receipts==0)
+ """,
+ 'cached return cannot pay for another expiry':expired+"""
+  post(23);epoch=epoch+300;post(24);epoch=epoch+300
+  local header=GetInboxHeaderInfo
+  function GetInboxHeaderInfo(i)return nil,nil,'Auction House','Auction expired: Magenta Dye',0,0,30,1,false,false,false,false end
+  returned();event('MAIL_SHOW');overview(20)
+  for i=1,6 do epoch=epoch+50;event('MAIL_INBOX_UPDATE');overview(20) end
+  GetInboxHeaderInfo=header;returned()
+  event('MAIL_INBOX_UPDATE');overview(40)
+ """,
+ 'conflicting or unrelated return evidence':expired+"""
+  post(23);event('AUCTION_CANCELED',23);epoch=epoch+60;post(24);epoch=epoch+600
+  returned(epoch-60);returned();event('MAIL_SHOW');overview(20)
+  function GetInboxItem()return 'Magenta Dye',dye,123,1 end
+  event('MAIL_INBOX_UPDATE');overview(20)
+  assert(#P.db.materialPrefs.A.receipts==0)
+ """,
+ 'stale timers cannot cascade between identical listings':expired+"""
+  post(23);epoch=epoch+300;post(24);epoch=epoch+300;post(25);epoch=epoch+300
+  local header=GetInboxHeaderInfo
+  local cached=epoch
+  function GetInboxHeaderInfo(i)
+   return nil,nil,'Auction House','Auction expired: Magenta Dye',0,0,30-(cached-mail[i].at)/86400,1,false,false,false,false
+  end
+  returned(epoch-300);returned();event('MAIL_SHOW');overview(40)
+  epoch=epoch+300;mail[1],mail[2]=mail[2],mail[1];event('MAIL_INBOX_UPDATE');overview(40)
+  GetInboxHeaderInfo=header;returned();event('MAIL_INBOX_UPDATE');overview(60)
+ """,
+ 'withdrawn sell preview cannot supply a deposit':postings+"""
+  for id=23,25 do
+   sell.Deposit.GetAmount=function()return 20 end
+   P:ObserveSellDeposit();assert(P.sellPreview)
+   sell.Deposit.GetAmount=function()if id==23 then return 0 elseif id==24 then return nil else error('unavailable') end end
+   P:ObserveSellDeposit();assert(not P.sellPreview)
+   event('AUCTION_HOUSE_AUCTION_CREATED',id)
+   owned={{auctionID=id,status=0,itemKey={itemID=dye},quantity=2,buyoutAmount=550,timeLeftSeconds=600}}
+   assert(not review()[id]);event('AUCTION_CANCELED',id)
+  end
+  overview(0)
+ """,
+ 'cleared sell form still matches the just posted item':postings+"""
+  P:ObserveSellDeposit();assert(P.sellPreview)
+  sell.GetItem=function()return nil end;sell.Deposit.GetAmount=function()return 0 end
+  P:ObserveSellDeposit();assert(P.sellPreview)
+  event('AUCTION_HOUSE_AUCTION_CREATED',23)
+  owned={{auctionID=23,status=0,itemKey={itemID=dye},quantity=2,buyoutAmount=550,timeLeftSeconds=600}}
+  assert(review()[23].confirmed);event('AUCTION_CANCELED',23);overview(20)
+ """,
+ 'deposit detail includes the full total':expired+"""
+  for i=1,12 do post(i) end
+  for i=1,11 do event('AUCTION_CANCELED',i) end
+  overview(220);assert(P.tool.items[6].note:find('11 cancelled') and P.tool.items[6].note:find('10'))
+  assert(#P.tool.items==16)
+ """,
  'mail repeats and duplicates':receipts+"""buy(1,2,200);buy(1,2,200)
  add('buyer',1,2,200);add('buyer',1,2,200);add('buyer',2,2,200)
  local s=collect();assert(#s.receipts==3 and #s.costLots==3 and s.nextPO==3)
@@ -226,7 +854,7 @@ cases={
  local b=t.book;local marketModel=P.model
  b.items[1].name='Elixir of Greater Strength';b.items[2].name='Elixir of Strength'
  b.groups[2].items[1].name='Elixir'
- hit('PADDUP');hit('PADDUP');hit('PADDUP');assert(P.topKey=='delete')
+ hit('PADDUP');hit('PADDUP');assert(P.topKey=='profession')
  hit('PADDRIGHT');assert(P.topKey=='recipeSearch')
  hit('PAD1');assert(not P.tool and P.searchField.recipeEdit and P.model.recipeFilter)
  P:SetText('elixer strenght');assert(#P:RecipeMatches()==2 and P:RecipeMatches()[1]==b.items[2])
@@ -236,8 +864,8 @@ cases={
  assert(b.filter and P.recipePanel.clearFilter:IsShown())
  hit('PADDDOWN');hit('PAD1');assert(b.right);hit('PAD2');hit('PAD2');assert(not b.filter and #b.items==7)
  local p=P.recipePanel
- p.filter.scripts.OnClick(p.filter);P:SetText('elixir');hit('PAD2');assert(P.tool==t and not b.filter)
- p.prof.scripts.OnClick(p.prof);assert(b.group==2 and not b.filter)
+ p.filter.scripts.OnMouseDown(p.filter,'LeftButton');p.filter.scripts.OnClick(p.filter,'LeftButton');P:SetText('elixir');hit('PAD2');assert(P.tool==t and not b.filter)
+ toolbarClick(p.profession);toolbarClick(p.popup.rows[2]);assert(b.group==2 and not b.filter)
  hit('PAD3');assert(b.group==1)""",
  'inline recipe field':"""local t=manual();respond()
  local p=P.recipePanel;local box=p.recipeInput
@@ -252,7 +880,9 @@ cases={
  box:SetFocus();box.scripts.OnEditFocusGained(box)
  typeName('str');assert(#t.book.items==2 and t.book.items[1].name=='Strength')
  typeName('STRength');assert(#t.book.items==2)
+ assert(p.left.text:find('^Recipes') and p.right.text:find('^Ingredients') and p.divider:IsShown())
  typeName('nonsense');assert(p.noMatch:IsShown() and not p.product:IsShown() and not p.rows[1]:IsShown())
+ assert(not p.divider:IsShown() and not p.columnHeadings[1].bar:IsShown() and not p.columnHeadings[2].band:IsShown())
  hit('PADFORWARD');assert(not t.book.edit)
  box:SetFocus();typeName('elixir');assert(#t.book.items==1 and not p.noMatch:IsShown())
  box.scripts.OnEnterPressed(box);assert(not GetCurrentKeyBoardFocus() and t.book.filter)
@@ -266,13 +896,13 @@ cases={
  'voice filter':"""local t=manual()
  local p=P.recipePanel;local prev=P:GetText()
  t.book.items[1].name='Elixir of Strength'
- p.filter.scripts.OnClick(p.filter)
+ p.filter.scripts.OnMouseDown(p.filter,'LeftButton');p.filter.scripts.OnClick(p.filter,'LeftButton')
  respond();assert(P.searchField.recipeEdit and not P.tool)
  wire('strength.');P:CommitDirectVoice()
  assert(P:GetText()=='strength' and P.keyboardHint.text:find('Elixir of Strength') and not P.tool)
  P:PTTReleaseFocus();hit('PADFORWARD')
  assert(P.tool==t and #t.book.items==1 and t.book.filter and P:GetText()==prev)
- p.clearFilter.scripts.OnClick(p.clearFilter);assert(#t.book.items==7 and not t.book.filter)""",
+ p.clearFilter.scripts.OnMouseDown(p.clearFilter,'LeftButton');p.clearFilter.scripts.OnClick(p.clearFilter,'LeftButton');assert(#t.book.items==7 and not t.book.filter)""",
  'late voice':"""local t=manual();respond();local prev=P:GetText()
  P:BookAction(t,'recipeSearch');wire('strength.')
  hit('PAD2');P:CommitDirectVoice()
@@ -340,9 +970,9 @@ cases={
   if P:RecipeSquareHeld() then P:PrepareVoiceProbe();P:PTTReleaseFocus() end
   edge('PAD3','Up')
  end
- assert(P.recipePanel.hold.text:find('Hold  Square') and P.recipePanel.prof.text.text:find('Square'))
+ assert(P.recipePanel.hold.text:find('Hold  Square') and P.recipePanel.profession.text.text:find('Square'))
  hold(.6);assert(P.searchField.recipeEdit and not P.tool and b.group==1 and P.frame.h==540)
- hit('PAD2');assert(P.tool==t and P.frame.h==636)
+ hit('PAD2');assert(P.tool==t and P.frame.h==660)
  hold(.2);assert(b.group==2 and not P.searchField.recipeEdit)
  hit('PAD3');assert(b.group==1)
  hit('PAD1');assert(b.right);hold(.7);assert(P.searchField.recipeEdit)
@@ -355,13 +985,19 @@ cases={
  edge('PAD3','Down');visit('CLOSED');clock=clock+.6;edge('PAD3','Up');assert(not P.open)""",
  'cost layout':"""local t=manual();respond();local p=P.recipePanel
  assert(p.totals:IsShown() and p.totals.lines[4][1].text=='Net profit')
+ assert(p.totals.profitBand and p.parts[1].text.w==p.parts[1].w-61)
+ assert(p.parts[1].stock.point[3]==-22 and p.parts[1].status.point[3]==-22)
+ assert(p.parts[1].status.point[2]+p.parts[1].status.w<p.parts[1].stock.point[2])
+ assert(p.parts[1].stock.point[2]+p.parts[1].stock.w==p.parts[1].w-10)
  assert(p.totals.lines[4][2].text=='+'..expectedMoney(0,9,0) and p.totals.margin.text=='90% margin')
  assert(p.rows[1].point[2]+p.rows[1].w+12==p.parts[1].point[2])
  for count=3,12 do t.items[count]=t.items[1] end
  for _,v in ipairs({{1,7},{.8,10},{.9,8},{1.15,5},{1.3,4}}) do
   P.db.appearance={keyboardSize=v[1]};P:PlaceKeyboard();P:DrawTools()
   local rows,visible=v[2],v[2]-2
-  assert(t.book.lines==rows and P.frame.h==300+rows*48)
+  assert(t.book.lines==rows and P.frame.h==324+rows*48)
+  assert(p.batch:IsShown() and not p.batch.mouseEnabled and -p.batch.point[3]+p.batch.h < -p.right.point[3])
+  assert(-p.right.point[3]+p.right.h<=-p.parts[1].point[3])
   assert(p.parts[visible]:IsShown() and not (p.parts[visible+1] and p.parts[visible+1]:IsShown()))
   local y=p.totals.point[3]
   assert(p.totals:IsShown() and y<p.parts[visible].point[3]-44 and p.thumb:IsShown())
@@ -387,7 +1023,7 @@ cases={
   assert(t.book.lines==n and p.rows[last]:IsShown() and (not p.rows[last+1] or not p.rows[last+1]:IsShown()))
   local button=p.rows[1+(t.book.row-1)%n]
   assert(button.pos==t.book.row and button.point[3]==p.product.point[3])
-  assert(P.frame.h==300+48*n and -P.hint.point[3]>163-p.rows[n].point[3]+44)
+  assert(P.frame.h==324+48*n and -P.hint.point[3]>131-p.rows[n].point[3]+44)
  end
  check(7);hit('PADRSHOULDER');assert(t.book.row==8);check(7)
  P.db.appearance={keyboardSize=.8};P:RefitPanels();check(10)
@@ -399,7 +1035,7 @@ cases={
  hit('PAD4');assert(P.priceScan.lines==5 and P.priceScan.page==4)
  respond(28);assert(P.searchField.rank.checked==26)
  check(5)
- function UIParent:GetWidth()return 1100 end
+ function UIParent:GetWidth()return 810 end
  function P.frame:GetLeft()return 160 end
  function P.frame:GetRight()return 940 end
  P:RefitPanels();assert(not p.rank:IsShown())
@@ -418,7 +1054,7 @@ cases={
   function line:IsTruncated()return #(self.text:gsub('|T.-|t','oo'))>limit end
  end
  sample(row.text,20);sample(row.margin,18);sample(ingredient.text,21);sample(P.hint2,75)
- for _,theme in ipairs({'Warcraft','Classic','Dark','Contrast'}) do
+ for _,theme in ipairs(P.themeChoices) do
   P.db.appearance={theme=theme}
   for _,line in ipairs({row.text,row.margin,ingredient.text,ingredient.status,ingredient.stock}) do
    function line:SetTextColor(r,g,b)self.ink={r,g,b} end
@@ -472,7 +1108,7 @@ cases={
  P:LoadBookSelection(t)
  local j=t.items[1].item==2 and 1 or 2
  local view=P.recipePanel.parts[j]
- assert(t.items[j].missing==0 and view.status.text=='Ordered - check mail')
+ assert(t.items[j].missing==0 and view.status.text=='Ordered 8 - in transit')
  stock[2]=10;event('BAG_UPDATE_DELAYED')
  assert(view.status.text=='In bags' and view.stock.text=='10 / 10' and P.ordered[2].confirmed)
  stock[2]=nil;event('BAG_UPDATE_DELAYED')
@@ -493,9 +1129,9 @@ cases={
  local t,s=openRecipes();assert(#t.book.groups==2 and #s.recipes==7);finish()
  assert(t.book.group==1 and s.priced==7 and s.best[1].r.profession=='Alchemy')
  hit('PAD3');s=P.searchField.rank;finish();assert(#s.recipes==1 and s.best[1].r.profession=='Cooking')
- assert(P.recipePanel.rank.lines[1][3].text=='Cooking')
+ assert(P.recipePanel.rank.lines[1].button.pick.r.profession=='Cooking' and P.recipePanel.profession.text.text:find('Cooking'))
  hit('PAD2');if not P.tool then hit('PAD1') end
- spoke(-1,-1,'Recipes');P.topKey='ranking';hit('PAD4');assert(P.tool.book.ranked and P.channel.text:find('Cooking'))
+ spoke(-1,-1,'Recipes');chooseRanking();hit('PAD4');assert(P.tool.book.ranked and P.channel.text:find('Cooking'))
  local top=P.tool;moveHouse(top);assert(top.book.ranked and top.book.items[1].id==99001)
  hit('PAD1');assert(top.book.right and #top.items==2)""",
  'additional profession':"""local get=GetProfessionInfo
@@ -505,14 +1141,25 @@ cases={
  function C_TradeSkillUI.GetProfessionSpells(id) if id==129 then return {90011,90011} end end
  lots[#lots+1]={190011,1,5000}
  local t,s=openRecipes();hit('PAD3');s=P.searchField.rank;finish();assert(s.priced==1 and s.best[1].r.profession=='First Aid')""",
+ 'docked window ignores legacy ranking position':"""local t,s=openRecipes();finish()
+ local side=P.recipePanel.rank
+ assert(P.frame.w==780 and P.frame.pcBookSpan==1070 and not side.pcGrip and side.w==246)
+ for _,x in ipairs({.1,.9}) do
+  P:SavePosition('ranking',{x=x,y=1})
+  P:DrawTools()
+  assert(side.point[1]=='TOPLEFT' and side.point[2]==P.recipePanel.drawer and side.point[4]==16 and side.point[5]==-56)
+  assert(side.point[4]+side.w==P.recipePanel.drawer.w-16 and side.h-side.point[5]==P.frame.h-20)
+  assert(P:WindowPosition('ranking').x==x)
+ end
+ P:CloseTools();assert(P.frame.w==780 and not P.recipePanel:IsShown())""",
  'side':"""local t,s=openRecipes();hit('PADDDOWN');finish()
- assert(t.book.row==2 and s.complete and #s.best==5 and s.priced==7)
+ assert(t.book.row==2 and s.complete and #s.best==6 and s.priced==7 and s.best[6].net==45)
  assert(s.best[1].net==900 and s.best[5].net==520)
  local panel=P.recipePanel.rank
  assert(panel:IsShown() and panel.lines[1][1].text:find('A Stone'))
  moveHouse(t);assert(s.best[1].net==800)
  clock=clock+61;P:PollMarket(.1);assert(P:RecipeMargin(t,s.best[1].r).age>=61 and s.complete)
- clock=clock+900;P:PollMarket(.1);assert(s.complete and #s.best==5 and scans==0)""",
+ clock=clock+900;P:PollMarket(.1);assert(s.complete and #s.best==6 and scans==0)""",
  'depth':"""local t,s=openRecipes();finish()
  hit('PADFORWARD');hit('PADDUP');hit('PADDUP');hit('PAD1')
  local v=P:RecipeMargin(t,t.book.items[1])
@@ -525,9 +1172,9 @@ cases={
  hit('PADFORWARD');hit('PADLTRIGGER');hit('PAD1')
  assert(not t.book.state.plan[11459])""",
  'small':"""function P.frame:GetLeft()return 25 end
- function UIParent:GetWidth()return 1080 end
- market();spoke(-1,-1,'Recipes');P.topKey='ranking';hit('PAD4');P:PollMarket(.1);finish()
- assert(P.tool.book.ranked and #P.tool.book.items==5 and not P.recipePanel.rank)
+ function UIParent:GetWidth()return 810 end
+ market();spoke(-1,-1,'Recipes');chooseRanking();hit('PAD4');P:PollMarket(.1);finish()
+ assert(P.tool.book.ranked and #P.tool.book.items==6 and not P.recipePanel.rank)
  hit('PAD1');assert(P.tool.book.right)
  hit('PAD2');hit('PAD2');assert(not P.tool.book.ranked)""",
  'insufficient':"""lots[1][2]=1;lots[2][1]=999;local t,s=openRecipes();finish()
@@ -561,14 +1208,51 @@ cases={
  end
  hit('PADRSHOULDER');local old=t.book.row
  respond(112);local s=P.searchField.rank
- assert(s.complete and s.priced==110 and s.checked==110 and #s.best==5)
+ assert(s.complete and s.priced==110 and s.checked==110 and #s.best==10)
  assert(s.best[1].r.profession=='Cooking' and s.best[1].net==4720)
  assert(t.book.row==old and t.book.group==2)
+ local side=P.recipePanel.rank
+ assert(side.h==P.panelHeight-76 and side.lines[10].button:IsShown() and P.recipePanel.drawer.title.text=='Top 10')
+ assert(side.point[2]==P.recipePanel.drawer and side.point[4]==16 and side.point[5]==-56)
+ assert(side.lines[10].button.slot==10 and side.lines[10].button.icon and not side.lines[10][1].text:find('10%. '))
+ assert(P.recipePanel.profession.h==34 and P.recipePanel.filter.h==34 and P.recipePanel.recipeInput.h==30)
+ assert(P.recipePanel.shopping.h==34 and P.recipePanel.category.h==34)
+ local oldHeight=UIParent.GetHeight
+ function UIParent:GetHeight()return 560 end
+ P:RefitPanels()
+ local tenth=side.lines[10].button
+ assert(side:IsShown() and side.h==P.panelHeight-76 and side.note.point[3]<=tenth.point[3]-tenth.h)
+ assert(side.note.h-side.note.point[3]<=side.h)
+ UIParent.GetHeight=oldHeight;P:RefitPanels()
+ assert(side.h==P.panelHeight-76 and side.seller:IsShown())
+ local now=10000000;function time()return now end
+ local b=t.book;b.state.observedSales={}
+ for i=1,3 do b.state.observedSales[i]={id=s.best[i].r.output,qty=7+i,at=now} end
+ b.seller=nil;P:DrawTools()
+ assert(side.h<=P.panelHeight and side.sellerCount==3 and side.lines[10].button:IsShown())
+ assert(side.point[1]=='TOPLEFT' or side.point[1]=='TOPRIGHT')
+ assert(side.note.point[3]<=tenth.point[3]-tenth.h)
+ assert(side.sellers[3].button.h-side.sellers[3].button.point[3]<=side.h)
+ function UIParent:GetHeight()return 600 end
+ P:RefitPanels()
+ assert(side.step<32 and tenth.icon.w==side.step-6 and tenth.detail)
+ assert(side.lines[10][2]:IsShown() and side.lines[10][2].text==s.best[10].label)
+ assert(side.lines[10][1].point[2]+side.lines[10][1].w<4+side.lines[10][2].point[2])
+ UIParent.GetHeight=oldHeight;P:RefitPanels()
+ b.state.observedSales={};b.seller=nil;P:DrawTools()
+ hit('PADDRIGHT');hit('PADDRIGHT')
+ for i=2,10 do hit('PADDDOWN') end
+ assert(t.book.rankCursor.btn.slot==10 and P.topKey=='rankPick')
+ hit('PAD1');assert(t.book.items[t.book.row].id==s.best[10].r.id and t.book.right)
+ local btn=side.lines[9].button
+ btn.scripts.OnMouseDown(btn,'LeftButton');btn.scripts.OnClick(btn,'LeftButton')
+ assert(t.book.items[t.book.row].id==s.best[9].r.id)
+ hit('PADDLEFT')
  assert(P:RecipeMargin(t,t.book.groups[2].items[1]).age>100)
  assert(P.recipePanel.priced.text:find('110 / 110 priced'))
  assert(found[1] and found[2] and not found[111459] and found[190110])
  hit('PAD2');if not P.tool then hit('PAD1') end
- spoke(-1,-1,'Recipes');P.topKey='ranking';hit('PAD4');assert(P.tool.book.ranked and P.tool.book.items[1].id==90110)""",
+ spoke(-1,-1,'Recipes');chooseRanking();hit('PAD4');assert(P.tool.book.ranked and P.tool.book.items[1].id==90110)""",
  'disconnect while pricing':"""local t=manual();local scan=P.priceScan
  event('GAME_PAD_DISCONNECTED');assert(P.priceScan==scan and scan.running)
  respond();assert(scan.complete and not P.priceScan)""",
@@ -599,7 +1283,7 @@ cases={
  assert(not P.priceScan and P.searchField.rank==old and P:RecipeMargin(t,t.book.items[1]).net==900)
  assert(P.keyboardHint.text:find('No response'))""",
  'button':"""local t=manual(false,true)
- local button=P.recipePanel.prices;button.scripts.OnClick(button)
+ toolbarClick(P.recipePanel.actions);toolbarClick(P.recipePanel.prices)
  assert(P.priceScan and #P.priceScan.recipes==7 and scans==1)
  respond();assert(P.searchField.rank.priced==7)""",
  'margin':"""local t,s=openRecipes();finish()
@@ -661,7 +1345,7 @@ cases={
  local g=b.groups[b.group]
  for i,r in ipairs(g.items) do g.categories[r.id]=i<=40 and 'Potions' or i<=80 and 'Reagents' or i==108 and 'Camping' or 'Draughts' end
  P:BookAction(t,'pin');P:BookAction(t,'tab3')
- local btn=P.recipePanel.prices;btn.scripts.OnClick(btn)
+ toolbarClick(P.recipePanel.actions);toolbarClick(P.recipePanel.prices)
  local function go(label)
   for i,tab in ipairs(b.tabs) do if tab.label==label then P:BookAction(t,'tab'..i);return end end
   error(label)
@@ -734,10 +1418,26 @@ cases={
  assert(P.marketSummary.itemArt.icon.texture==555 and P.toolButtons[1].itemArt.icon.texture==555)
  hit('PADDRIGHT');P.openBindingOwner.scripts.OnEvent(nil,'ITEM_DATA_LOAD_RESULT',4338,true)
  assert(P.tool.auction=='ahBought' and requests==1)""",
+ 'sale cost mouse controls':receipts+"""
+ local sale=sell(2,600);market();P:NoteInput(false);P:AuctionReport('ahSales')
+ local function click(b,which)
+  which=which or 'LeftButton'
+  b.scripts.OnMouseDown(b,which);b.scripts.OnClick(b,which)
+ end
+ click(P.toolButtons[1]);assert(P.tool.auction=='ahCost' and P.hint2.text:find('right%-click'))
+ click(P.toolButtons[1]);click(P.toolButtons[1],'RightButton')
+ local s=P.tool.items[1].cost
+ assert(s.amount==0)
+ P.toolButtons[2].scripts.OnMouseWheel(P.toolButtons[2],1);assert(s.amount==1000)
+ click(P.toolHeader.actions[2]);assert(s.amount==0)
+ click(P.toolHeader.actions[1]);assert(P.tool.auction=='ahSales' and not sale.cost)
+ click(P.toolButtons[1]);click(P.toolButtons[3]);click(P.toolButtons[4])
+ assert(P.tool.auction=='ahSales' and sale.cost==1)
+ """,
  'sale report':"""local epoch=11000000
  function time()return epoch end
  function GetInboxNumItems()return 4 end
- function GetInboxHeaderInfo()return nil,nil,nil,nil,nil,nil,29 end
+ function GetInboxHeaderInfo()return nil,nil,nil,nil,2818,0,29 end
  function GetInboxInvoiceInfo(i)
   if i==3 then return 'buyer','Other',nil,100,100,10,5,0,0,0,1 end
   if i==4 then return 'seller_temp_invoice','Other',nil,100,100,10,5,0,0,0,1 end
@@ -745,7 +1445,7 @@ cases={
  end
  event('MAIL_INBOX_UPDATE');epoch=epoch+5;event('MAIL_INBOX_UPDATE')
  market();spoke(1,0,'Sales');assert(P.tool.auction=='ahSales' and #P.tool.items==2)
- assert(P.marketSummary.value.text==expectedMoney(0,23,18) and P.tool.items[1].price:find('Received') and P.channel.text:find(expectedMoney(0,46,36),1,true))
+ assert(P.marketSummary.value.text=='Unknown' and P.marketSummary.source.text:find(expectedMoney(0,23,18),1,true) and P.tool.items[1].price=='Profit unknown' and P.channel.text:find(expectedMoney(0,46,36),1,true))
  local row=P.tool.items[1].receipt;assert(not row.buyer)
  hit('PAD1');assert(P.tool.auction=='ahCost')
  hit('PADDDOWN');hit('PADRSHOULDER');hit('PADRSHOULDER');hit('PADRSHOULDER')
@@ -756,8 +1456,8 @@ cases={
  hit('PADDRIGHT');assert(P.tool.auction=='ahBought')
  hit('PADDLEFT');assert(P.tool.auction=='ahSales')
  local tabs=P.toolHeader.reportTabs
- tabs[2].scripts.OnClick(tabs[2]);assert(P.tool.auction=='ahBought')
- tabs[1].scripts.OnClick(tabs[1]);assert(P.tool.auction=='ahSales')
+ tabs[2].scripts.OnMouseDown(tabs[2],'LeftButton');tabs[2].scripts.OnClick(tabs[2],'LeftButton');assert(P.tool.auction=='ahBought')
+ tabs[1].scripts.OnMouseDown(tabs[1],'LeftButton');tabs[1].scripts.OnClick(tabs[1],'LeftButton');assert(P.tool.auction=='ahSales')
  epoch=epoch+31*86400;P:AuctionReport('ahSales');assert(not P.tool.items[1].receipt)""",
  'recipe purchases':"""function time()return 12000000 end
  P.db.recipeBooks={A={[171]={{name='Magenta Dye',output=249430,yieldMin=1,yieldMax=1,parts={{item=1,qty=2},{item=2,qty=1}}}}}}
@@ -765,7 +1465,7 @@ cases={
  P:SaveOrderReceipt(v);P:SaveOrderReceipt(v)
  P:SaveOrderReceipt({job={id=2},qty=2,total=24,name='Vial'})
  function GetInboxNumItems()return 1 end
- function GetInboxHeaderInfo()return nil,nil,nil,nil,nil,nil,29 end
+ function GetInboxHeaderInfo()return nil,nil,nil,nil,4760,0,29 end
  function GetInboxInvoiceInfo(i)return 'seller','Magenta Dye',nil,5000,5000,10,250,0,0,0,2 end
  P:ReadSaleMail()
  PadChat_Toggle();spoke(1,0,'Sales');hit('PADDRIGHT')
@@ -781,7 +1481,7 @@ cases={
  assert(v.suggested==91 and not r.cost and r.estimateSource=='AH prices')
  assert(s.projected==499 and s.count==0 and s.estimates==1 and s.sum==0)
  assert(s.received==590 and s.gross==600 and s.fees==10)
- assert(P.keyboardHint.text:find('Est. profit 1/1') and P.hint2.text:find('AH prices'))
+ assert(P.keyboardHint.text:find('Est. profit') and P.keyboardHint.text:find('1 of 1 sales with costs') and P.hint2.text:find('AH prices'))
  epoch=epoch+15;P:RecordAsk(1,300)
  P:AuctionReport('ahSales');assert(P.tool.items[1].suggested==91 and not r.cost)
  hit('PAD1');hit('PAD2');assert(not r.cost)
@@ -791,17 +1491,25 @@ cases={
  P:RecordAsk(1,30);epoch=epoch+86401;P:RecordAsk(2,12)
  PadChat_Toggle();spoke(1,0,'Sales')
  local v=P.tool.items[1]
- assert(not v.suggested and not r.cost and v.price:find('Received') and v.summary.received==590)
+ assert(not v.suggested and not r.cost and v.price=='Profit unknown' and v.summary.received==590)
  assert(P.keyboardHint.text:find('No costs matched'))
  P:AuctionReport('ahSummary');assert(P.tool.items[3].price:find(expectedMoney(0,5,90),1,true))""",
+ 'split estimated and paid outcomes':receipts+"""local s=inputs();craft('one')
+ local first=sell(2,300);assert(first.cost==213)
+ add('seller',5,1,300,12);collect()
+ local other=s.receipts[1];other.cost=300;other.basis='Recipe'
+ PadChat_Toggle();spoke(1,0,'Sales')
+ local t=P.tool.items[1].summary
+ assert(t.knownNet==77 and t.estimatedNet==-12 and t.inferred==1)
+ assert(P.keyboardHint.text:find('Profit') and P.keyboardHint.text:find('Est. loss'),P.keyboardHint.text)""",
  'mixed receipt coverage':receipts+"""local s=inputs();craft('one')
  local first=sell(2,300);assert(first.cost==213)
  add('seller',5,1,300,12);collect()
  PadChat_Toggle();spoke(1,0,'Sales')
  local t=P.tool.items[1].summary
  assert(t.gross==600 and t.fees==22 and t.received==578 and t.sum==77 and t.count==1 and t.receipts==2)
- assert(P.keyboardHint.text:find('Profit 1/2'))
- hit('PADDDOWN');assert(P.channel.text:find(expectedMoney(0,5,78),1,true) and P.keyboardHint.text:find('Profit 1/2'))""",
+ assert(P.keyboardHint.text:find('Profit') and P.keyboardHint.text:find('1 of 2 sales with costs'))
+ hit('PADDDOWN');assert(P.channel.text:find(expectedMoney(0,5,78),1,true) and P.keyboardHint.text:find('Profit') and P.keyboardHint.text:find('1 of 2 sales with costs'))""",
  'sale count only':"""function time()return 10000000 end
  function api.GetOwnedAuctions()return {{auctionID=44,status=1,itemKey={itemID=45},quantity=8,buyoutAmount=99999}} end
  AUCTIONATOR_POSTING_HISTORY={['45']={{price=12499},{price=2440}}}
@@ -809,6 +1517,72 @@ cases={
  assert(P.keyboardHint.text:find(expectedMoney(1,24,99),1,true) and P.keyboardHint.text:find(expectedMoney(0,24,40),1,true))
  assert(P.tool.items[1].price=='No receipt' and P.marketSummary.value.text=='Unknown')
  hit('PAD1');assert(P.tool.auction=='ahSales')""",
+ 'paid units without double counting owned sales':"""local now=20000000
+ function time()return now end
+ local t,s=openRecipes();finish()
+ local b=t.book;local a=b.items[1];local st=b.state
+ st.receipts={{kind='sold',id=a.output,qty=7,at=now,total=500,cut=25,paidMail=true}}
+ st.observedSales={};b.seller=nil;st.recipeRanking='sales';P:DrawTools()
+ assert(#s.best==1 and s.best[1].qty==7)
+ st.observedSales={[1]={id=a.output,qty=10,at=now}};b.seller=nil;P:DrawTools()
+ assert(#s.best==1 and s.best[1].qty==10)""",
+ 'personal trio weighted profit and controller':"""local now=10000000
+ function time()return now end
+ local t,s=openRecipes();finish()
+ local book=t.book;local st=book.state
+ local a,b,c,d=book.items[1],book.items[2],book.items[3],book.items[4]
+ st.observedSales={[1]={id=a.output,qty=27,at=now},[2]={id=b.output,qty=11,at=now},[3]={id=c.output,qty=10,at=now},[4]={id=d.output,qty=9,at=now}}
+ st.receipts={{kind='sold',id=a.output,qty=9,at=now,total=1737,cut=86,estimate=154,estimateSource='AH prices'},
+  {kind='sold',id=a.output,qty=9,at=now,total=1737,cut=86,estimate=154,estimateSource='AH prices'},
+  {kind='sold',id=b.output,qty=1,at=now,total=1000,cut=50,cost=450,basis='Manual'},
+  {kind='sold',name=b.name,qty=10,at=now,total=2000,cut=100,cost=2050,basis='Craft'},
+  {kind='buy',id=b.output,qty=400,at=now,total=99999,cut=0},
+  {kind='sold',id=c.output,qty=10,at=now,total=1000,cut=50,cost=1550,basis='Purchase'},
+  {kind='sold',id=c.output,qty=9,at=now,total=6000,cut=300,cost=50,basis='Recipe'},
+  {kind='sold',id=a.output,qty=1,at=now-30*86400,total=4000,cut=200,cost=1,basis='Manual'}}
+ book.seller=nil;P:DrawTools()
+ local panel=P.recipePanel.rank;local trio=panel.sellers
+ assert(#trio==3 and panel.sellerCount==3 and #panel.navigation==#s.best+3)
+ assert(trio[1].units.text=='27' and trio[1].amount.text=='+'..expectedMoney(0,1,66) and trio[1].label.text:find('18'))
+ assert(trio[2].units.text=='11' and trio[2].amount.text=='+'..expectedMoney(0,0,32),trio[2].amount.text)
+ assert(trio[3].amount.text=='-'..expectedMoney(0,0,60) and not trio[3].label.text:find('Est'))
+ assert(not st.receipts[1].cost and not st.receipts[4].id and not st.receipts[7].estimate)
+ assert(-trio[3].button.point[3]+trio[3].button.h<=panel.h)
+ hit('PADDRIGHT');hit('PADDRIGHT')
+ for i=1,#s.best+2 do hit('PADDDOWN') end
+ assert(book.rankCursor.btn==trio[3].button)
+ hit('PAD1');assert(t.book.right and t.book.items[t.book.row]==c)
+ local btn=trio[2].button
+ btn.scripts.OnMouseDown(btn,'LeftButton');btn.scripts.OnClick(btn,'LeftButton')
+ assert(t.book.right and t.book.items[t.book.row]==b)
+ assert(#queries==0 and not P.order)""",
+ 'trio before pricing and stale clicks':"""local now=10000000;function time()return now end
+ local t,s=openRecipes();local b=t.book;local r=b.items[2];local st=b.state
+ st.observedSales={[1]={id=r.output,qty=5,at=now}}
+ b.seller=nil;P:DrawTools();local side=P.recipePanel.rank
+ local a=side.sellers[1];assert(a.amount.text=='Unknown' and not side.sellers[2].button:IsShown())
+ a.button.scripts.OnMouseDown(a.button,'LeftButton')
+ st.observedSales[1].id=b.items[3].output;b.seller=nil;P:DrawTools()
+ a.button.scripts.OnClick(a.button,'LeftButton');assert(b.row==1 and not b.right)
+ now=now+30*86400;P:DrawTools();assert(not a.button:IsShown() and #side.navigation==0)""",
+ 'compact trio and receipt coverage':"""local now=10000000;function time()return now end
+ local t,s=openRecipes();finish()
+ local b=t.book;local st=b.state
+ local a,c,d=b.items[1],b.items[2],b.items[3]
+ st.observedSales={[1]={id=a.output,qty=5,at=now},[2]={id=c.output,qty=3,at=now},[3]={id=d.output,qty=1,at=now}}
+ st.receipts={{kind='sold',name=a.name,qty=2,at=now,total=1852,cut=92,estimate=991,estimateSource='Paid average'},
+ {kind='sold',id=c.output,qty=3,at=now,total=900,cut=45,cost=855,basis='Manual'}}
+ b.seller=nil;function UIParent:GetHeight()return 500 end;P:RefitPanels()
+ local side=P.recipePanel.rank
+ assert(side.h==P.panelHeight-76 and side.step<=54 and side.sellerCount==3)
+ assert(side.step<32 and side.measure.text=='Item' and not side.lines[1][4]:IsShown())
+ local last=side.sellers[3].button
+ assert(last.h-last.point[3]<=side.h and side.note.point[3]<=side.lines[6].button.point[3]-side.step)
+ assert(side.sellers[1].amount.text=='+'..expectedMoney(0,3,85) and side.sellers[2].amount.text==expectedMoney(0,0,0))
+ assert(side.sellers[3].amount.text=='Unknown')
+ b.state.recipeRanking='sales';P:DrawTools()
+ assert(side.lines[1][2].text=='+'..expectedMoney(0,3,85) and side.lines[1][3].text:find('Est.'))
+ assert(side.lines[2][2].text==expectedMoney(0,0,0) and side.lines[3][2].text=='Unknown')""",
  'confirmed seller':"""function time()return 10000000 end
  local t=manual(false,true)
  local r=t.book.items[1]
@@ -818,21 +1592,103 @@ cases={
  {auctionID=23,status=1,itemKey={itemID=r.output},quantity=5}} end
  event('OWNED_AUCTIONS_UPDATED');event('OWNED_AUCTIONS_UPDATED');P:DrawTools()
  local side=P.recipePanel.rank
- assert(side.units.text=='12' and side.seller.text:find('Your top'))
+ assert(side.sellers[1].units.text=='12' and side.seller.text:find('Your top'))
  function time()return 13000000 end
- P:DrawTools();assert(side.units.text=='')""",
+ P:DrawTools();assert(side.sellers[1].units.text=='')""",
+ 'sales before pricing, receipt overlap and expiry':"""local now=10000000
+ function time()return now end
+ local t,s=openRecipes()
+ local a,b=t.book.items[1],t.book.items[2]
+ t.book.state.receipts={{kind='sold',id=a.output,qty=9,name=a.name,at=now}}
+ function api.GetOwnedAuctions()return {
+ {auctionID=81,status=1,itemKey={itemID=a.output},quantity=9},
+ {auctionID=82,status=1,itemKey={itemID=b.output},quantity=11},
+ {auctionID=83,status=0,itemKey={itemID=b.output},quantity=500},
+ {auctionID=84,status=1,itemKey={itemID=a.output},quantity=1}} end
+ event('OWNED_AUCTIONS_UPDATED');event('OWNED_AUCTIONS_UPDATED')
+ chooseRanking();hit('PADDUP');hit('PAD1');hit('PAD2')
+ local side=P.recipePanel.rank
+ assert(s.mode=='sales' and not s.complete and #s.best==2 and s.best[1].r.id==b.id)
+ assert(side.lines[1][4].text=='11' and side.lines[2][4].text=='10')
+ assert(side.sub.text:find('30 days') and not side.lines[3].button:IsShown() and scans==0)
+ hit('PADDRIGHT');hit('PADDRIGHT');hit('PAD1');assert(t.book.right and t.book.items[t.book.row].id==b.id)
+ local pick=side.lines[2].button;pick.scripts.OnMouseDown(pick,'LeftButton')
+ now=now+30*86400;P:DrawTools();pick.scripts.OnClick(pick,'LeftButton')
+ assert(t.book.items[t.book.row].id==b.id and #s.best==0 and side.lines[1][1].text:find('No recorded'))
+ assert(scans==0 and not P.order)""",
+ 'compact best sellers with no prices':"""function time()return 10000000 end
+ function P.frame:GetLeft()return 25 end
+ function UIParent:GetWidth()return 810 end
+ local t,s=openRecipes();local a=t.book.items[2]
+ t.book.state.observedSales={[1]={id=a.output,qty=7,at=time()}}
+ t.book.seller=nil;t.book.state.recipeRanking='sales';P:DrawTools()
+ hit('PADDRIGHT');hit('PADDRIGHT')
+ assert(t.book.ranked and #t.book.items==1 and P.recipePanel.rows[1].margin.text:find('7 sold'))
+ assert(scans==0 and not P.order)""",
+ 'market coverage selects only exact rule faction region and expiry':"""local region,pvp,rp,faction=3,false,false,'Alliance'
+ function GetCurrentRegion()return region end
+ function UnitFactionGroup()return faction end
+ Enum=Enum or {};Enum.GameRule={PvPRuleset=1,RPRuleset=2}
+ C_GameRules={IsGameRuleActive=function(id)return (id==1 and pvp) or (id==2 and rp) end}
+ local now=10000000
+ P.marketReport={house='US PvP Horde',at=now-150000,units={},stamp='Old',others={}}
+ for _,reg in ipairs({'EU','US'}) do
+  region=reg=='EU' and 3 or 1
+  for _,mode in ipairs({'PvP','Normal'}) do
+   pvp=mode=='PvP'
+   for _,side in ipairs({'Alliance','Horde','Blackwater'}) do
+    faction=side=='Blackwater' and 'Horde' or side
+    local label=reg..' '..mode..' '..side
+    local fee=side=='Blackwater' and 15 or 5
+    assert(not P:VendorDemand(now,fee))
+    local v={house=label,at=now,stamp='Current',units={[3]=77}}
+    if label=='US PvP Horde' then v.others=P.marketReport.others;P.marketReport=v
+    else P.marketReport.others[label]=v end
+    assert(P:VendorDemand(now,fee)==v and not P:VendorDemand(now+36*3600,fee))
+   end
+  end
+ end
+ rp=true;assert(not P:VendorDemand(now,5))""",
+ 'expired estimates become personal sales':"""local now=10000000
+ function time()return now end
+ function GetCurrentRegion()return 1 end
+ function UnitFactionGroup()return 'Horde' end
+ Enum=Enum or {};Enum.GameRule={PvPRuleset=1,RPRuleset=2}
+ C_GameRules={IsGameRuleActive=function(id)return id==1 end}
+ local t=manual();respond()
+ local s=P.searchField.rank;local side=P.recipePanel.rank
+ t.book.state.recipeRanking='sales'
+ t.book.state.observedSales={[44]={id=102329,qty=11,at=now}}
+ P.marketReport={at=now-36*3600+1,house='US PvP Horde',stamp='Snapshot',units={[111459]=34}}
+ P:DrawTools()
+ assert(s.best[1].qty==34 and #s.best==1 and s.priced==7 and side.info:find('Snapshot'))
+ now=now+1;P:DrawTools()
+ assert(s.best[1].qty==11 and #s.best==1 and s.priced==7 and side.info:find('expired') and side.sub.text:find('30 days') and side.sub.text:find('Avg profit'))
+ assert(not P:VendorDemand(now,5))
+ P.marketReport={at=now,house='EU PvP Horde',stamp='Different',units={[111459]=34}}
+ P:DrawTools()
+ assert(side.info:find('No report for this market') and s.best[1].qty==11)
+ t.book.state.recipeRanking='mine';P:DrawTools()
+ assert(side.info:find('Your sold auctions') and not side.info:find('expired'))
+ t.book.state.recipeRanking='roi';P:DrawTools()
+ assert(s.priced==7 and #s.best>1 and scans==9)""",
  'matching estimates':"""function time()return 10000000 end
  local t=manual(false,true)
  function GetCurrentRegion()return 1 end
  function UnitFactionGroup()return 'Horde' end
  Enum=Enum or {};Enum.GameRule={PvPRuleset=1,RPRuleset=2}
  C_GameRules={IsGameRuleActive=function(id)return id==1 end}
- WowfahPrices={at=time(),house='US PvP Horde',p={[111459]={100,50,34},[199001]={1,2,999}}}
+ P.marketReport={at=time(),house='US PvP Horde',stamp='Test',units={[111459]=34,[199001]=999}}
  P:DrawTools();local side=P.recipePanel.rank
- assert(side.units.text=='34' and side.seller.text:find('Est.'))
- moveHouse(t);assert(side.units.text=='')
- moveHouse(t,'Orgrimmar');WowfahPrices={at=time()-200000,house='US PvP Horde',p=WowfahPrices.p}
- P:DrawTools();assert(side.units.text=='')""",
+ assert(side.sellers[1].units.text=='34' and side.seller.text:find('Est.'))
+ t.book.state.observedSales={[41]={id=102329,qty=900,at=time()}}
+ t.book.state.recipeRanking='sales';P:DrawTools()
+ local s=P.searchField.rank
+ assert(#s.best==1 and s.best[1].qty==34 and side.sub.text:find('Est. units/day'))
+ t.book.state.observedSales={};t.book.state.recipeRanking='roi'
+ moveHouse(t);assert(side.sellers[1].units.text=='')
+ moveHouse(t,'Orgrimmar');P.marketReport={at=time()-200000,house='US PvP Horde',stamp='Test',units=P.marketReport.units}
+ P:DrawTools();assert(side.sellers[1].units.text=='')""",
  'unrelated addon warning':"""local t=manual()
  local s=P.priceScan
  event('ADDON_ACTION_BLOCKED','TestAddon','OtherAction()')
@@ -858,20 +1714,52 @@ cases={
  local p=P.recipePanel
  assert(s.mode=='roi' and s.best[1].net==805 and math.abs(s.best[1].roi-1610)<.0001 and p.rank.lines[1][4].text=='1610%',tostring(s.mode)..' '..s.best[1].net..' '..s.best[1].roi..' '..p.rank.lines[1][4].text)
  local edge=0
- assert(not p.fee and p.prof.point[3]==105 and p.filter.point[3]==105 and p.prof.point[2]+p.prof.w<p.filter.point[2])
- for _,btn in ipairs({p.plan,p.prices,p.pin,p.ranking}) do
-  assert(btn:IsShown() and btn.point[2]>=edge and btn.point[3]==61)
+ assert(not p.fee and p.profession.point[3]==70 and p.filter.point[3]==70 and p.profession.point[2]+p.profession.w<p.filter.point[2])
+ for _,btn in ipairs({p.category,p.best,p.quantity,p.actions}) do
+  assert(btn:IsShown() and btn.point[2]>=edge and btn.point[3]==28)
   edge=btn.point[2]+btn.w
  end
  assert(edge<=740 and p.ranking.text.text:find('Best investment'))
- hit('PADDUP');hit('PADDUP');hit('PADDLEFT')
- assert(P.topKey=='ranking');hit('PAD1')
+ hit('PADDUP');hit('PADDLEFT');assert(P.topKey=='topToggle');hit('PADDRIGHT');assert(P.topKey=='ranking')
+ hit('PAD1');assert(P.topKey=='recipeMenu' and p.ranking:IsShown() and p.ranking.direction=='up')
+ assert(p.popup.point[2]==p.ranking and p.popup.point[3]=='BOTTOMLEFT' and p.popup.point[5]==-3 and t.book.dropdown.owner=='ranking')
+ hit('PADDDOWN');assert(s.mode=='roi');hit('PAD1')
  assert(s.mode=='net' and s.best[1].net==840 and p.rank.lines[1][4].text=='84%' and P.topKey=='ranking')
- hit('PAD1');assert(s.mode=='margin' and s.best[1].net==805 and p.rank.lines[1][4].text=='89.4%')
- hit('PAD2');assert(not P.topKey)
+ assert(not p.rank.sub:IsShown() and p.rank.measure.text=='Margin' and p.rank.afterFee.text:find('5%% fee'))
+ assert(not p.rank.lines[1][3]:IsShown() and p.rank.lines[1][4]:IsShown())
+ hit('PAD1');hit('PADDDOWN');hit('PAD1');assert(s.mode=='margin' and s.best[1].net==805 and p.rank.lines[1][4].text=='89.4%')
+ hit('PAD1');hit('PADDUP');hit('PAD2');assert(P.topKey=='ranking' and s.mode=='margin');hit('PAD2');assert(not P.topKey)
  P:Close();t,s=openRecipes();assert(s.mode=='margin' and p.ranking.text.text:find('Highest margin'))
- p.ranking.scripts.OnClick(p.ranking);assert(s.mode=='roi' and scans==0)""",
- 'ranked view changes':"""market();spoke(-1,-1,'Recipes');P.topKey='ranking';hit('PAD4');P:PollMarket(.1)
+ toolbarClick(p.ranking);toolbarClick(p.popup.rows[4]);assert(s.mode=='sales' and scans==0)
+ toolbarClick(p.ranking);toolbarClick(p.popup.rows[1]);assert(s.mode=='roi' and scans==0)""",
+ 'top ten item art, rules and price layout':"""local t,s=openRecipes();finish()
+ local p=P.recipePanel;local r=p.rank.lines[1]
+ local item=s.best[1].r.output
+ C_Item=C_Item or {}
+ function C_Item.GetItemIconByID(id) if id==item then return 553322 end end
+ function r.button.icon:SetTexture(id) self.seen=id end
+ r[1].GetStringWidth=function(self) return #(self.text or '')*10 end
+ r[2].GetStringWidth=function(self) return 95 end
+ s.best[1].r.name='Potion of extremely long names for testing'
+ P:DrawTools()
+ assert(r.button.icon.seen==553322 and r.button.icon.w<=26 and r.button.divider.h==1)
+ assert(r[1].point[2]+r[1].w<=235 and r[2].point[2]+r[2].w==231 and r[2].point[3]<0)
+ assert(r[2].text==s.best[1].label and r[2]:IsShown() and r[1].text:sub(-3)=='...')
+ hit('PADFORWARD');assert(t.book.edit and not p.topToggle:IsShown() and not p.ranking:IsShown())
+ assert(r.button:IsShown() and r[2]:IsShown() and not r.button.navIndex and not next(p.rank.navigation))
+ hit('PAD2');assert(not t.book.edit and p.ranking:IsShown() and r.button.navIndex==1)
+ toolbarClick(p.ranking);toolbarClick(p.popup.rows[4]);assert(r.button.icon.seen==nil and not r.button:IsShown())
+ assert(r[2].text=='' and r[1].text:find('No recorded') and not p.popup:IsShown())""",
+ 'ranking focus, dismiss and stale mouse release':"""local t,s=openRecipes();finish()
+ local p=P.recipePanel
+ hit('PADDRIGHT');hit('PADDRIGHT');assert(P.topKey=='rankPick')
+ hit('PADDUP');assert(P.topKey=='ranking');hit('PADDDOWN');assert(P.topKey=='rankPick' and t.book.rankCursor.btn.slot==1)
+ hit('PADDUP');hit('PAD1');local row=p.popup.rows[2]
+ row.scripts.OnMouseDown(row,'LeftButton');p.dismiss.scripts.OnClick();toolbarClick(p.ranking)
+ row.scripts.OnClick(row,'LeftButton');assert(s.mode=='roi' and t.book.dropdown)
+ toolbarClick(p.ranking);assert(not p.popup:IsShown())
+ toolbarClick(p.ranking,'RightButton');assert(t.book.ranked and scans==0)""",
+  'ranked view changes':"""market();spoke(-1,-1,'Recipes');chooseRanking();hit('PAD4');P:PollMarket(.1)
  local t=P.tool;t.book.items[1].parts[2].qty=3;finish()
  assert(t.book.ranked and t.book.items[1].output==102329)
  assert(P.recipePanel.rows[1].percent.text:find('return'))
@@ -904,7 +1792,7 @@ cases={
  hit('PADDLEFT');hit('PADDDOWN');assert(P.topKey=='product' and t.book.row==2);aligned(2)
  hit('PADDRIGHT');assert(not P.topKey and t.book.row==2 and not t.book.right)
  hit('PAD1');assert(t.book.right);aligned(2);hit('PADDLEFT');assert(not t.book.right)
- hit('PADDLEFT');hit('PADDUP');aligned(1);hit('PADDUP');assert(P.topKey=='tab1')
+ hit('PADDLEFT');hit('PADDUP');aligned(1);hit('PADDUP');assert(P.topKey=='category')
  hit('PAD2');hit('PADFORWARD');assert(not find:IsShown() and panel.rows[1].w==380)
  hit('PAD2');aligned(1)
  hit('PADDLEFT');hit('PADRSHOULDER');assert(t.book.row==6 and P.topKey=='product');aligned(1)
@@ -913,11 +1801,26 @@ cases={
  hit('PAD1');assert(#queries==1 and queries[1]=='Frost Oil' and P.searchField.job.id==id)
  expectedLookup=true;ready();hit('PAD2');assert(P.tool==t and t.book.row==7 and not t.book.right);aligned(2)""",
  'search click':"""local t=openRecipes()
+ local p=P.recipePanel;local chosen=t.book.row;local id=t.book.items[chosen].id
+ local rank=t.book.state.recipeRanking
+ for _,b in ipairs({p.rows[4],p.product,p.parts[1],p.menuPin,p.ranking})do
+  if b==p.menuPin then toolbarClick(p.actions) end
+  assert(b:IsShown())
+  local key=b==p.ranking and 'RightButton' or 'LeftButton'
+  b.scripts.OnMouseDown(b,key);b.scripts.OnLeave(b);b.scripts.OnClick(b,key)
+  assert(t==P.tool and t.book.row==chosen and #queries==0 and not t.book.state.pins[id])
+  assert(t.book.state.recipeRanking==rank and not t.book.ranked)
+ end
+ p.dismiss.scripts.OnClick();assert(not p.popup:IsShown())
+ local ingredient=p.parts[1];local row=t.items[ingredient.pos];local previous=row.qty
+ ingredient.scripts.OnMouseDown(ingredient,'LeftButton');row.qty=previous+1
+ ingredient.scripts.OnClick(ingredient,'LeftButton');row.qty=previous
+ assert(not t.book.right and #queries==0)
  local id=t.book.items[4].output;names[id]='Fourth item'
  local btn=P.recipePanel.product
- local row=P.recipePanel.rows[4];row.scripts.OnClick(row)
+ local row=P.recipePanel.rows[4];row.scripts.OnMouseDown(row,'LeftButton');row.scripts.OnClick(row,'LeftButton')
  assert(#queries==0 and btn.point[3]==row.point[3] and btn.output==id)
- btn.scripts.OnClick(btn)
+ btn.scripts.OnMouseDown(btn,'LeftButton');btn.scripts.OnClick(btn,'LeftButton')
  assert(#queries==1 and queries[1]=='Fourth item' and P.searchField.job.id==id)
  expectedLookup=true;ready();hit('PAD2');assert(P.tool==t and t.book.row==4 and not t.book.right)""",
  'missing output':"""local t=openRecipes()

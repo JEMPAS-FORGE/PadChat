@@ -34,7 +34,7 @@ cases={
  local first=P:RecipeMargin(t,t.book.items[1]);assert(first.net==900)
  epoch=epoch+172800;clock=5
  local u,s=reopen()
- assert(s.complete and s.priced==7 and #s.best==5 and not P.rankScan)
+ assert(s.complete and s.priced==7 and #s.best==7 and not P.rankScan)
  assert(P:RecipeMargin(u,u.book.items[1]).age>=172700)
  assert(P.recipePanel.prices.text.text=='Refresh all')
  assert(P.recipePanel.priced:GetText():find('d ago'),P.recipePanel.priced:GetText())

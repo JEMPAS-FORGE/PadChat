@@ -78,7 +78,8 @@ P.padInactive=nil;P:PollOpeningChord(.05)
 event('TRADE_SHOW');state.buttons={true,true};event('TRADE_CLOSED')
 P:PollOpeningChord(.05);assert(not P.open)
 state.buttons={false,false};P:PollOpeningChord(.05)
-state.buttons={true,true};P:PollOpeningChord(.05);assert(P.open)
+state.buttons={true,true};P:PollOpeningChord(.05);assert(not P.open and P.wheelHold.tapWheel)
+state.buttons={false,false};P:PollOpeningChord(.05);assert(P.open and P.tool.items.chatWheel)
 """,
  'button held':"""
 P:SlotEdge(1,'down');assert(P.slotPress)

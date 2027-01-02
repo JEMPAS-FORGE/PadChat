@@ -75,9 +75,11 @@ end
 -- update, outside Blizzard's synchronous menu and binding transitions.
 local menus=setmetatable({},{__mode='k'})
 if EventRegistry and EventRegistry.RegisterCallback then
- EventRegistry:RegisterCallback('MenuProxy.OnClose',function(_,menu)
+ local function forget(_,menu)
   if not secret(menu) and menu then menus[menu]=nil end
- end,menus)
+ end
+ EventRegistry:RegisterCallback('MenuProxy.OnClose',forget,menus)
+ EventRegistry:RegisterCallback('MenuProxy.OnHide',forget,menus)
  EventRegistry:RegisterCallback('MenuProxy.OnShow',function(_,menu)
   if not secret(menu) and menu then menus[menu]=true end
  end,menus)
@@ -91,15 +93,52 @@ local function focusedMenu()
  local list=DropDownList1
  if not secret(list) and list and not (list.IsForbidden and list:IsForbidden()) then return visible(list) end
 end
+-- Never change Blizzard's menu scripts or ask its controller manager to
+-- change focus. Read public visibility, including the full-screen map.
+local function publicVisible(frame)
+ if frame.IsForbidden and frame:IsForbidden() then return false end
+ return visible(frame)
+end
+local function nativeVisible(frame)
+ if secret(frame) or not frame then return false end
+ local ok,shown=pcall(publicVisible,frame)
+ return ok and not secret(shown) and shown==true
+end
+-- Forever updates the input stack, notifies listeners and only then writes
+-- currentCoreBindingActive. Never take input in the middle of that sequence.
+-- A settled UI group is a valid destination, just like a settled HUD.
+local function stable()
+ local manager=GamepadSharedUtility and GamepadSharedUtility.InputBindingManager
+ if not manager then return true end
+ local core,stack,override=manager.currentCoreBindingActive,manager.bindingSetStack,manager.assumeCoreBindingsUsable
+ if secret(core) or secret(stack) or secret(override) then return false end
+ if core==nil or type(stack)~='table' then return true end
+ if override then return core==true end
+ for i=1,32 do
+  local entry=stack[i]
+  if secret(entry) then return false end
+  if not entry then return core==true end
+  if type(entry)~='table' then return false end
+  local treated=entry.treatBindsAsCore
+  if secret(treated) then return false end
+  if not treated then return core==false end
+ end
+ return false
+end
+function P:ControllerInputStable()
+ local ok,result=pcall(stable)
+ return ok and result==true
+end
 function P:NativeMenuOpen()
+ if nativeVisible(GameMenuFrame) or nativeVisible(WorldMapFrame) then return true end
  if next(menus) then return true end
  if not DropDownList1 and not (GamepadMode and GamepadMode.FrameControlsManager and Menu and Menu.IsMenuProxy) then return false end
  local ok,shown=pcall(focusedMenu)
  return ok and not secret(shown) and shown==true
 end
-local function obscured()
+local function obscured(inTradePanel)
  if P:NativeMenuOpen() then return true end
- if P:TransferVisible() or P.TradeActive and P:TradeActive() then return true end
+ if P:TransferVisible() or not inTradePanel and P.TradeActive and P:TradeActive() then return true end
  local ah=AuctionHouseFrame
  if P.auctionOpen and AuctionatorDialog1 then
   for i=1,32 do
@@ -108,7 +147,7 @@ local function obscured()
    if visible(dialog) or i==32 then return true end
   end
  end
- if visible(GameMenuFrame) or (ah and (visible(ah.BuyDialog) or visible(ah.DialogOverlay))) then return true end
+ if ah and (visible(ah.BuyDialog) or visible(ah.DialogOverlay)) then return true end
  for i=1,(STATICPOPUP_NUMDIALOGS or 4) do
   if visible(_G['StaticPopup'..i]) then return true end
  end
@@ -127,10 +166,43 @@ function P:ManualAuctionInput()
  return self.auctionOpen or visible(AuctionHouseFrame)
   or self.auctionClosedAt and GetTime()-self.auctionClosedAt<.25 or false
 end
+-- The native Buy page changes the controller binding stack when its quantity
+-- box gains or loses focus. A mouse click does not turn controller mode off.
+-- Controller mode can change during a mouse click. Once WoW's controller
+-- stack has been involved, keep that boundary until the auction closes.
+function P:AuctionControllerMode()
+ if self.auctionControllerVisit then return true end
+ local enabled=InputUtil and InputUtil.IsGamepadUIEnabled
+ local active
+ if enabled then
+  local ok,value=pcall(enabled)
+  active=not ok or secret(value) or value~=false
+ else
+  active=GamepadMode and GamepadMode.FrameControlsManager and true or false
+ end
+ if active and self.auctionOpen then self.auctionControllerVisit=true end
+ return active
+end
+function P:KeepAuctionLocal()
+ return self.nativeIsolation or self.privateBuy or self.db and self.db.controllerBlockSeen or self:AuctionControllerMode()
+end
+local function quantityBox(frame,box)
+ return frame and frame.QuantityInput and frame.QuantityInput.InputBox==box
+end
+function P:NativeAuctionEditor(box)
+ local house=AuctionHouseFrame
+ if secret(box) or not box or not house or house.IsForbidden and house:IsForbidden() then return false end
+ if not (house.SearchBar and house.SearchBar.SearchBox==box
+  or quantityBox(house.CommoditiesBuyFrame and house.CommoditiesBuyFrame.BuyDisplay,box)
+  or quantityBox(house.CommoditiesSellFrame,box) or quantityBox(house.ItemSellFrame,box)) then return false end
+ return self:KeepAuctionLocal()
+end
 local closedHouse,houseSession=nil,0
 function P:NumberHouseChanged(open)
+ if not open then self.auctionControllerVisit=nil else self:AuctionControllerMode() end
  houseSession=houseSession+1
  self.auctionVisit=houseSession
+ self.marketSearchActive=nil;self.returnedNumber=nil
  self.interruptedSearch=nil
  -- A delayed phrase belongs to the draft from the previous visit.
  if self.voiceDraft then self.voiceDraft.cancelled=true end
@@ -160,6 +232,9 @@ local function inspect(box)
  local ah=AuctionHouseFrame
  local buy=ah and ah.CommoditiesBuyFrame and ah.CommoditiesBuyFrame.BuyDisplay
  local function owns(frame) return frame and frame.QuantityInput and frame.QuantityInput.InputBox==box end
+ -- Keep direct WoW visits working. After a Market search this visit,
+ -- never take over the native Buy field or run its quantity callback.
+ if owns(buy) and (P.privateBuy or P.marketSearchActive and P:KeepAuctionLocal()) then return end
  local owner=owns(buy) and buy or ah and (owns(ah.CommoditiesSellFrame) and ah.CommoditiesSellFrame
   or owns(ah.ItemSellFrame) and ah.ItemSellFrame)
  -- While shopping, leave price, deposit and other unrelated inputs to WoW.
@@ -304,6 +379,7 @@ function P:WriteNumber(f,text)
   elseif now.owner then
    -- Programmatic changes skip Blizzard's userInput callback. Notify the
    -- quantity control once so prices and availability follow the new value.
+    if now.buy and self.TraceAuctionField then self:TraceAuctionField('buy-quantity') end
    now.owner.QuantityInput:SetQuantity(n)
    local current=self:CurrentNumberField(now,tostring(n))
    local active=GetCurrentKeyBoardFocus()
@@ -388,8 +464,9 @@ function P:AdjustingNumber()
 end
 
 local function showValue()
- tip.text:SetText(selected.label..'   '..selected.original..'     Up / Down: adjust     X / A: done     Circle / B: undo')
- tip:Show()
+ local sony=P:ControllerBindingMode()=='sony'
+ P:ShowNotice(tip,'number','general',selected.label..'    '..selected.original,
+  sony and 'Up / Down   Adjust     Cross   Done     Circle   Undo' or 'Up / Down   Adjust     A   Done     B   Undo')
 end
 local function change(delta)
  local now=current()
@@ -433,7 +510,13 @@ local function finish(undo)
   if not P:WriteNumber(now,initial) then P:VoiceChannelNotice('Could not restore the original value. Check the quantity.') end
  end
  P:EndNumberAdjust()
- if now and not P.tvActionFailed and not obscured() and GetCurrentKeyBoardFocus()==now.box and not InCombatLockdown() then now.box:ClearFocus() end
+ if now and not P.tvActionFailed and not obscured() and GetCurrentKeyBoardFocus()==now.box and not InCombatLockdown() then
+  if P:NativeAuctionEditor(now.box) then
+   -- Hand the next button to Blizzard. Clearing focus here runs its
+   -- gamepad callbacks, and re-entering on the next tick traps Back.
+   P.returnedNumber=now.box
+  else now.box:ClearFocus() end
+ end
 end
 
 local function click(button,_,down)
@@ -466,9 +549,7 @@ local function buildControls()
   b:SetScript('OnClick',click)
  end
  tip=P.NewFrame('Frame',nil,UIParent)
- tip:SetSize(760,42);tip:SetPoint('TOP',UIParent,'TOP',0,-76);tip:SetFrameStrata('TOOLTIP')
- tip.text=tip:CreateFontString(nil,'OVERLAY','GameFontNormalLarge');tip.text:SetAllPoints()
- tip:Hide()
+ P:InitNotice(tip);tip:SetFrameStrata('TOOLTIP')
 end
 
 function P:PollNumberAdjust()
@@ -479,9 +560,19 @@ function P:PollNumberAdjust()
   return
  end
  if needsClear then self:EndNumberAdjust() end
- if self:ManualAuctionInput() then
+ -- No focused controller group means there cannot be a candidate. Still
+ -- run all teardown and focus-return paths when a field was already held.
+ if not selected and not self.returnedNumber then
+  local mgr=GamepadMode and GamepadMode.FrameControlsManager
+  if not mgr or not mgr.isUIFocused or self.open or self.padInactive then return end
+ end
+ if not self:ControllerInputStable() or self:ManualAuctionInput() then
   if selected then self:EndNumberAdjust() end
   return
+ end
+ if self.returnedNumber then
+  if GetCurrentKeyBoardFocus()==self.returnedNumber then return end
+  self.returnedNumber=nil
  end
  local box,focused=selectedBox()
  if selected and (box~=selected.box or not current()) then self:EndNumberAdjust();return end
@@ -502,6 +593,279 @@ function P:PollNumberAdjust()
   elseif GetTime()>=nextStep then
    nextStep=GetTime()+.12
    change(held=='PADDUP' and 1 or -1)
+  end
+ end
+end
+-- Trade offers are owned by WoW. The only action here is picking up
+-- player money on a second explicit release, with an empty cursor.
+do
+ local function amount(fn)
+  if not fn then return end
+  local ok,n=pcall(fn)
+  if ok and not secret(n) and type(n)=='number' and n>=0 and n<1e14 and n%1==0 then return n end
+ end
+ local function ready()
+  if not P.tradeOpen or P.panelMoving or P.coinsAccepted or not TradeFrame or TradeFrame.IsForbidden and TradeFrame:IsForbidden() or not visible(TradeFrame)
+   or P.open or P.tvActionFailed or P.conflictingAddon or P.voiceCapture or P.order or InCombatLockdown()
+   or obscured(true) or visible(CoinPickupFrame) or not PickupPlayerMoney or not GetCursorInfo or GetCursorInfo()
+   or amount(GetCursorMoney)~=0 or amount(GetPlayerTradeMoney)~=0 or GetCurrentKeyBoardFocus() then return end
+  local guid=UnitGUID('NPC')
+  if not secret(guid) and type(guid)=='string' and guid~='' then return guid end
+ end
+ function P:CloseTradeCoins()
+  self.coinBatch=nil;self.coinShowUntil=nil;self.coinEdge=nil
+  local f=self.coinPanel
+  if f then
+   f:Hide()
+   if not InCombatLockdown() then
+    if f.EnableGamePadButton then pcall(f.EnableGamePadButton,f,false) end
+    if f.EnableKeyboard then pcall(f.EnableKeyboard,f,false) end
+   end
+  end
+ end
+ local function total(s) return s[1]*10000+s[2]*100+s[3] end
+ local function same(s)
+  local ok,id=pcall(ready)
+  return ok and s and s==P.coinBatch and id==s.guid and s.visit==P.tradeGeneration
+   and GetTime()<s.untilTime and visible(P.coinPanel)
+ end
+ local names={'Gold','Silver','Copper'}
+ local limits={999999,99,99}
+ local function invalidUnit(s)
+  for i=1,3 do if s.invalid[i] then return i end end
+ end
+ -- Keep the amount and the remaining balance visible at every step.
+ local function draw(s)
+  local f=P.coinPanel
+  if P.TradeSkin then P:TradeSkin(f) end
+  for i,b in ipairs(f.keys) do
+   P:PaintKey(b,i==s.unit and not s.review or i==8 and s.review,i==8)
+   if i<=3 then b.text:SetText(names[i]..'  '..(s.invalid[i] and '?' or s[i])..P.CoinIcon(names[i])) end
+  end
+  local n,money,bad=total(s),amount(GetMoney),invalidUnit(s)
+  local low=money and n>money
+  local sony=P:ControllerBindingMode()=='sony'
+  f.keys[8].text:SetText(s.review and 'Pick up coins' or 'Review')
+  f.title:SetText(bad and ('Check '..names[bad]) or s.review and ('Pick up   '..P.Coins(n)..' ?')
+   or n>0 and ('Trade coins     '..P.Coins(n)) or 'PadChat   /   Trade coins')
+  if bad or not money or low then
+   f.balance:SetTextColor(1,.72,.54)
+   f.balance:SetText(bad and ('Enter '..names[bad]..' from 0 to '..limits[bad])
+    or not money and 'Balance unavailable. Check your purse in WoW.'
+    or 'Short by   '..P.Coins(n-money))
+  else
+   f.balance:SetTextColor(.66,.96,.86)
+   f.balance:SetText((n==0 and 'In your purse   ' or 'Left after pickup   ')..P.Coins(money-n))
+  end
+  local hint,guide
+  if s.pad then
+   hint='Left / Right   Coin     Up / Down   1     '..(sony and 'L1 / R1' or 'LB / RB')..'   10'
+   guide=(sony and 'Cross' or 'A')..(s.review and '  Pick up' or '  Review')..'      '..(sony and 'Square' or 'X')..'  Erase      '..(sony and 'Circle' or 'B')..(s.review and '  Back' or '  Close')
+  elseif s.keyboard then
+   hint='Type digits. Tab switches coins. Backspace erases.'
+   guide=s.review and 'Enter  Pick up      Esc  Back' or 'Enter  Review      Esc  Close'
+  else
+   hint='Click a coin or press  '..(s.keys or 'your PadChat shortcut')
+   guide='You place the coins and accept in WoW.'
+  end
+  f.hint:SetText(s.note or s.review and 'Pickup puts coins on your cursor. Place them yourself.' or hint)
+  f.guide:SetText(guide)
+  s.redraw=nil
+ end
+ function P:ResetTradeReview(message)
+  local s=self.coinBatch
+  if not s then return end
+  if s.review or s.press and s.press.a=='confirm' then s.note=message end
+  s.press=nil;s.review=nil;s.reviewInput=nil;s.reviewFunds=nil;s.reviewDevice=nil;s.redraw=true
+ end
+ local function capture(f,set,check,on)
+  if not set or not pcall(set,f,on) then return false end
+  if not check then return true end
+  local ok,enabled=pcall(check,f)
+  return ok and not secret(enabled) and enabled==on
+ end
+ local function activate(s,pad)
+  local f=P.coinPanel
+  if pad and not s.pad then
+   s.heldEdits={}
+   if s.keyboard and not capture(f,f.EnableKeyboard,f.IsKeyboardEnabled,false) then return end
+   s.keyboard=nil
+   s.pad=capture(f,f.EnableGamePadButton,f.IsGamePadButtonEnabled,true)
+  elseif not pad and not s.keyboard then
+   if s.pad and not capture(f,f.EnableGamePadButton,f.IsGamePadButtonEnabled,false) then return end
+   s.pad=nil
+   s.keyboard=capture(f,f.EnableKeyboard,f.IsKeyboardEnabled,true)
+  end
+  if not s.pad and not s.keyboard then s.note='Use the mouse buttons or the WoW coin fields.' end
+ end
+ local function action(s,k,input,device)
+  if not same(s) then P:CloseTradeCoins();return end
+  s.note=nil;s.press=nil;s.serial=s.serial+1;s.untilTime=GetTime()+45
+  if k=='exit' then P:CloseTradeCoins();return end
+  if k=='back' and not s.review then P:CloseTradeCoins();return end
+  if k=='confirm' then
+   local n=total(s)
+   local money=amount(GetMoney)
+   local bad=invalidUnit(s)
+   if bad then
+    s.unit=bad;s.typed=nil;s.review=nil;s.note='Correct the highlighted amount before review.'
+   elseif n==0 or not money or n>money then
+    s.review=nil;s.note=n==0 and 'Enter an amount first.' or 'Check the amount and available coins.'
+   elseif not s.review or s.reviewInput~=input or s.reviewDevice~=device or s.reviewFunds~=money or s.review~=n then
+    s.review=n;s.reviewInput=input;s.reviewDevice=device;s.reviewFunds=money
+   else
+    local revision=P.tradeCoinRevision
+    P:CloseTradeCoins()
+    local valid,id=pcall(ready)
+    if not valid or id~=s.guid or P.tradeGeneration~=s.visit or revision~=P.tradeCoinRevision
+     or amount(GetMoney)~=money then return end
+    local ok=pcall(PickupPlayerMoney,n)
+    if ok and amount(GetCursorMoney)==n then
+     P:VoiceChannelNotice('Picked up '..P.Coins(n,' ')..'. Place on your side of Trade in WoW.','trade')
+    else P:VoiceChannelNotice('Check your cursor. If empty, use the coin fields in WoW.','trade') end
+    P.tradeHintToken=P.pttNoticeToken
+    return
+   end
+  else
+   s.review=nil;s.reviewInput=nil;s.reviewDevice=nil;s.reviewFunds=nil
+   local i=s.unit
+   if type(k)=='number' then s.unit=k;activate(s,false)
+   elseif k=='left' or k=='right' then s.unit=(i-1+(k=='left' and -1 or 1))%3+1
+   elseif k=='erase' then if not s.invalid[i] then s[i]=math.floor(s[i]/10) end;s.invalid[i]=nil
+   elseif k:match('^%d$') then
+    local n=(s.typed and s[i]*10 or 0)+tonumber(k)
+    -- A rejected digit must not turn a requested 100 silver into 10.
+    if n<=limits[i] then s[i]=n;s.invalid[i]=nil else s.invalid[i]=true end
+   else
+    local by=({up=1,down=-1,more=10,less=-10})[k]
+    if by then s[i]=math.max(0,math.min(limits[i],s[i]+by));s.invalid[i]=nil end
+   end
+   s.typed=k=='erase' or type(k)=='string' and k:match('^%d$')~=nil
+  end
+  draw(s)
+ end
+ local keys={PADDLEFT='left',PADDRIGHT='right',PADDUP='up',PADDDOWN='down',PADLSHOULDER='less',PADRSHOULDER='more',
+  PAD1='confirm',PAD2='back',PAD3='erase',LEFT='left',RIGHT='right',TAB='right',UP='up',DOWN='down',
+  ENTER='confirm',NUMPADENTER='confirm',ESCAPE='back',BACKSPACE='erase'}
+ -- Keep a release tied to its original press. A missing key-up cannot
+ -- block Back or turn a second device's click into the final confirmation.
+ local function press(s,key,a,input)
+  if not same(s) then P:CloseTradeCoins();return end
+  local old=s.press
+  if old and old.key==key then return end
+  if old and a=='confirm' then P:ResetTradeReview('Input changed. Review the amount again.');return end
+  s.press={key=key,a=a,input=input,serial=s.serial,device=input=='pad' and P:ActivePadID()}
+ end
+ local function down(_,key)
+  local s=P.coinBatch
+  if not s or secret(key) or type(key)~='string' then return end
+  local pad=key:match('^PAD')~=nil
+  if pad and not s.pad or not pad and not s.keyboard then return end
+  local a=keys[key] or key:match('^NUMPAD(%d)$') or key:match('^%d$')
+  if not a then return end
+  -- Typing overlaps. Apply digits in press order, ignoring key repeat,
+  -- while keeping pickup exclusively on a matching release.
+  if not pad and a~='confirm' and a~='back' then
+   if s.heldEdits[key] then return end
+   s.heldEdits[key]=true
+   action(s,a,'keyboard')
+  else press(s,key,a,pad and 'pad' or 'keyboard') end
+ end
+ local function up(_,key)
+  local s=P.coinBatch
+  if not s or secret(key) then return end
+  if s.heldEdits[key] then s.heldEdits[key]=nil;return end
+  local e=s.press
+  if not e or e.key~=key or e.serial~=s.serial then return end
+  if e.input=='pad' and e.device~=P:ActivePadID() then P:ResetTradeReview('Controller changed. Check the amount.');return end
+  action(s,e.a,e.input,e.device)
+ end
+ local function build()
+  local f=P.NewFrame('Frame',nil,UIParent)
+  f:Hide();f:SetFrameStrata('DIALOG');f:SetSize(416,240);P:FitPanel(f,416,240,90)
+  local edge=f:CreateTexture(nil,'BACKGROUND');edge:SetAllPoints();edge:SetColorTexture(.81,.62,.28,1)
+  local bg=f:CreateTexture(nil,'BORDER');bg:SetPoint('TOPLEFT',2,-2);bg:SetPoint('BOTTOMRIGHT',-2,2);bg:SetColorTexture(.035,.05,.09,.99)
+  local function label(frame,x,y,w,h,size)
+   local t=frame:CreateFontString(nil,'OVERLAY');t:SetFont('Fonts\\FRIZQT__.TTF',size,'OUTLINE')
+   t:SetPoint('TOPLEFT',x,-y);t:SetSize(w,h);t:SetJustifyH('CENTER');return t
+  end
+  f.title=label(f,6,4,404,30,18);f.title:SetTextColor(1,.84,.42)
+  f.balance=label(f,8,157,400,22,15)
+  f.hint=label(f,5,181,406,32,14);f.guide=label(f,5,213,406,21,14);f.guide:SetTextColor(.7,.92,1)
+  f.keys={}
+  local function button(x,y,w,text,k)
+   local b=P.NewFrame('Button',nil,f)
+   b:SetSize(w,36);b:SetPoint('TOPLEFT',x,-y)
+   b.fill=b:CreateTexture(nil,'BACKGROUND');b.fill:SetAllPoints();b.text=label(b,3,0,w-6,36,16)
+   b.text:SetText(text);P:MenuRow(b);f.keys[#f.keys+1]=b
+   b:SetScript('OnMouseDown',function(_,mouse)
+    local s=P.coinBatch
+    if mouse=='LeftButton' and s then press(s,b,k,'mouse') end
+   end)
+   b:SetScript('OnClick',function(_,mouse)
+    if mouse=='LeftButton' then up(nil,b) end
+   end)
+   b:SetScript('OnLeave',function()
+    local s=P.coinBatch
+    if s and s.press and s.press.key==b then s.press=nil end
+   end)
+  end
+  button(10,36,148,'',1);button(162,36,120,'',2);button(286,36,120,'',3)
+  button(10,77,96,'-10','less');button(110,77,96,'-1','down');button(210,77,96,'+1','up');button(310,77,96,'+10','more')
+  button(10,118,248,'Review','confirm');button(262,118,144,'Close','exit')
+  f:SetScript('OnHide',function() if P.coinBatch then P:CloseTradeCoins() end end)
+  f:SetScript('OnGamePadButtonDown',down);f:SetScript('OnGamePadButtonUp',up)
+  f:SetScript('OnKeyDown',down);f:SetScript('OnKeyUp',up)
+  f:EnableKeyboard(false);if f.EnableGamePadButton then f:EnableGamePadButton(false) end
+  P.coinPanel=f
+ end
+ function P:OpenTradeCoins(active)
+  local ok,id=pcall(ready)
+  if not ok or not id then return end
+  if not self.coinPanel then build() end
+  local s=self.coinBatch
+  if s and not same(s) then self:CloseTradeCoins();return end
+  if not s then
+   -- A combat interruption can hide the frame before input flags can
+   -- be cleared. A new trade always starts with passive mouse controls.
+   if self.coinPanel.EnableGamePadButton then self.coinPanel:EnableGamePadButton(false) end
+   if self.coinPanel.EnableKeyboard then self.coinPanel:EnableKeyboard(false) end
+   s={0,0,0,invalid={},heldEdits={},guid=id,visit=self.tradeGeneration,unit=2,serial=0,untilTime=GetTime()+45,keys=self:AuctionOpenKeys()}
+   self.coinBatch=s
+  end
+  self.coinShowUntil=nil
+  if active then
+   s.heldEdits={}
+   self:ResetTradeReview('Controls active. Check the amount.')
+   s.untilTime=GetTime()+45
+   activate(s,self:PadHints())
+  end
+  draw(s);self.coinPanel:Show()
+  return true
+ end
+ function P:PollTradeCoins(dt)
+  self.coinTick=(self.coinTick or 0)+dt
+  if self.coinTick<.03 then return end
+  self.coinTick=0
+  if self.coinShowUntil then
+   if GetTime()>self.coinShowUntil then self.coinShowUntil=nil else self:OpenTradeCoins(false) end
+  end
+  local s=self.coinBatch
+  if s then
+   if not same(s) then self:CloseTradeCoins();return end
+   if s.redraw then draw(s) end
+   if s.pad then return end
+  end
+  local button,modifier=self:ControllerOpenBinding()
+  if not button or not modifier then return end
+  local id=self:ActivePadID()
+  local state=self:ReadPadState(id)
+  if not state or type(state.buttons)~='table' then self.coinEdge=nil;return end
+  local held=self:MappedButtonDown(state,button)
+  local last=self.coinEdge
+  self.coinEdge={id=id,held=held}
+  if held and last and last.id==id and not last.held and self:MappedButtonDown(state,modifier) then
+   self:NoteInput(true);self:OpenTradeCoins(true)
   end
  end
 end

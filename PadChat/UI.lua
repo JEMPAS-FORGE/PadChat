@@ -103,12 +103,12 @@ local function pageMatches(house,mode)
  local current=house.displayMode
  return not (issecretvalue and issecretvalue(current)) and current==mode
 end
-local function sameField(p,field)
+local function sameField(p,field,displayOnly)
  -- Closing the keyboard can synchronously close and reopen the same UI.
  -- A reused field with identical text still belongs to a different visit.
  if field.mailVisit and field.mailVisit~=(p.mailSession or 0) then return false end
  if field.auctionVisit and (not p.auctionOpen or field.auctionVisit~=p.auctionVisit
-  or not p:AuctionPanelMatches(field.box,field.panel)) then return false end
+  or not displayOnly and not p:AuctionPanelMatches(field.box,field.panel)) then return false end
  if not pageMatches(field.house,field.pageMode) then return false end
  if field.auction and p:AuctionBrowseBox()~=field.box then return false end
  if field.cancelled or p.StudioModal and p:StudioModal() then return false end
@@ -124,23 +124,72 @@ end
 function P:SearchFieldReady()
  local field=self.searchField
  local focus=GetCurrentKeyBoardFocus()
+ if field and field.nameSearch then
+  return self.open and self.model==field.input and not field.cancelled and not self.tvActionFailed
+   and not self.auctionOpen and not self:TradeActive() and not InCombatLockdown() and not self:StudioModal()
+   and (not focus or focus==self.typeBox and self.physicalTyping and self.physicalTyping.field==field)
+ end
  return field and not field.cancelled and not InCombatLockdown()
   and (field.auctionVisit or not (self.auctionOpen or self:AuctionReturning()))
   and (not field.auctionVisit or self.auctionOpen and field.auctionVisit==self.auctionVisit and not self:TradeActive())
-  and (not focus or focus==self.pttBox or self.recipePanel and focus==self.recipePanel.recipeInput and self:RecipeInputActive()
+  and (not focus or focus==self.pttBox
+   or focus==self.typeBox and self.physicalTyping and self.physicalTyping.field==field and field.auction and not field.recipeEdit
+   or self.recipePanel and focus==self.recipePanel.recipeInput and self:RecipeInputActive()
    or ownsAuctionFocus(field,focus) or field.kind=='recipient' and focus==field.box)
   and (field.number and self:CurrentNumberField(field.number) or not field.number
    and sameField(self,field))
 end
+function P:BrowsingAuctionPanel()
+ local f,t=self.searchField,self.tool
+ return self.open and self.browseKeys and f and f.auction and not f.recipeEdit
+  and not f.fromHeading and not self.order and t and not t.order
+  and (t.auctionWheel or t.book or t.auction=='ahList' or t.auction=='ahBags'
+   or t.auction=='ahRecent' or t.auction=='ahUses' or t.auction=='ahFind' or self.IsReportView(t.auction))
+end
+-- A bag click can move WoW's controller arrow away from Buy. Keep the
+-- current panel visible without granting permission to edit, search or buy.
+-- SearchFieldReady remains the authority for every actionable input.
+function P:WaitForAuctionFocus()
+ local f,t=self.searchField,self.tool
+ if not t or not (t.waitingForBuy or t.outsideClickUntil and GetTime()<=t.outsideClickUntil)
+  or not self:BrowsingAuctionPanel() or not f.auctionVisit or f.house~=AuctionHouseFrame
+  or self.tvActionFailed or self.controllerHandoff or self.voiceCapture or self.auctionPaused
+  or InCombatLockdown() or self:TradeActive() or GetCurrentKeyBoardFocus()
+  or not sameField(self,f,true) then return false end
+ -- A mouse switch can retire the controller owner altogether. Only drop
+ -- that stale owner if the original Buy box passes the normal panel check.
+ -- An arrow on another window must leave the planner read-only.
+ if f.panel then
+  local valid,owner=self:AuctionPanelMatches(f.box)
+  if valid and not owner then f.panel=nil;return true end
+ end
+ if not t.waitingForBuy then
+  t.waitingForBuy=true
+  self:StopRepeat()
+  self.browseKeys={}
+  t.listPress=nil;t.aimed=nil;t.waitForCenter=true
+  self.keyboardHint:SetText('Select the Auction House window to resume PadChat.')
+ end
+ return true
+end
 function P:ApplySearchField()
+ if self.ControllerInputStable and not self:ControllerInputStable() then return end
  if self.tool or self.StudioModal and self:StudioModal() then return end
  if not self.open or not self.searchField or InCombatLockdown() or self.tvActionFailed then return end
  if not self:SearchFieldReady() then self:Close();return end
  local field,text=self.searchField,self:GetText()
+ if field.nameSearch then return self:ReviewWhisperName() end
  -- Only a deliberate Search or ingredient selection may issue a Market
  -- query. Voice delivery stages the draft for review.
  if field.recipeEdit then return true end
  if field.market then self:VoiceChannelNotice('Review your words, then choose Search.');return true end
+ if self.privateBuy and field.auction and self:MarketAvailable() then
+  -- Results can temporarily borrow the native viewer. Never turn an
+  -- old Apply action into an implicit query or a write to that viewer.
+  self:ToggleMarket()
+  self:VoiceChannelNotice('Review the item in Market, then choose Search.')
+  return
+ end
  local session=self.auctionVisit
  if not self.model:Accepts(text) then self:VoiceChannelNotice('Field limit reached. Shorten the text.');return end
  if field.kind=='recipient' then return self:SetRecipient(field,text) end
@@ -182,8 +231,10 @@ local function label(parent,text,size)
  local f=parent:CreateFontString(nil,'OVERLAY');f:SetFont('Fonts\\FRIZQT__.TTF',size or 18,'OUTLINE');f:SetText(text);return f
 end
 local function border(parent,inset,r,g,b)
+ parent.pcEdges=parent.pcEdges or {}
  for _,edge in ipairs({'TOP','BOTTOM','LEFT','RIGHT'}) do
   local t=parent:CreateTexture(nil,'BORDER');t:SetColorTexture(r,g,b,1)
+  parent.pcEdges[#parent.pcEdges+1]=t
   if edge=='TOP' or edge=='BOTTOM' then
    t:SetHeight(2);t:SetPoint(edge..'LEFT',parent,edge..'LEFT',inset,edge=='TOP' and -inset or inset);t:SetPoint(edge..'RIGHT',parent,edge..'RIGHT',-inset,edge=='TOP' and -inset or inset)
   else
@@ -191,6 +242,7 @@ local function border(parent,inset,r,g,b)
   end
  end
 end
+P.PanelBorder=border
 -- Both shoulders already belong to the open keyboard. Defer their tap
 -- until release so a menu cannot also change channel or jump to words.
 local left,right='PADLSHOULDER','PADRSHOULDER'
@@ -212,11 +264,11 @@ local function finishMenu(p,tap)
  p:Refresh()
 end
 local function shoulderState()
- if not C_GamePad or not C_GamePad.GetActiveDeviceID or not C_GamePad.GetDeviceMappedState or not C_GamePad.ButtonBindingToIndex then return end
- local id=C_GamePad.GetActiveDeviceID()
- if not id then return end
- local ok,state=pcall(C_GamePad.GetDeviceMappedState,id)
- if ok and state and state.buttons then return state end
+ if C_GamePad and C_GamePad.ButtonBindingToIndex then return P:ReadPadState(P:ActivePadID()) end
+end
+local function startRepeat(p,key,action)
+ p.repeatAction=action;p.repeatStart=GetTime();p.repeatAt=p.repeatStart+.45
+ p.repeatKey=key;p.repeatPress=p:CaptureRepeat(key)
 end
 local function menuClick(p,b,key,down)
  if not p.CanHoldMenus then return end
@@ -357,10 +409,32 @@ local function channelAvailable(p)
   and not p.model.fix and not p.model.numeric and not p.voiceDraft and not p.voiceCapture
   and not p.auctionOpen and not p.tvActionFailed and not InCombatLockdown()
 end
-local function showChannels(p)
+local function backToChatWheel(p)
+ return p.chatWheelHome and p:PadHints() and not p.padInactive and not p.topKey
+  and not p.bankOpen and not p.controllerHandoff and not p.order and not p.uxModal
+  and channelAvailable(p) and p:StudioReady()
+end
+local function showChannels(p,inbox)
  p:EndPhysicalTyping()
- if not channelAvailable(p) or p.topKey=='cursor' or (p.StudioModal and p:StudioModal()) or GetCurrentKeyBoardFocus() then return end
- p.topKey=nil;p.repeatAction=nil;p:Wheel()
+ if not channelAvailable(p) or p.topKey=='cursor' or p.controllerHandoff or p.order or p.uxModal
+  or (p.StudioModal and p:StudioModal()) or GetCurrentKeyBoardFocus() then return end
+ p.topKey=nil;p:StopRepeat()
+ if inbox then p:InboxMenu() else p:Wheel() end
+end
+-- The unread notification opens only the conversation list, never an
+-- editor selected in the world, and never an automatically chosen sender.
+function P:OpenInboxNotice()
+ if InCombatLockdown() or self.tvActionFailed or self.auctionOpen or self.bankOpen or self:TradeActive()
+  or self.voiceCapture or self.voiceDraft or self.voiceField or self.voiceProbeToken or self.directVoicePending
+  or self.directVoiceToken or self.uxModal or self.order or self.controllerHandoff
+  or self.optionsFrame and self.optionsFrame:IsShown() or self:StudioModal() then return end
+ if self.open and self.tool and self.tool.items.chatWheel then self:Act('delete');return end
+ if self.open and self.tool and self.tool.items.inboxTitle and not self.tool.review and not GetCurrentKeyBoardFocus() then
+  self:InboxMenu(self.tool.items.inboxBack);return
+ end
+ if self.tool or self.searchField or GetCurrentKeyBoardFocus() and not self.physicalTyping then return end
+ if not self.open then self:Open(nil,nil,nil,nil,true) end
+ if self.open then showChannels(self,true) end
 end
 local function topAction(p,action)
  local t,k=p.tool,p.topKey
@@ -369,7 +443,7 @@ local function topAction(p,action)
  if k=='channels' or k=='options' or k=='close' then
   if action=='select' then
    if k=='channels' then showChannels(p);return true end
-   if k=='options' then p:ShowOptions(true) else p:Close() end
+   if k=='options' then p:ShowOptions(true) else p:ExitPanel() end
    return true
   elseif action=='left' or action=='right' then
    if channelAvailable(p) then
@@ -386,14 +460,21 @@ local function topAction(p,action)
  elseif t and t.book then
   return p:BookTopAction(t,action)
  elseif t and t.auction=='ahList' and (k or action=='up' and aboveFirstRow(p)) then
-  if not k then p.topKey=p.searchField.planRecipes and 'crafts' or 'missing'
-  elseif action=='left' then p.topKey=k=='clearList' and 'crafts' or 'missing'
-  elseif action=='right' then p.topKey=k~='missing' and t.canClear and 'clearList' or 'crafts'
+  if not k then p.topKey=t.pickups and 'pickups' or p.searchField.planRecipes and 'crafts' or 'missing'
+  elseif action=='left' or action=='right' then
+   local tabs={'missing','crafts'}
+   if t.hasPickups or t.pickups then tabs[#tabs+1]='pickups' end
+   if t.canQueue then tabs[#tabs+1]='queueAll' end
+   if t.canClear then tabs[#tabs+1]='clearList' end
+   for i,key in ipairs(tabs) do
+    if key==k then p.topKey=tabs[i+(action=='left' and -1 or 1)] or key;break end
+   end
   elseif action=='up' then t.lastListTab=k;p.topKey='options'
   elseif action=='down' or action=='close' then p.topKey=nil
   elseif action=='select' or action=='delete' then
    p.topKey=nil
-   if k=='clearList' and action=='select' then p:ReviewClearList();return true end
+   if (k=='clearList' or k=='queueAll') and action=='select' then p:ReviewShoppingList(k=='queueAll');return true end
+   if k=='pickups' and action=='select' then p:ChooseListTab('pickups');return true end
    local crafts=k=='crafts'
    if action=='delete' then crafts=not p.searchField.planRecipes end
    p:ChooseListTab(crafts)
@@ -424,11 +505,13 @@ local function voiceShortcut(p,mode)
  local key,held=button(v.pad),button(v.padMod)
  if key then return (held and held..' + ' or '')..key end
 end
+P.VoiceShortcutLabel=voiceShortcut
 function P:DrawTopFocus()
  local k=self.topKey
  if self.PaintKey then
-  self:PaintKey(self.optionsButton,k=='options',true)
-  self:PaintKey(self.closeButton,k=='close',true)
+  local accent=not (self.db.appearance and self.db.appearance.theme=='Modern')
+  self:PaintKey(self.optionsButton,k=='options',accent)
+  self:PaintKey(self.closeButton,k=='close',accent)
  end
  if k=='draft' or k=='cursor' then
   local ps=self:ControllerBindingMode()=='sony'
@@ -465,22 +548,27 @@ function P:DrawTopFocus()
   self.hint:SetText('Left / Right    Choose      '..(ps and 'Cross' or 'A')..'    '..(k=='options' and 'Open settings' or 'Close PadChat'))
   self.hint2:SetText('Down    Previous row        '..(ps and 'Circle' or 'B')..'    Back')
   self.keyboardHint:SetText(self.searchField and 'Leaving this editor discards unapplied changes.' or 'Send is paused here. Move back to the keyboard to send.')
+ elseif k=='queueAll' then
+  self.hint:SetText('Left / Right    Choose tab       '..(self:ControllerBindingMode()=='sony' and 'Cross' or 'A')..'    Review bank pickup')
+  self.hint2:SetText('Down    Return to list')
+  self.keyboardHint:SetText('To queue just a few, open Crafts and press Options / Start on each recipe.')
  elseif k=='clearList' then
   local ps=self:ControllerBindingMode()=='sony'
-  self.hint:SetText('Left    Planned Crafts       '..(ps and 'Cross' or 'A')..'    Review clear list')
+  self.hint:SetText((self.tool and self.tool.canQueue and 'Left    Queue all' or self.tool and self.tool.hasPickups and 'Left    Pickups' or 'Left    Planned Crafts')..'       '..(ps and 'Cross' or 'A')..'    Review clear list')
   self.hint2:SetText('Down    Return to list')
   self.keyboardHint:SetText('Clear planned quantities for this character. You’ll confirm first.')
- elseif k=='missing' or k=='crafts' then
+ elseif k=='missing' or k=='crafts' or k=='pickups' then
   self.hint:SetText('Left / Right    Choose tab       '..(self:ControllerBindingMode()=='sony' and 'Cross' or 'A')..'    Open tab')
   self.hint2:SetText('Down    Return to list        Up    Options / Close')
-  self.keyboardHint:SetText(k=='crafts' and 'Choose what to craft and how many times.' or 'See what you still need after counting your bags.')
+  self.keyboardHint:SetText(k=='pickups' and 'See what to collect from the bank and mail for your planned crafts.'
+   or k=='crafts' and 'Choose a quantity or use Options / Start to toggle bank pickup.' or 'See what you still need after counting bags, bank and mail.')
  elseif not k and not self.tool and not self.model.fix and self.model.row==1 then
   local key=self.model.rows[1][self.model.col]
   local undo=self.model.voiceUndo
   if key and key.action=='fixName' and undo and undo.nameFix then
    local fix=undo.nameFix
    self.preview:SetText(self.model:Preview({first=fix.first,last=fix.last}))
-   self.hint:SetText((self:ControllerBindingMode()=='sony' and 'Cross' or 'A')..'   Replace with '..fix.name..'       Down   Keyboard')
+   self.hint:SetText(self:PadHints() and ((self:ControllerBindingMode()=='sony' and 'Cross' or 'A')..'   Replace with '..fix.name..'       Down   Keyboard') or ('Click Fix name to use '..fix.name..'.'))
    self.keyboardHint:SetText('Only your draft changes. You can undo this edit.')
   elseif hasDraft(self) then
    self.hint:SetText('Up    Edit text        '..(self:ControllerBindingMode()=='sony' and 'Cross' or 'A')..'    Select        Down    Keyboard')
@@ -522,8 +610,9 @@ end
 function P:ConfirmSearch()
   if inheritedConfirm(self,true) or self.voiceCapture or self.testingButtons or self.voiceWordsEditing then return end
   local t=P.tool
-  if t and (t.auctionWheel or t.auction=='ahSales' or t.auction=='ahBought' or t.auction=='ahSummary' or t.auction=='ahActive' or t.auction=='ahSell' or t.auction=='ahCost' or t.auction=='ahClear' or t.auction=='ahGuide' or t.auction=='ahMatches' or t.auction=='ahFind') then return end
+  if t and (t.auctionWheel or t.auction=='ahSales' or t.auction=='ahBought' or t.auction=='ahSummary' or t.auction=='ahActive' or t.auction=='ahSell' or t.auction=='ahFlips' or t.auction=='ahCost' or t.auction=='ahClear' or t.auction=='ahGuide' or t.auction=='ahMatches' or t.auction=='ahFind') then return end
   if self.topKey then
+   if self.topKey=='bestMenu' or self.topKey=='recipeMenu' then return end
    if t and t.book and self.topKey~='options' and self.topKey~='close' then P:Act('plan') end
    return
   end
@@ -534,7 +623,9 @@ function P:ConfirmSearch()
    if t.book and (not t.book.right or P.searchField.market) then P:Act('plan');return end
    if t.auction=='ahUses' then return end
    if t.auction=='ahList' then
-    if t.items[t.index].item then P:ShoppingUses(t) else P:Act('select') end
+    local row=t.items[t.index]
+    if row.pickupAction then P:TogglePlanPickup(t)
+    elseif row.item then P:ShoppingUses(t) else P:Act('select') end
     return
    end
    local field=P.searchField
@@ -604,23 +695,35 @@ function P:BeginBrowseInput()
   frame:Hide()
   frame:SetAllPoints(self.frame)
   frame:SetScript('OnGamePadButtonDown',function(_,key)
-   if not P.browseKeys or not P.open or InCombatLockdown() then return end
-   P:NoteInput(true)
+   if not P.browseKeys or not P.open or P.yieldAuctionField and P.yieldAuctionField==P.searchField or InCombatLockdown() then return end
    if P.browseKeys[key] or P.openingRelease==key then return end
    if P.tool and P.tool.auctionWheel and P.tool.aimed then
     P.tool.aimed=nil;P.tool.waitForCenter=true
    end
    local action=actions[key]
    if not action and key~='PADFORWARD' then return end
+   if P.physicalTyping then
+    local editor=P.model
+    P:EndPhysicalTyping()
+    if not P.open or not P.browseKeys or editor~=P.model or InCombatLockdown() or P.tvActionFailed then return end
+   end
+   P:StopRepeat()
+   P:NoteInput(true)
    local top=P.topKey
    local book=P.tool and P.tool.book
    local matchPress=action=='space' and not P.tool and not top and P.searchField and P.searchField.auction
-   local filterPress=action=='delete' and book and P:RecipeInputActive()
+   local filterPress=action=='delete' and book and not book.dropdown and not book.bestMenu and P:RecipeInputActive()
    local typePress=action=='select' and top=='recipeSearch' and P:RecipeInputActive()
    P.browseKeys[key]={filterAt=filterPress and GetTime(),backAt=action=='close' and GetTime(),tool=P.tool,top=top,index=P.tool and P.tool.index,
+    armed=P.tool and P.tool.armBuy,rank=top=='rankPick' and book and book.rankCursor,
+    best=top=='bestMenu' and book and book.bestMenu,bestIndex=book and book.bestMenu and book.bestMenu.index,
     matchAt=matchPress and GetTime(),field=(matchPress or filterPress or typePress) and P.searchField,
     draft=(matchPress or action=='select' or key=='PADFORWARD') and P:GetText(),
     row=P.model.row,col=P.model.col,items=P.tool and P.tool.items,recipe=book and book.row,right=book and book.right,edit=book and book.edit}
+   local press=P.browseKeys[key]
+   press.reportAction=P.tool and P.IsReportView(P.tool.auction)
+    and (action=='delete' or action=='space' or action=='suggest' or action=='channel')
+   if action=='select' or key=='PADFORWARD' or press.reportAction then P:BeginListPress(press,key,true) end
    if filterPress or typePress then
     local press=P.browseKeys[key]
     press.typePress=typePress
@@ -631,9 +734,9 @@ function P:BeginBrowseInput()
    if action=='up' or action=='down' or action=='left' or action=='right' or
     (action=='delete' and not P.tool) then
     P.browseKeys[key].moved=true
-    P:Act(action)
-    if cursorRepeat(P,top,action) or P.open and not P.topKey and not top and (not P.tool or action=='up' or action=='down') then
-     P.repeatAction=action;P.repeatStart=GetTime();P.repeatAt=P.repeatStart+.45
+    P:Act(action,key)
+    if cursorRepeat(P,top,action) or P.open and not P.topKey and not top and (not P.tool or not P.tool.order and (action=='up' or action=='down')) then
+     startRepeat(P,key,action)
     end
    end
   end)
@@ -653,7 +756,12 @@ function P:BeginBrowseInput()
    if not press or press==true or press.moved or not P.open or InCombatLockdown()
     or press.top~=P.topKey or press.tool~=P.tool or press.index~=(P.tool and P.tool.index) then return end
    local book=P.tool and P.tool.book
+   if press.reportAction and not P:EndListPress(press,key) then return end
    if action=='select' or key=='PADFORWARD' then
+    if not P:EndListPress(press,key) then return end
+    if press.top=='rankPick' and (not book or press.rank~=book.rankCursor) then return end
+    if press.top=='bestMenu' and (not book or not book.bestMenu or press.best~=book.bestMenu
+     or press.bestIndex~=book.bestMenu.index) then return end
     if press.draft~=P:GetText() or press.row~=P.model.row or press.col~=P.model.col or press.items~=(P.tool and P.tool.items) or
      book and (press.recipe~=book.row or press.right~=book.right or press.edit~=book.edit) then return end
    end
@@ -671,10 +779,10 @@ function P:BeginBrowseInput()
    -- Keep the normal cancel path for orders, quantity edits and dialogs.
    if press.backAt and GetTime()-press.backAt>=.55 and not P.topKey and P.searchField and P.searchField.auction and not P.searchField.recipeEdit
     and not P.order and not (P.tool and (P.tool.wheel or P.tool.order or P.tool.auction=='ahClear' or book and book.edit)) then
-    P:BackToAuctionWheel(P.tool and P.tool.returnWheel);return
+    P:BackToAuctionWheel(true);return
    end
    if action=='select' and P.tool and P.tool.order then
-    if press.index==2 and not P.tool.armBuy then return end
+    if press.index==2 and (not press.armed or press.armed~=P.tool.armBuy) then return end
     P:OrderPress(press.index,press.items[press.index]);return
    end
    if key=='PADFORWARD' then P:ConfirmSearch()
@@ -703,15 +811,29 @@ end
 -- Only an explicit click or /pc type may give this edit box focus. The
 -- ordinary draft model still owns undo, byte limits, recipients and sending.
 local function canType(p)
- return channelAvailable(p) and p.model.editor and not p.topKey and not p.bagLinks
+ local f=p.searchField
+ local auction=f and f.auction and p.browseKeys and p.open and not p.tool and not p.order and not f.recipeEdit
+  and not p.voiceDraft and not p.voiceCapture and not p.tvActionFailed and not p.auctionPaused
+  and not p.yieldAuctionField and p:MarketAvailable() and p:SearchFieldReady()
+ local names=f and f.nameSearch and not p.tool and not p.voiceCapture and not p.voiceDraft and p:SearchFieldReady()
+ return (names or auction or channelAvailable(p)) and p.model.editor and not p.topKey and (not p.bagLinks or not f)
   and not p.voiceField and not p.voiceProbeToken and not p.directVoicePending
-  and not p.menuHold and not p.pendingNativeWhisper and not p:StudioModal() and not p:TradeActive()
+  and not p.menuHold and (names or not p.pendingNativeWhisper) and not p:StudioModal() and not p:TradeActive()
   and not p.testingButtons and not p.voiceWordsEditing and not p:AuctionReturning()
 end
 local function sameDraft(p,s)
  if not s or not canType(p) or s.model~=p.model or s.text~=p:GetText() then return false end
+ if s.field or p.searchField then return s.field and s.field==p.searchField and s.market==p.searchField.market end
  local command=p:VoiceDestination()
- return command==s.command and p:ChannelIdentity(command)==s.channel
+ return command==s.command and p:ChannelIdentity(command)==s.channel and p.bagLinks==s.links
+end
+-- A single deletion to make space keeps a missed phrase available.
+-- Replacing the message, clearing it or typing a command discards it.
+local function shortened(before,after)
+ if #after>=#before or not after:match('%S') or after:match('^%s*/') then return false end
+ local i=1
+ while i<=#after and before:byte(i)==after:byte(i) do i=i+1 end
+ return after:sub(i)==before:sub(i+#before-#after)
 end
 local function syncCaret(box,m)
  local pos=box.GetCursorPosition and box:GetCursorPosition() or #m.text
@@ -724,26 +846,60 @@ function P:EndPhysicalTyping()
  local box=self.typeBox
  if self.model==s.model and s.text==self:GetText() and box:GetText()==s.text then
   syncCaret(box,s.model)
-  if s.text~='' then self.preview:SetText(s.model:Preview()) end
+  if self.bagLinks then self.preview:SetText((s.text~='' and s.model:Preview()..' ' or '')..self:LinkedLabels())
+  elseif s.text~='' then self.preview:SetText(s.model:Preview()) end
  end
  if GetCurrentKeyBoardFocus()==box then box:ClearFocus() end
  box:Hide();box:SetText('')
  self.preview:Show()
- if canType(self) then self.typeButton:Show() end
+ if canType(self) then
+  self.typeButton:Show()
+  if s.field then
+   self.hintsDirty=true
+   if self.auctionPick:IsShown() then self.auctionPick.action:SetText('Use name') end
+  end
+ end
+end
+-- Hand off only our own verified whisper editor. Sync the real caret first
+-- and revalidate after blur, which can synchronously change the route.
+function P:FinishTypedWhisper()
+ local s,box=self.physicalTyping,self.typeBox
+ if not s or s.field or s.links or GetCurrentKeyBoardFocus()~=box or not sameDraft(self,s)
+  or box:GetText()~=s.text or s.text:match('^%s*/') or self.model.fix or self.voiceDraft
+  or self.voiceCapture or self.voiceRecoveryRequested or self.directVoiceToken or InCombatLockdown()
+  or not s.command or not (s.command:match('^/w ') or s.command:match('^/bnw ')) then return end
+ self:EndPhysicalTyping()
+ if not GetCurrentKeyBoardFocus() and not self.physicalTyping and sameDraft(self,s) then
+  self:Refresh()
+  if sameDraft(self,s) then return s.command end
+ end
 end
 function P:BeginPhysicalTyping()
  if GetCurrentKeyBoardFocus() or not self.typeButton or not canType(self) then return end
  self:NoteInput(false)
- local command=self:VoiceDestination()
- if not command or self.InvalidDraft(self:GetText()) or self:HasVoiceRecord(self:GetText()) then return end
- local box,m=self.typeBox,self.model
- self.physicalTyping={model=m,text=m.text,command=command,channel=self:ChannelIdentity(command)}
+ local box,m,field=self.typeBox,self.model,self.searchField
+ if self.InvalidDraft(m.text) or self:HasVoiceRecord(m.text) then return end
+ if field then
+  self.physicalTyping={model=m,text=m.text,field=field,market=field.market}
+  self.typeTitle:SetText(field.nameSearch and 'Whisper     /     Find player' or 'Auction House     /     Type an item name')
+  self.typeTip:SetText(field.nameSearch and 'Tab for first match     •     Enter to check a full name' or 'Enter to review     •     Esc to close')
+ else
+  local command=self:VoiceDestination()
+  if not command then return end
+  self.physicalTyping={model=m,text=m.text,command=command,channel=self:ChannelIdentity(command),links=self.bagLinks}
+  self.typeTitle:SetText(self.bagLinks and 'Edit text     /     Enter to review linked items' or 'Keyboard     /     Edit message')
+  local talk=not self.bagLinks and (command:match('^/w ') or command:match('^/bnw ')) and self:VoiceShortcutLabel(self:ControllerBindingMode())
+  self.typeTip:SetText(self.bagLinks and self:LinkedLabels(true) or talk and ('Hold '..talk..' to dictate     •     Enter to review     •     Esc to keep your draft')
+   or 'Enter to review     •     Click Send when ready     •     Esc to close and keep your draft')
+ end
  self.repeatAction=nil;self.routeConfirm=nil
  self.typeButton:Hide();self.preview:Hide()
+ if self.audience then self.audience:Hide() end
  box:SetText(m.text);box:Show()
  if not GetCurrentKeyBoardFocus() and sameDraft(self,self.physicalTyping) then box:SetFocus() end
  if GetCurrentKeyBoardFocus()~=box then self:EndPhysicalTyping();return end
  if box.SetCursorPosition then box:SetCursorPosition(m.pos or #m.text) end
+ if field then self:Refresh() end
 end
 local function buildPhysicalTyping(p,f)
  local button=p.NewFrame('Button',nil,f)
@@ -761,9 +917,11 @@ local function buildPhysicalTyping(p,f)
  box:SetFont('Fonts\\FRIZQT__.TTF',18,'OUTLINE');box:SetTextColor(1,.98,.90)
  local rule=box:CreateTexture(nil,'ARTWORK')
  rule:SetPoint('BOTTOMLEFT');rule:SetSize(716,2);rule:SetColorTexture(.5,.9,.81,1)
- local title=label(box,'Keyboard     /     Edit message',15)
+ local title=label(box,'',15);p.typeTitle=title
  title:SetPoint('BOTTOMLEFT',box,'TOPLEFT',0,2);title:SetTextColor(1,.82,.43)
- local tip=label(box,'Enter to review     •     Click Send when ready     •     Esc to close and keep your draft',14)
+ local tip=label(box,'',14);p.typeTip=tip
+ tip:SetSize(716,20);tip:SetJustifyH('LEFT')
+ if tip.SetWordWrap then tip:SetWordWrap(false) end
  tip:SetPoint('TOPLEFT',box,'BOTTOMLEFT',0,-6);tip:SetTextColor(.85,.9,.96)
  box:SetScript('OnTextChanged',function(input,user)
   if not user then return end
@@ -777,19 +935,67 @@ local function buildPhysicalTyping(p,f)
    p:VoiceChannelNotice('Edit skipped. Use one line within the message limit, without pipes or voice codes.')
    return
   end
-  s.text=value;syncCaret(input,s.model)
-  s.model.retryVoice=nil;p.routeConfirm=nil
+  if s.model.retryVoice and not shortened(s.text,value) then s.model.retryVoice=nil end
+  s.text=value;s.edited=true;syncCaret(input,s.model)
+  p.routeConfirm=nil
   p:Refresh()
  end)
+ box:SetScript('OnTabPressed',function(input)
+  local s=p.physicalTyping
+  if not s or not s.field or GetCurrentKeyBoardFocus()~=input or not sameDraft(p,s) or input:GetText()~=s.text then return end
+  if s.field.nameSearch then
+   local choice=s.field.choices and s.field.choices[1]
+   if choice then p:EndPhysicalTyping();p:ReviewWhisperName(choice.name) end
+   return
+  end
+  local name=p.model.completion
+  if not name or name~=p:AuctionPrediction(s.text) then return end
+  p:EndPhysicalTyping()
+  p:ChooseAuctionName(s.field,s.text,name)
+ end)
+ box:SetScript('OnKeyDown',function(input,key)
+  if key=='F2' and IsControlKeyDown() and IsShiftKeyDown() and not IsAltKeyDown()
+   and p.physicalTyping and GetCurrentKeyBoardFocus()==input and not p.conflictingAddon and not p.tvActionFailed then
+   p:PrepareVoiceProbe()
+  end
+ end)
  box:SetScript('OnEditFocusLost',function() p:EndPhysicalTyping() end)
- box:SetScript('OnEnterPressed',function() p:EndPhysicalTyping() end)
- box:SetScript('OnEscapePressed',function() if p.physicalTyping then p:Close() end end)
+ box:SetScript('OnEnterPressed',function()
+  local s=p.physicalTyping
+  p:EndPhysicalTyping()
+  if s and s.field and p.open and p.searchField==s.field then
+   if s.field.nameSearch then p:ReviewWhisperName() else p:Refresh() end
+  end
+ end)
+ box:SetScript('OnEscapePressed',function() if p.physicalTyping then p:ExitPanel() end end)
  box:SetScript('OnHide',function() p:EndPhysicalTyping() end)
+ -- Keep the first suggestion inside the existing preview, away from Search.
+ local pick=p.NewFrame('Button',nil,f);p.auctionPick=pick
+ pick:SetPoint('TOPLEFT',28,-129);pick:SetSize(724,26);pick:Hide()
+ local wash=pick:CreateTexture(nil,'BACKGROUND');wash:SetAllPoints();wash:SetColorTexture(.07,.28,.32,.7)
+ local name=label(pick,'',15);pick.text=name
+ name:SetPoint('LEFT',10,0);name:SetSize(574,24);name:SetJustifyH('LEFT');name:SetTextColor(.6,1,.91)
+ if name.SetWordWrap then name:SetWordWrap(false) end
+ local action=label(pick,'',14);pick.action=action
+ action:SetPoint('RIGHT',-10,0);action:SetTextColor(1,.87,.5)
+ pick:SetScript('OnEnter',function() wash:SetColorTexture(.11,.42,.45,.93) end)
+ pick:SetScript('OnLeave',function() wash:SetColorTexture(.07,.28,.32,.7) end)
+ pick:SetScript('OnMouseDown',function(_,button)
+  pick.press=button=='LeftButton' and {field=p.searchField,text=p:GetText(),name=p.model.completion}
+ end)
+ pick:SetScript('OnClick',function(_,button)
+  local press=pick.press;pick.press=nil
+  if button~='LeftButton' or not press or not pick:IsShown() or p.tool or not press.name
+   or press.field~=p.searchField or press.name~=p.model.completion or press.text~=p:GetText() then return end
+  p:EndPhysicalTyping()
+  p:ChooseAuctionName(press.field,press.text,press.name)
+ end)
 end
 function P:BuildUI()
  if self.frame then return end
  local f=self.NewFrame('Frame','PadChatKeyboard',UIParent);self.frame=f
  f:SetSize(780,540);P:FitPanel(f,780,540,125);f:SetFrameStrata('DIALOG');f:EnableMouse(true)
+ self:WindowGrip(f,nil,774,48)
  -- Consume wheel events over padding and partially filled pages too.
  if f.EnableMouseWheel then
   f:EnableMouseWheel(true)
@@ -804,6 +1010,7 @@ function P:BuildUI()
  local paper=f:CreateTexture(nil,'ARTWORK');self.studioPaper=paper;paper:SetPoint('TOPLEFT',18,-54);paper:SetSize(744,106);paper:SetColorTexture(.085,.125,.175,1)
  border(f,0,.68,.52,.23);border(f,4,.28,.22,.14)
  local baseline=f:CreateTexture(nil,'BORDER');baseline:SetSize(740,1);baseline:SetPoint('BOTTOMLEFT',20,94);baseline:SetColorTexture(.25,.35,.43,1)
+ local footer=f:CreateTexture(nil,'BORDER');self.studioFooter=footer;footer:SetPoint('BOTTOMLEFT',18,12);footer:SetSize(744,78);footer:SetColorTexture(.035,.054,.082,.95)
  local rail=f:CreateTexture(nil,'ARTWORK',nil,1);self.studioRail=rail;rail:SetSize(3,106);rail:SetPoint('TOPLEFT',18,-54);rail:SetColorTexture(.31,.79,.72,1)
  if self.MenuCrest then self:MenuCrest(f,18,-9,36) end
  self.title=label(f,'PadChat',23);self.title:SetPoint('TOPLEFT',62,-15);self.title:SetTextColor(1,.82,.35)
@@ -813,6 +1020,19 @@ function P:BuildUI()
  local destinationButton=self.NewFrame('Button',nil,f)
  self.destinationButton=destinationButton
  destinationButton:SetPoint('TOPRIGHT',-193,-11);destinationButton:SetSize(367,34)
+ -- Keep the channel text in its original layer and give it a backdrop
+ -- only when that part of the title bar actually opens the wheel.
+ destinationButton.plate=f:CreateTexture(nil,'ARTWORK',nil,4)
+ destinationButton.plate:SetAllPoints(destinationButton)
+ destinationButton.plate:SetColorTexture(.025,.04,.065,.85);destinationButton.plate:Hide()
+ local meter=label(f,'',14);self.draftMeter=meter
+ meter:SetPoint('TOPLEFT',186,-11);meter:SetSize(140,24);meter:Hide()
+ if meter.SetWordWrap then meter:SetWordWrap(false) end
+ meter.track=f:CreateTexture(nil,'ARTWORK',nil,4)
+ meter.track:SetPoint('TOPLEFT',192,-37);meter.track:SetSize(128,4)
+ meter.track:SetColorTexture(.03,.04,.06,.92);meter.track:Hide()
+ meter.fill=f:CreateTexture(nil,'ARTWORK',nil,5)
+ meter.fill:SetPoint('TOPLEFT',192,-37);meter.fill:Hide()
  destinationButton.line=destinationButton:CreateTexture(nil,'OVERLAY')
  destinationButton.line:SetPoint('BOTTOMRIGHT',-3,0);destinationButton.line:SetSize(90,2)
  destinationButton.line:SetColorTexture(1,.82,.33,1);destinationButton.line:Hide()
@@ -822,7 +1042,7 @@ function P:BuildUI()
  end
  destinationButton:SetScript('OnEnter',function(b) b.over=true;b.line:Show() end)
  destinationButton:SetScript('OnLeave',function(b) b.over=nil;if P.topKey~='channels' then b.line:Hide() end end)
- destinationButton:SetScript('OnClick',function() showChannels(P) end)
+ self:TitleButton(destinationButton,function() showChannels(P) end)
  destinationButton:Hide()
  self.optionsButton=self.NewFrame('Button','PadChatOptionsButton',f)
  self.optionsButton:SetSize(82,30);self.optionsButton:SetPoint('TOPRIGHT',-108,-12)
@@ -830,15 +1050,53 @@ function P:BuildUI()
  border(self.optionsButton,0,.58,.40,.15)
  local optionsText=label(self.optionsButton,'Options',16);optionsText:SetPoint('CENTER');optionsText:SetTextColor(1,.89,.66)
  self.optionsButton.fill,self.optionsButton.text=optionsFill,optionsText
- self.optionsButton:SetScript('OnClick',function() P:ShowOptions(true) end)
+ self:TitleButton(self.optionsButton,function() P:ShowOptions(true) end)
  self.closeButton=self.NewFrame('Button','PadChatClose',f)
  self.closeButton:SetSize(82,30);self.closeButton:SetPoint('TOPRIGHT',-16,-12)
  local closeFill=self.closeButton:CreateTexture(nil,'BACKGROUND');closeFill:SetAllPoints();closeFill:SetColorTexture(.30,.15,.08,1)
  border(self.closeButton,0,.58,.40,.15)
  local closeText=label(self.closeButton,'Close',16);closeText:SetPoint('CENTER');closeText:SetTextColor(1,.89,.66)
  self.closeButton.fill,self.closeButton.text=closeFill,closeText
- self.closeButton:SetScript('OnClick',function() P:Close() end)
+ self:TitleButton(self.closeButton,function() P:ExitPanel() end)
+ -- Pointer shortcuts sit outside the seven letter/symbol keys. Never
+ -- advertise them as part of the controller's letter grid.
+ local function chatButton(title,x,inbox)
+  local b=self.NewFrame('Button',nil,f)
+  b:SetPoint('TOPLEFT',x,-337);b:SetSize(116,43);b:Hide()
+  b.fill=b:CreateTexture(nil,'BACKGROUND');b.fill:SetAllPoints()
+  b.text=label(b,title,16);b.text:SetPoint('CENTER');b.text:SetSize(112,32)
+  b:SetScript('OnHide',function() b.pressed=nil end)
+  b:SetScript('OnLeave',function() b.pressed=nil end)
+  b:SetScript('OnMouseDown',function(_,key)
+   b.pressed=key=='LeftButton' and not P:PadHints() and channelAvailable(P) and P.model or nil
+  end)
+  b:SetScript('OnClick',function(_,key)
+   local m=b.pressed;b.pressed=nil
+   if key~='LeftButton' or not m or m~=P.model or not b:IsShown() or P:PadHints() then return end
+   P:NoteInput(false);showChannels(P,inbox)
+  end)
+  return b
+ end
+ self.chatWheelButton=chatButton('Chat wheel',31,false)
+ self.chatInbox=chatButton('Inbox',633,true)
+ self.inboxBack=self.NewFrame('Button',nil,f)
+ local back=self.inboxBack
+ back:SetPoint('TOPLEFT',192,-12);back:SetSize(92,30);back:Hide()
+ back.fill=back:CreateTexture(nil,'BACKGROUND');back.fill:SetAllPoints()
+ back.text=label(back,'< Back',15);back.text:SetPoint('CENTER')
+ self:TitleButton(back,function()
+  if P.open and P.tool and (P.tool.items.inboxTitle or P.tool.items.planTitle) and back:IsShown() then P:NoteInput(false);P:Act('close') end
+ end)
  self.preview=label(f,'',18);self.preview:SetPoint('TOPLEFT',30,-56);self.preview:SetSize(720,102);self.preview:SetJustifyH('LEFT')
+ -- A non-interactive audience line uses empty draft space only. The original
+ -- preview and physical edit box keep the full area as soon as typing starts.
+ self.audience=label(f,'',16);self.audience:SetPoint('TOPLEFT',30,-64);self.audience:SetSize(716,22)
+ self.audience:SetJustifyH('LEFT');self.audience:Hide()
+ if self.audience.SetWordWrap then self.audience:SetWordWrap(false) end
+ self.channelWash=f:CreateTexture(nil,'ARTWORK',nil,4)
+ self.channelWash:SetPoint('TOPLEFT',22,-57);self.channelWash:SetSize(736,100);self.channelWash:Hide()
+ self.channelBar=f:CreateTexture(nil,'ARTWORK',nil,5)
+ self.channelBar:SetPoint('TOPLEFT',22,-57);self.channelBar:SetSize(4,100);self.channelBar:Hide()
  buildPhysicalTyping(self,f)
  self.draftBorder={}
  for i,bounds in ipairs({{18,54,744,2},{18,158,744,2},{18,54,2,106},{760,54,2,106}}) do
@@ -851,18 +1109,37 @@ function P:BuildUI()
  for row=1,5 do
   self.keys[row]={}
   for col=1,10 do
-   local b=self.NewFrame('Button',nil,f);b:SetSize(58,49)
+   local b=self.NewFrame('Button',nil,f);b:SetSize(58,49);b.pcKeyboard=true;b.pcLetter=row>=2 and row<=4
    b.fill=b:CreateTexture(nil,'BACKGROUND');b.fill:SetAllPoints()
    border(b,0,.28,.34,.39)
    b.text=label(b,'',row==1 and 17 or row==5 and 14 or 22);b.text:SetPoint('CENTER')
-   -- The grid is reused when the auction window reopens. Only accept
-   -- a mouse release on the same key and unchanged private edit.
-   b:SetScript('OnMouseDown',function(_,button)
-    if not P.browseKeys or button~='LeftButton' then return end
-    P.browseKeys.mouse={key=b,field=P.searchField,draft=P:GetText(),label=b.text:GetText(),tool=P.tool}
-   end)
-   b:SetScript('OnClick',function(_,button)
-    if not P.open then return end
+    -- A new suggestion or target can reuse the same key before release.
+    -- Match the full underlying choice, not just its shortened caption.
+    if row==1 then
+     b:SetScript('OnLeave',function() P:CancelChoicePress(b) end)
+     b:SetScript('OnHide',function() P:CancelChoicePress(b) end)
+    end
+    b:SetScript('OnMouseDown',function(_,button)
+     if button~='LeftButton' then return end
+     if P.browseKeys then
+      P.browseKeys.mouse={key=b,field=P.searchField,draft=P:GetText(),label=b.text:GetText(),tool=P.tool}
+     elseif row==1 then
+      local choice=P.model.rows[1][col]
+      P.choicePress={key=b,model=P.model,field=P.searchField,choice=choice,draft=P:GetText(),
+       retry=P.model.retryVoice,undo=P.model.voiceUndo,pos=P.model.pos,anchor=P.model.anchor}
+     end
+    end)
+    b:SetScript('OnClick',function(_,button)
+     local held=P.choicePress;P.choicePress=nil
+     if not P.open then return end
+     if held and held.key==b then
+      if button~='LeftButton' or held.retry~=P.model.retryVoice or held.undo~=P.model.voiceUndo
+       or held.pos~=P.model.pos or held.anchor~=P.model.anchor then return end
+      local previous,current=held.choice,P.model.rows[1][col]
+      if held.model~=P.model or held.field~=P.searchField or not previous or not current or P.tool
+       or held.draft~=P:GetText() or previous.name~=current.name or previous.action~=current.action
+       or previous.label~=current.label or previous.who~=current.who then return end
+     end
     if P.browseKeys and button=='LeftButton' then
      local press=P.browseKeys.mouse
      P.browseKeys.mouse=nil
@@ -876,8 +1153,8 @@ function P:BuildUI()
  end
  -- The last key ends 377 units below the top. Reserve a separate footer
  -- rather than drawing instructions behind those buttons.
- self.hint=label(f,'D-pad / stick: move   X: select   Square: delete   Triangle: space',15);self.hint:SetPoint('TOP',0,-456);self.hint:SetSize(740,20);self.hint:SetTextColor(.86,.84,.78)
- self.hint2=label(f,'L1: channel   R1: words   L2: shift   R2: 123   Options: send   Circle: close',14);self.hint2:SetPoint('TOP',0,-480);self.hint2:SetSize(740,20);self.hint2:SetTextColor(.86,.84,.78)
+ self.hint=label(f,'D-pad / stick: move   X: select   Square: delete   Triangle: space',15);self.hint:SetPoint('TOP',0,-456);self.hint:SetSize(740,20);self.hint:SetTextColor(1,.97,.86)
+ self.hint2=label(f,'L1: channel   R1: words   L2: shift   R2: 123   Options: send   Circle: close',14);self.hint2:SetPoint('TOP',0,-480);self.hint2:SetSize(740,20);self.hint2:SetTextColor(.84,.91,.98)
  self.keyboardHint=label(f,'Keyboard / mouse: click keys   F9: toggle   Esc or Close: close (keeps draft)',14);self.keyboardHint:SetPoint('TOP',0,-504);self.keyboardHint:SetSize(740,20);self.keyboardHint:SetTextColor(.86,.84,.78)
  self.sendButton=self.NewFrame('Button','PadChatSend',nil,'SecureActionButtonTemplate')
  self.sendButton:SetAttribute('type','macro');self.sendButton:RegisterForClicks('AnyUp')
@@ -916,7 +1193,14 @@ function P:BuildUI()
   local b=self.NewFrame('Button','PadChatAction'..key);b:RegisterForClicks('AnyDown','AnyUp')
   b:SetScript('OnClick',function(button,_,down)
    if not P.open then return end
-   P:NoteInput(true)
+   if down and P.physicalTyping then
+    local editor=P.model
+    P:EndPhysicalTyping()
+    if not P.open or editor~=P.model or InCombatLockdown() or P.tvActionFailed then button.pressed=true;return end
+   end
+   if down or not button.pressed then P:StopRepeat() end
+   -- A delayed key-up after a mouse click is not new controller input.
+   if down or not button.pressed or not repeats[action] then P:NoteInput(true) end
    if key=='PAD1' and inheritedConfirm(P,not down) then button.pressed=nil;return end
    if P.openingRelease==key then
     if not down then P.openingRelease=nil end
@@ -950,7 +1234,7 @@ function P:BuildUI()
     -- this press. Opening clears key state. Consume the matching release
     -- so it cannot type the highlighted letter into the new editor.
     if action=='select' and P.open and P.model~=editor then button.pressed=true end
-    if cursorRepeat(P,top,action) or not removingWord and P.open and not top and not P.topKey and (not P.tool or P.tool.auction and (action=='up' or action=='down')) and repeats[action] then P.repeatAction=action;P.repeatStart=GetTime();P.repeatAt=P.repeatStart+.45 end
+    if cursorRepeat(P,top,action) or not removingWord and P.open and not top and not P.topKey and (not P.tool or P.tool.auction and (action=='up' or action=='down')) and repeats[action] then startRepeat(P,key,action) end
    else
     local wasPressed=button.pressed;button.pressed=nil
     if not wasPressed or type(wasPressed)=='string' and wasPressed==P.topKey then P:Act(action) end
@@ -960,9 +1244,19 @@ function P:BuildUI()
   end);self.buttons[key]=b
  end
  -- Only the wheel reads the right stick. Keep normal typing on the left.
- local function moveStick(dir) P:Act(dir) end
+ -- A camera turn and a stick in the dead zone are not menu commands.
+ -- Both event and polling paths switch hints only on actual navigation.
+ local function moveStick(dir) P:NoteInput(true);P:Act(dir) end
  local function routeStick(x,y,right)
-  if not P.open or InCombatLockdown() or type(x)~='number' or type(y)~='number' or x~=x or y~=y then return end
+  if not P.open or InCombatLockdown() then return end
+  if type(x)~='number' or type(y)~='number' or x~=x or y~=y or math.abs(x)==math.huge or math.abs(y)==math.huge then
+   -- Lost axes are not a release. Require a fresh aim after a clean centre.
+   local t=P.tool
+   if right and t and t.wheel and (t.releaseWheel or t.addonWheel or t.auctionWheel) then
+    t.aimed=nil;t.waitForCenter=true
+   end
+   return
+  end
   if right then
    P.rightHeld=x*x+y*y>.12
    if P.tool and P.tool.wheel then P:ToolStick(x,y) end
@@ -976,7 +1270,6 @@ function P:BuildUI()
  if f.EnableGamePadStick then
   f:EnableGamePadStick(true)
   f:SetScript('OnGamePadStick',function(_,stick,x,y)
-   if x and y and x*x+y*y>.25 then P:NoteInput(true) end
    if stick=='Left' or stick=='Movement' then
     P.leftEventAt=GetTime();routeStick(x,y)
    elseif stick=='Right' or stick=='Camera' then
@@ -987,7 +1280,22 @@ function P:BuildUI()
  f:SetScript('OnUpdate',function(_,dt)
   if not P.open then return end
   if P.inheritedConfirm then inheritedConfirm(P,false) end
-  if P.searchField and not P:SearchFieldReady() then P:Close();return end
+  local retry=P.model.retryVoice
+  if retry and GetTime()>=retry.expires and not InCombatLockdown() then
+   P.model.retryVoice=nil
+   if not P.tool then P:Refresh() end
+  end
+  if P.searchField and not P:SearchFieldReady() then
+   if not P:WaitForAuctionFocus() then P:Close() end
+   return
+  end
+  if P.tool and P.tool.waitingForBuy then
+   -- A button pressed over the bags cannot finish on a newly active row.
+   P.tool.waitingForBuy=nil;P.tool.outsideClickUntil=nil;P.tool.listPress=nil
+   P.browseKeys={};P:StopRepeat()
+   P:RefreshMaterialCounts()
+   P:Refresh()
+  end
   local square=P.browseKeys and P.browseKeys.PAD3
   updateRecipeHold(P,square)
   if P.recipeCue and P.recipeCue:IsShown() and not P:RecipeSquareHeld() then
@@ -1008,13 +1316,14 @@ function P:BuildUI()
   if P.PollBagLink then P:PollBagLink() end
   if P.repeatAction and GetTime()>=P.repeatAt then
    -- Stop at the first row. Enter the controls only on a fresh press.
-   if P.repeatAction=='up' and not P.invitePicking and aboveFirstRow(P) then P.repeatAction=nil
+   if not P:RepeatHeld(P.repeatPress) then P:StopRepeat()
+   elseif P.repeatAction=='up' and not P.invitePicking and aboveFirstRow(P) then P.repeatAction=nil
    else
     local action=P.repeatAction
     local fast=not P.tool and not P.invitePicking and not P.model.numeric
      and (action=='left' or action=='right' or action=='up' or action=='down')
     local held=GetTime()-(P.repeatStart or GetTime())
-    P:Act(action)
+    P:Act(action,'repeat')
     P.repeatAt=GetTime()+(fast and math.max(.085,.18-math.max(0,held-.85)*.09) or .18)
    end
   end
@@ -1024,12 +1333,13 @@ function P:BuildUI()
   local checkMenus=P.CanHoldMenus and not P.tool and not P.searchField and not P.invitePicking
   if (poll or checkMenus) and P.pollAt>=.03 and C_GamePad and C_GamePad.GetActiveDeviceID and C_GamePad.GetDeviceMappedState then
    P.pollAt=0
-   local id=C_GamePad.GetActiveDeviceID()
-   if not id then return end
-   local ok,state=pcall(C_GamePad.GetDeviceMappedState,id)
-   if checkMenus and ok then updateMenu(P,state) end
-   local stick=poll and ok and state and state.sticks and state.sticks[wheel and 2 or 1]
-   if stick then routeStick(stick.x or 0,stick.y or 0,wheel) end
+   local state=P:ReadPadState(P:ActivePadID())
+   if checkMenus and state then updateMenu(P,state) end
+   if poll then
+    local stick=state and type(state.sticks)=='table' and state.sticks[wheel and 2 or 1]
+    if type(stick)=='table' then routeStick(stick.x,stick.y,wheel)
+    elseif wheel then routeStick(nil,nil,true) end
+   end
   end
  end)
  f:Hide()
@@ -1122,6 +1432,11 @@ function P:SwitchDraft(old,previous,consume)
  self.draftRoute=restore and current or nil
  self.db.draft=self.model.text
 end
+local audienceLabels={
+ SAY='Players nearby',YELL='Players in the surrounding area',PARTY='Your party',RAID='Your raid',
+ RAID_WARNING='Raid warning',INSTANCE_CHAT='Your instance group',GUILD='Guild members',
+ OFFICER='Guild officers',CHANNEL='Channel message',WHISPER='Private whisper',BN_WHISPER='Battle.net whisper',
+}
 function P:RefreshDestination()
  local command,destination=self:VoiceDestination()
  local route=routeKey(command)
@@ -1137,16 +1452,44 @@ function P:RefreshDestination()
   m.draftHome={key=route,label=destination,channel=self.voiceLastChannel or {chatType='SAY'}}
  end
  self.channel:SetText(destination or 'Unavailable channel')
- if self.destinationButton and self.channel.GetStringWidth then
-  local width=math.max(76,math.min(350,self.channel:GetStringWidth()+6))
+ if self.destinationButton then
+  local measured=self.channel.GetStringWidth and self.channel:GetStringWidth() or #(destination or 'Unavailable channel')*11
+  local width=math.max(66,math.min(350,measured+12))
   self.destinationButton:SetSize(width+17,34)
   self.destinationButton.line:SetSize(width+14,2)
+  local meter=self.draftMeter
+  local linked=self.bagLinks and command and not self:BagRouteBlocked()
+  if meter and self.destinationButton:IsShown() and channelAvailable(self) and width<=232 and (linked or not self.bagLinks)
+   and (linked or #m.text>0) and not m.text:match('^%s*/') then
+   local limit=linked and 255 or m.maxBytes or 220
+   local used=linked and self:LinkedBytes(command,m.text) or #m.text
+   local left=limit-used
+   local r,g,b=.42,.95,.84
+   if left<=0 then r,g,b=1,.58,.46
+   elseif left<=30 then r,g,b=1,.85,.44 end
+   meter:SetText(left<0 and (-left..' over limit') or left==0 and 'Limit reached' or not linked and left<=30 and (left..(left==1 and ' byte left' or ' bytes left')) or (used..' / '..limit..' bytes'))
+   meter:SetTextColor(r,g,b);meter:Show()
+   meter.fill:SetSize(math.max(1,math.floor(128*math.min(1,used/limit))),4)
+   meter.fill:SetColorTexture(r,g,b,1);meter.track:Show();meter.fill:Show()
+  elseif meter then meter:Hide();meter.track:Hide();meter.fill:Hide() end
  end
  local v=self.voiceLastChannel or {chatType='SAY'}
  local kind=v.chatType=='REPLY' and v.replyType or v.chatType
  local c=ChatTypeInfo and ChatTypeInfo[kind]
  if c and c.r and c.g and c.b then self.channel:SetTextColor(c.r,c.g,c.b)
  else self.channel:SetTextColor(unpack(channelColors[kind] or {1,.88,.55})) end
+ if self.audience and self.destinationButton:IsShown() and channelAvailable(self) and not self.bagLinks then
+  local colour=channelColors[kind] or {1,.84,.51}
+  local r,g,b=colour[1],colour[2],colour[3]
+  if kind=='SAY' then r,g,b=.53,.87,1 end
+  if not command then r,g,b=1,.60,.42 end
+  self.channelWash:SetColorTexture(r,g,b,.065);self.channelWash:Show()
+  self.channelBar:SetColorTexture(r,g,b,1);self.channelBar:Show()
+  if #m.text==0 and not self.physicalTyping and not self.topKey then
+   self.audience:SetText(command and (audienceLabels[kind] or 'Chat') or 'Choose a channel')
+   self.audience:SetTextColor(r,g,b);self.audience:Show()
+  else self.audience:Hide() end
+ end
 end
 function P:ConfirmDraftRoute()
  local command,label=self:VoiceDestination()
@@ -1179,8 +1522,66 @@ local keyTips={
  edit='Move, undo or correct text.',mailFriends='Choose a friend to fill To. You send the mail in WoW.',
  mailNames='Choose a recent character name for To.',ahWheel='Choose Market, Recipes, Sales or another auction tool.',
 }
+-- A full character name and realm can fit on separate lines. Keep the
+-- original identity for confirmation, even if one line must be shortened.
+local function nameCaption(line,key,width)
+ if not P.FitMiddle or not (line.GetUnboundedStringWidth or line.GetStringWidth or line.IsTruncated) then
+  return key.label
+ end
+ if key.captionWidth==width then return key.caption end
+ local name=key.name
+ line:SetText(name)
+ if P.TextTooWide(line,width) then
+  local first,realm=name:match('^([^ %-]+)([ %-].+)$')
+  if first then
+   P.FitMiddle(line,first,width)
+   local top=line:GetText()
+   P.FitMiddle(line,realm:gsub('^ ',''),width)
+   name=top..'\n'..line:GetText()
+  else P.FitMiddle(line,name,width);name=line:GetText() end
+ end
+ key.captionWidth=width;key.caption=name
+ return name
+end
+-- Send, Apply and Set To share a key. Their confirmation shortcut stays
+-- in the footer, where it can change or disappear with the active action.
+local function keyboardShortcut(p,b,key,mode,active,width)
+ local hint
+ if p:PadHints() and channelAvailable(p) and not p.physicalTyping and not p.bagLinks and not p.topKey then
+  local action=key.action
+  local sony=mode=='sony'
+  if action=='space' then hint=p:PadGlyph('PAD4',sony and 'Triangle' or mode and 'Y' or 'Triangle / Y')
+  elseif action=='shift' and not p.model.numbers then hint=sony and 'L2' or mode and 'LT' or 'L2 / LT'
+  elseif action=='symbols' then hint=sony and 'R2' or mode and 'RT' or 'R2 / RT' end
+ end
+ if hint then
+  if not b.shortcut then
+   b.shortcut=label(b,'',13);b.shortcut:SetPoint('CENTER',0,-9)
+   if b.shortcut.SetShadowOffset and b.shortcut.SetShadowColor then
+    b.shortcut:SetShadowOffset(1,-1);b.shortcut:SetShadowColor(0,0,0,1)
+   end
+  end
+  local space=math.min(112,width-12)
+  b.shortcut:SetSize(space,19)
+  b.text:ClearAllPoints();b.text:SetPoint('CENTER',0,9);b.text:SetSize(space,20)
+  if active and p.WarcraftTheme and not p:WarcraftTheme() and (not p.db.appearance or p.db.appearance.theme~='Modern') then b.shortcut:SetTextColor(.08,.09,.12)
+  elseif active then b.shortcut:SetTextColor(1,.97,.86)
+  else b.shortcut:SetTextColor(1,.89,.62) end
+  b.shortcut:SetText(hint);b.shortcut:Show()
+ elseif b.shortcut then
+  b.shortcut:Hide();b.text:ClearAllPoints();b.text:SetPoint('CENTER')
+ end
+end
 function P:Refresh()
+ if self.audience then self.audience:Hide();self.channelBar:Hide();self.channelWash:Hide() end
  if not self.frame then return end
+ if self.inboxBack then
+  if self.tool and (self.tool.items.inboxTitle or self.tool.items.planTitle) then
+   self:PaintKey(self.inboxBack,false,true);self.inboxBack:Show()
+  else self.inboxBack:Hide() end
+ end
+ if self.draftMeter then self.draftMeter:Hide();self.draftMeter.track:Hide();self.draftMeter.fill:Hide() end
+ self.hint:SetTextColor(1,.97,.86)
  if self.physicalTyping and not sameDraft(self,self.physicalTyping) then self:EndPhysicalTyping() end
  for _,edge in ipairs(self.draftBorder or {}) do edge:Hide() end
  if self.topKey=='cursor' and (not self.caret or self.caret.model~=self.model or self.caret.text~=self.model.text) then self.topKey=nil end
@@ -1189,11 +1590,21 @@ function P:Refresh()
  if self.destinationButton then
   local b=self.destinationButton
   if channelAvailable(self) and self.topKey~='cursor' then
-   b:Show()
+   b:Show();b.plate:Show()
    if b.over or self.topKey=='channels' then b.line:Show() else b.line:Hide() end
   else
-   b.over=nil;b:Hide()
+   b.over=nil;b:Hide();b.plate:Hide()
    if self.topKey=='channels' then self.topKey=nil end
+  end
+  if self.chatInbox then
+   if b:IsShown() and not self:PadHints() then
+    self.chatInbox:Show();self.chatWheelButton:Show()
+    self:PaintKey(self.chatWheelButton,false,true)
+    self:PaintKey(self.chatInbox,false,true)
+    self:RefreshInboxLabel()
+   else
+    self.chatInbox:Hide();self.chatWheelButton:Hide()
+   end
   end
  end
  if self.invitePicking and self.partyPicker then
@@ -1213,12 +1624,13 @@ function P:Refresh()
  end
  self.hint:SetText('D-pad  Move      '..first)
  local sony=controller=='sony'
+ local backHint=(sony and 'Circle' or 'B')..(backToChatWheel(self) and ' to wheel' or ' close')
  local confirm=sony and 'Options' or controller=='xbox' and 'Start' or 'Options / Start'
  local function shortcut(action) return '|cffffd36b'..confirm..'  '..action..'|r' end
  if search then
   self.hint2:SetText((sony and 'R1 words    L2 shift    R2 numbers    Circle cancel' or 'RB words    LT shift    RT numbers    B cancel')..'      '..shortcut('Apply'))
  else
-  self.hint2:SetText((sony and 'L1 channel    R1 words    L2 shift    R2 symbols    Circle close' or 'LB channel    RB words    LT shift    RT symbols    B close')..'      '..shortcut('Send'))
+  self.hint2:SetText((sony and 'L1 channel    R1 words    L2 shift    R2 symbols' or 'LB channel    RB words    LT shift    RT symbols')..'    '..backHint..'      '..shortcut('Send'))
  end
  if not search then self.db.draft=self:GetText() end
  if self.open and self.EditorInit and not self.model.numeric then self:EditorInit(self.model) end
@@ -1227,7 +1639,7 @@ function P:Refresh()
  local prompt=search and 'Type your search' or 'Type a message'
  if self.typeButton and canType(self) then
   if not self.physicalTyping then self.typeButton:Show() end
-  if not self:PadHints() then prompt=talk and 'Click here to type, use the keys below' or 'Click here to type or use the keys below' end
+  if not self:PadHints() then prompt='Click here to type' end
  elseif self.typeButton then self.typeButton:Hide() end
  self.preview:SetText(words=='' and (prompt..(talk and ' or hold '..talk..' to dictate.' or '.')) or self.model.editor and self.model:Preview() or words)
  if words=='' then self.preview:SetTextColor(.72,.82,.92) else self.preview:SetTextColor(1,.98,.90) end
@@ -1264,6 +1676,7 @@ function P:Refresh()
  self.model.auction=search and search.auction
  self.model.market=self.model.auction and search.market
  self.model.showMarket=self.model.auction and self.MarketAvailable and self:MarketAvailable()
+  and not (self.privateBuy and search.market)
  self.model.auctionChatHelp=self.model.auction and self:ManualAuctionInput()
  self.model.completion=nil;self.model.matchCount=0
  local filter=search and search.recipeEdit
@@ -1279,6 +1692,9 @@ function P:Refresh()
  elseif search and search.number and search.number.owner then
   self.hint2:SetText((sony and 'L1/R1 ±1     L2/R2 ±10     Circle cancel' or 'LB/RB ±1     LT/RT ±10     B cancel')..'      '..shortcut('Apply'))
  end
+ if search and search.label=='Bank search' then
+  self.keyboardHint:SetText('Edit > Bank items     •     '..(self:BankValue() or 'Type a name to filter your bank.'))
+ end
  self.model.mailRecipient=search and search.kind=='recipient'
  self.model.mailNext=nil
  if search and search.mailVisit and self.MailStep then
@@ -1290,6 +1706,16 @@ function P:Refresh()
  self.model.groupPicker=self.model.friendPicker and self.groupAtOpen
  self.model.tradePicker=self.model.friendPicker and not self.bagLinks and self.traderAtOpen
  self.model.contactAction=nil
+ self.model.whisperChoices=search and search.nameSearch and self:WhisperMatches(search,words)
+ self.model.whisperKey=nil
+ if self.model.friendPicker and not self.bagLinks and not self.auctionOpen and not self.inviteBattleNet and words=='' then
+  local who=self.targetAtOpen
+  local first=who and who.name:match('^[^ %-]+')
+  if who and first and (not self.voiceLastChannel or self.voiceLastChannel.target~=who.name) then
+   local label=#first<=14 and 'Whisper '..first or 'Whisper target'
+   self.model.whisperKey={label=label,action='whisperTarget',who=who}
+  else self.model.whisperKey={label='Whisper',action='whisperPeople'} end
+ end
  if self.model.friendPicker and not self.bagLinks and not self.auctionOpen and not self.model.leaderPicker and not self.model.tradePicker then
   if self.displayRoute and (self.displayRoute:match('^/w ') or self.displayRoute:match('^/bnw ')) then
    if self.IncomingLines and self:IncomingLines(self.displayRoute) then self.model.contactAction={label='Messages',action='readMessages'} end
@@ -1314,6 +1740,21 @@ function P:Refresh()
   table.insert(rows[1],1,{action='retryVoice',label='Retry voice'})
   rows[1][6]=nil
  end
+ local match=self.model.completion
+ local strip=match and self.auctionPick and not self.voiceCapture and not self.order and not self.voiceDraft
+  and (self.physicalTyping or #words<=46)
+ if strip then
+  self.typeButton:SetSize(736,70)
+  self.typeTip:Hide()
+  self.auctionPick.text:SetText(match)
+  self.auctionPick.action:SetText(self.physicalTyping and 'Tab  •  Use name' or self:PadHints() and 'Suggestion' or 'Use name')
+  self.auctionPick:Show()
+ elseif self.auctionPick then
+  self.auctionPick.press=nil
+  self.auctionPick:Hide()
+  self.typeButton:SetSize(736,100)
+  self.typeTip:Show()
+ end
  if filter and not self.tool then
   self.channel:SetText(filter.group.name..'  /  Recipes')
   self.hint2:SetText((sony and 'Circle  Cancel' or 'B  Cancel')..'       '..shortcut('Filter'))
@@ -1326,31 +1767,45 @@ function P:Refresh()
   local nextStep=search.market and 'Search shows prices here.' or 'Apply fills the box. Then choose Search in WoW.'
   if words=='' then
    if search.market then
-    local prompt=talk and 'Type an item or hold '..talk..' to dictate.' or 'Type an item or recipe name.'
+    local prompt=not self:PadHints() and self.typeButton:IsShown() and 'Click here to type an item name.'
+     or talk and 'Type an item or hold '..talk..' to dictate.' or 'Type an item or recipe name.'
     self.preview:SetText(prompt..'\n'..(self:PadHints() and (sony and 'X' or 'A')..' on Auction wheel opens Recipes, Sales and more.' or 'Click Auction wheel for Recipes, Sales, Recent and Bags.'))
    else self.preview:SetText(tip and ('|cffffd46a'..key.label..'|r\n'..tip) or (talk and 'Type an item or hold '..talk..' to dictate.' or 'Type an item or recipe name.')) end
   end
-  local match=self.model.completion
   local caption=match and (#match<=42 and match or 'Choose an item name')
   self.keyboardHint:SetText(key and key.action=='findRecipes' and 'Find this text in your professions. No auction search.'
    or key and key.action=='ahMarket' and (search.market and "Keep your text. Choose Apply next to fill WoW's search box." or 'Keep your text. Choose Search in Market to see prices.')
-   or caption and self:PadHints() and ((sony and 'Hold Triangle' or 'Hold Y')..'  Matches     /     '..caption)
+   or caption and self:PadHints() and ((sony and 'Hold Triangle' or 'Hold Y')..'  Matches     /     '..(strip and 'Tap for space' or caption))
+   or caption and (strip and (self.model.matchCount>1 and 'Click the suggestion or choose Matches for more names.' or 'Click the suggestion to fill the name.') or 'Closest match    '..caption)
    or (words~='' and tip) or nextStep)
  end
- if search and search.kind=='recipient' then
+ if search and search.nameSearch then
+  self.channel:SetText('Whisper  /  Find player')
+  if words=='' then self.preview:SetText(self:PadHints() and 'Choose a player below or type a name.' or 'Click here to type a name or choose a player below.') end
+  local selected=self.model.row==1 and rows[1][self.model.col]
+  self.hint2:SetText((sony and 'R1  Names     Circle  Back' or 'RB  Names     B  Back')..'     '..shortcut('Check name'))
+  local match=selected or self.model.whisperChoices[1]
+  -- Check name and Realm share the suggestion row with real players.
+  if match and match.name then
+   self.keyboardHint:SetText((match.similar and 'Similar name    ' or selected and '' or 'Closest match    ')..match.name)
+  elseif selected and selected.separator then
+   self.keyboardHint:SetText('Add a hyphen between the character and realm, as in Name-Realm.')
+  elseif words:sub(-1)=='-' then self.keyboardHint:SetText('Type the realm after the hyphen, then choose Check.')
+  else self.keyboardHint:SetText('Enter their full name and choose Check.') end
+ elseif search and search.kind=='recipient' then
   rows[5][5].label='Set To'
   if words=='' then self.preview:SetText('Choose Friends or type a character name.'..(talk and ' Hold '..talk..' to dictate.' or '')) end
   self.hint2:SetText((sony and 'R1 Friends     L2 shift     Circle cancel' or 'RB Friends     LT shift     B cancel')..'      '..shortcut('Set To'))
-  self.keyboardHint:SetText(self.model.mailNext and 'Next fills To and opens the subject. Set To fills only the address.' or 'Names includes recent whispers. Review and send in WoW.')
+  self.keyboardHint:SetText(self.model.mailNext and 'Edit > Recent & favourites     •     Next fills To and opens the subject.' or 'Edit > Recent & favourites     •     Check the name before Set To.')
  elseif search and search.mailVisit and not search.number then
   self.channel:SetText(search.box==SendMailSubjectEditBox and 'Mail  /  Subject' or 'Mail  /  Body')
   self.hint2:SetText((sony and 'Circle cancel' or 'B cancel')..'      '..shortcut('Apply'))
   local address=type(search.context)=='string' and search.context:match('^%d+/(.+)$')
-  local nextStep=self.model.mailNext and 'Next opens Body. Apply fills just the subject.' or 'Apply fills Body. Send in WoW.'
+  local nextStep=self.model.mailNext and 'Edit > Mail templates    Next opens Body.' or 'Edit > Mail templates    Send in WoW.'
   if not self.model.mailNext and self.outgoingItems and self.outgoingItems>0 then
    nextStep=self.outgoingItems..' attached. Review in WoW before sending.'
   end
-  if address and not address:find('[%c|]') and #address<=40 then
+  if P.PlayerText(address,40) then
    self.keyboardHint:SetText('To  '..address..'     /     '..nextStep)
   else self.keyboardHint:SetText(nextStep) end
  elseif search and search.kind=='auctionFilter' then
@@ -1365,24 +1820,25 @@ function P:Refresh()
   local hint=talk and ('Hold '..talk..' to dictate.') or 'Close keeps your draft.'
   if self:CanPunctuate() then hint=hint..'     Hold '..self:PadGlyph('PAD4',sony and 'Triangle' or 'Y')..' for punctuation.' end
   if undo then
-   hint=shoulder..(undo.corrected and '   Undo fix' or '   Undo voice')
-   if undo.nameFix and self:CanFixWords() then hint='Fix name    '..undo.nameFix.name..'?'
+   hint=(self:PadHints() and shoulder..'   ' or 'Click ')..(undo.corrected and 'Undo fix' or 'Undo voice')
+   if undo.nameFix and self:CanFixWords() then
+    local fix=undo.nameFix
+    local heard=words:sub(fix.first+1,fix.last)
+    hint=(self:PadHints() and 'Fix name    ' or 'Click Fix name    ')..(#heard<=24 and (heard..'  >  ') or '')..fix.name
    elseif self.CanFixWords and self:CanFixWords() then hint=hint..' or Fix word' end
   end
   if self.model.rememberPair and self.model.rememberPair==self.model.pair then
    hint='Choose Remember? to save this correction.'
   end
-  self.keyboardHint:SetText(hint..'     '..#words..' / 220 bytes')
+  self.keyboardHint:SetText(hint..(self.draftMeter and self.draftMeter:IsShown() and '' or '     '..#words..' / 220 bytes'))
   if self.WarcraftTheme and self:WarcraftTheme() then self.keyboardHint:SetTextColor(1,.82,.43) else self.keyboardHint:SetTextColor(.47,.94,.86) end
  else self.keyboardHint:SetTextColor(.85,.80,.69) end
  if not search and self.bagLinks then
-  local labels={}
-  for _,v in ipairs(self.bagLinks) do labels[#labels+1]=v.label end
   local preview=words=='' and '' or (self.model.editor and self.model:Preview() or words)..' '
-  self.preview:SetText(preview..table.concat(labels,' '))
+  local labels=self:LinkedLabels()
+  self.preview:SetText(preview..labels)
   self.preview:SetTextColor(1,.96,.83)
-  self.keyboardHint:SetText(self:BagRouteBlocked() and 'Choose a WoW channel or character whisper to send item links. Battle.net is selected.'
-   or 'Items to remove a link. Closing drops links and keeps your text.')
+  if self.physicalTyping then self.typeTip:SetText(self:LinkedLabels(true)) end
  elseif not search and words=='' and self.displayRoute and self.displayRoute:sub(1,3)=='/w ' then
   self.keyboardHint:SetText((self.currentRouteLabel or 'Whisper')..'    /    Only this person will receive your message.')
  elseif self.model.leaderPicker and words=='' and self.displayRoute:sub(1,3)~='/w ' then
@@ -1399,19 +1855,26 @@ function P:Refresh()
   if key then
    local center,width=self.model:KeyGeometry(r,c)
    b:SetSize(width,49);b:ClearAllPoints();b:SetPoint('TOPLEFT',center-width/2,-172-(r-1)*54)
-   b.text:SetSize(width-6,46)
-   b.text:SetText(key.label)
+   if key.action=='whisperMatch' and key.name then
+    b.text:SetSize(width-16,42)
+    b.text:SetText(nameCaption(b.text,key,width-16))
+   else
+    b.text:SetSize(width-6,46)
+    b.text:SetText(key.label)
+   end
+   b.pcQuick=r==1 and (key.action=='friends' or key.action=='mailFriends' or key.action=='bnetFriends' or key.action=='items')
    local focus=not self.topKey and not self.tool and self.model.row==r and self.model.col==c
    if focus and not b.keyMark then
     b.keyMark=b:CreateTexture(nil,'OVERLAY')
-    b.keyMark:SetSize(32,4);b.keyMark:SetPoint('BOTTOM',0,5);b.keyMark:SetColorTexture(1,.86,.38,1)
+    b.keyMark:SetSize(32,3);b.keyMark:SetPoint('BOTTOM',0,2);b.keyMark:SetColorTexture(1,.86,.38,1)
    end
    if b.keyMark then if focus then b.keyMark:Show() else b.keyMark:Hide() end end
-   if self.PaintKey then self:PaintKey(b,not self.topKey and self.model.row==r and self.model.col==c,key.action=='send' or key.action=='apply' or key.action=='ahMarket' and not self.model.market or key.action=='undoVoice' or key.action=='friends' or key.action=='mailFriends' or key.action=='bnetFriends' or key.action=='items' and self.WarcraftTheme and self:WarcraftTheme())
-   elseif not self.topKey and self.model.row==r and self.model.col==c then b.fill:SetColorTexture(1,.76,.23,1);b.text:SetTextColor(.12,.06,.01)
+   if self.PaintKey then self:PaintKey(b,focus,key.action=='send' or key.action=='apply' or key.action=='ahMarket' and not self.model.market or key.action=='undoVoice' or key.action=='friends' or key.action=='mailFriends' or key.action=='bnetFriends' or key.action=='items' and self.WarcraftTheme and (self:WarcraftTheme() or self.db.appearance and self.db.appearance.theme=='Modern'))
+   elseif focus then b.fill:SetColorTexture(1,.76,.23,1);b.text:SetTextColor(.12,.06,.01)
    elseif key.action=='send' or key.action=='apply' or key.action=='undoVoice' then
     b.fill:SetColorTexture(.035,.31,.30,1);b.text:SetTextColor(.88,1,.98)
    else b.fill:SetColorTexture(.115,.165,.235,1);b.text:SetTextColor(.96,.94,.86) end
+   if r==5 then keyboardShortcut(self,b,key,controller,focus,width) end
    b:Show()
   else b:Hide() end
  end end
@@ -1442,7 +1905,7 @@ function P:Refresh()
   local l,r=sony and 'L1' or 'LB',sony and 'R1' or 'RB'
   local wheel,menus=self:CanHoldMenus(left),self:CanHoldMenus(right)
   if wheel or menus then
-   self.hint:SetText('D-pad  Move      '..first..(sony and '    Circle close' or '    B close'))
+   self.hint:SetText('D-pad  Move      '..first..'    '..backHint)
    local layout=self.model.numbers and (sony and 'R2 letters' or 'RT letters') or (sony and 'L2 shift    R2 symbols' or 'LT shift    RT symbols')
    self.hint2:SetText((wheel and 'Hold '..l..'  Channels' or l..'  Channel')..'    '..(menus and 'Hold '..r..'  Shortcuts' or r..'  Words')..
     '    '..layout..'      '..shortcut('Send'))
@@ -1465,10 +1928,15 @@ function P:Refresh()
     self.keyboardHint:SetText('Confirm a whisper to '..self.chatNameAtOpen..'.')
    elseif key and key.action=='tradeTell' and self.traderAtOpen then
     self.keyboardHint:SetText(self:LastTrader()==self.traderAtOpen and ('Whisper '..self.traderAtOpen.name..' about your last trade.') or 'Last trade expired. Choose Whisper to find a player.')
+   elseif key and key.action=='whisperTarget' then
+    self.keyboardHint:SetText('Start a private message to '..key.who.name..'.')
+   elseif key and key.action=='whisperPeople' then
+    self.keyboardHint:SetText('Find a player by name or choose someone who spoke recently.')
    elseif key and key.action=='targetMenu' and self.targetAtOpen then
     self.keyboardHint:SetText('Whisper '..self.targetAtOpen.name..', invite them or link an item.')
    elseif key and key.action=='addonWheel' then
-    self.keyboardHint:SetText('Open an addon. Aim the right stick and release to choose.')
+    self.keyboardHint:SetText(self:WheelReleaseEnabled() and 'Open an addon. Aim the right stick and release to choose.'
+     or 'Open an addon. Aim the right stick and press Cross / A.')
    elseif key and key.action=='addonNav' then
     self.keyboardHint:SetText('Use the D-pad to move. Circle / B goes back or closes supported windows.')
    elseif key and key.action=='readMessages' then
@@ -1484,16 +1952,21 @@ function P:Refresh()
    end
   end
   if retry and not self.topKey and not self.menuHold and not self.triggerHint then
-   local enough=self.model:Accepts(words..(words:match('%S$') and not retry.body:match('^[.,!?;:]') and ' ' or '')..retry.body)
-   self.keyboardHint:SetText(enough and 'Retry voice adds the missed words to this draft. Nothing is sent.' or 'Shorten your draft, then choose Retry voice.')
+   self.keyboardHint:SetText(self:RetryVoiceHint(retry.body))
   end
   if not self.tool then self:DrawTopFocus() end
   if not self.tool and not self:PadHints() and not self.topKey then
    if self.model.fix then
     self.hint2:SetText('Click a suggestion or use the on-screen keys.')
+    self.keyboardHint:SetText('Check the highlighted word before replacing it.')
+   elseif search and search.nameSearch then
+    self.hint:SetText('Click a name or type a full character name and choose Check.')
+    self.hint2:SetText('Back returns to the player list. Your message draft stays separate.')
    elseif self.model.auction and not filter then
-    self.hint:SetText(self.model.showMarket and 'Click the on-screen keys to edit. Switching views keeps your text.' or 'Click the on-screen keys to edit your search.')
-    self.hint2:SetText(search.market and 'Click Search to see prices, or WoW search to switch views.' or
+    self.hint:SetText(self.physicalTyping and 'Type an item name. Enter to review. Esc to close.'
+     or self.typeButton:IsShown() and 'Click the search text to type or use the on-screen keys.'
+     or 'Click the on-screen keys to edit your search.')
+    self.hint2:SetText(search.market and (self.privateBuy and 'Click Search for prices. Click the WoW window to return to it.' or 'Click Search to see prices, or WoW search to switch views.') or
      (self.model.showMarket and 'Click Apply to fill the Buy search box, or Market to compare prices here.' or 'Click Apply to fill the search box.'))
    elseif search then
     self.hint:SetText('Click the on-screen keys to edit the field.')
@@ -1501,25 +1974,44 @@ function P:Refresh()
    elseif self.inviteReady then
     self.hint:SetText('Check the player name before clicking Send.')
     self.hint2:SetText('Click Close to leave without inviting.')
+   elseif rows[1][self.model.col] and self.model.row==1 and rows[1][self.model.col].action=='fixName' then
+    self.hint2:SetText('Click Undo fix to revert a correction.')
    else
     self.hint:SetText(self.physicalTyping and 'Type or paste one line. Press Enter to review it.' or
-     self.typeButton:IsShown() and 'Click the message to type. Click the channel above to change who receives it.' or 'Click the on-screen keys to edit your message.')
+     self.typeButton:IsShown() and 'Click the message to type. Click the channel to switch.' or 'Click the on-screen keys to edit your message.')
     self.hint2:SetText('Click Send when ready. Esc or Close keeps your draft.')
     if not self.bagLinks and not retry and not self.model.voiceUndo and not (self.model.contactAction and self.model.contactAction.action=='fromChat') then
      local private=self.displayRoute and (self.displayRoute:match('^/w ') or self.displayRoute:match('^/bnw '))
      self.keyboardHint:SetText(private and 'Whisper ready. Check the name above before sending.' or
-      (talk and not self.physicalTyping and 'Hold '..talk..' to dictate.     ' or '')..#words..' / 220 bytes')
+      (talk and not self.physicalTyping and 'Hold '..talk..' to dictate.     ' or '')..
+      (self.draftMeter and self.draftMeter:IsShown() and '' or #words..' / 220 bytes'))
     end
    end
+  end
+  if not self.tool and not self.topKey and not self.triggerHint and not self.menuHold and words=='' and not self.physicalTyping
+   and rows[1][1].action=='whisperTarget' and not self.model.voiceUndo then
+   local how=self:PadHints() and (sony and 'R1 then Cross' or 'RB then A') or 'Click the Whisper key'
+   self.keyboardHint:SetText(how..'   /   Whisper '..rows[1][1].who.name)
+  end
+  if not search and not self.tool and not self.topKey and not self.invitePicking and not self.inviteReady
+   and not self.inviteBattleNet and not self.physicalTyping and talk then
+   if words:match('^%s*/') then self.keyboardHint:SetText(self:CommandDraftHint())
+   elseif words~='' and self:PrivateDraftConflict() then self.keyboardHint:SetText(self:PrivateDraftHint()) end
   end
   local target=not self.topKey and not self.tool and not search and not self.model.fix and self.model.row==5 and self.model.col==5 and not self.invitePicking and self.sendButton:GetName() or self.buttons.PAD1:GetName()
   if self.open and not (search and search.auction) then bindCross(self,target) end
  end
+ if self.bagLinks and not search and not self.tool and not self.topKey and not self.model.fix and not self.triggerHint and not self.menuHold then
+  self.keyboardHint:SetText(self:LinkedHint(words))
+ end
 end
-function P:Open(searchBox,fromToggle,headingMark)
+function P:Open(searchBox,fromToggle,headingMark,handoff,skipHighlight)
  if self.NativeMenuOpen and self:NativeMenuOpen() then return end
+ if self.ControllerInputStable and not self:ControllerInputStable() then return end
+ if self:LeaveBagSearchAlone(GetCurrentKeyBoardFocus()) then return end
  if self.bankOpen and self.EndBankAssist then self:EndBankAssist() end
  if self:TradeActive() then
+  if fromToggle and self.OpenTradeCoins and self:OpenTradeCoins(true) then return end
   if self.ReviewTrade and self:ReviewTrade() then return end
   self:VoiceChannelNotice('Enter gold in WoW. After trading, use the chat wheel to Whisper.');return
  end
@@ -1540,14 +2032,16 @@ function P:Open(searchBox,fromToggle,headingMark)
  local focus=GetCurrentKeyBoardFocus()
  if self.ExplainStack and self:ExplainStack() then return end
  if self.StudioModal and self:StudioModal() then return end
- if self.AdjustingNumber then
+ if handoff and (focus or self.recentTell~=handoff.record or self:RecentTell(6)~=handoff.name or not self.pendingNativeWhisper) then return end
+ if self.AdjustingNumber and not handoff then
   local adjusting,stale=self:AdjustingNumber()
   self:EndNumberAdjust()
   if stale then return end
   searchBox=searchBox or adjusting
  end
  local tell
- if focus and self:NativeChatOwnsFocus(focus) then self:ExplainNativeChat(focus);return end
+ if focus and self:NativeChatOwnsFocus(focus) then self:ExplainNativeChat(focus,fromToggle and not searchBox);return end
+ self.tellHandoff=nil
  if fromToggle and not searchBox and focus and self:IsWhisperEditor(focus) then
   local ok,selected=pcall(self.ReadWhisperEditor,self,focus)
   if not ok or not selected or not selected.command then
@@ -1574,13 +2068,19 @@ function P:Open(searchBox,fromToggle,headingMark)
   if trade~=self.tradeGeneration or visit~=self.auctionVisit then return end
   if not released or GetCurrentKeyBoardFocus() or self.tvActionFailed or self.open or self.auctionOpen
    or self:TradeActive() or InCombatLockdown() or self:StudioModal() then return end
+  if selected.kind=='BN_WHISPER' then
+   local checked,same=pcall(self.SameBNetEditor,self,focus,selected)
+   if not checked or not same then
+    self:VoiceChannelNotice('Whisper changed. Choose the recipient again. Nothing sent.','whisper');return
+   end
+  end
   tell=selected;focus=nil;self.nativeTellPrefix=nil;self.recentTell=nil
  end
- if not tell and not searchBox and not focus and self.HighlightedField then searchBox=self:HighlightedField() end
+ if not skipHighlight and not handoff and not tell and not searchBox and not focus and self.HighlightedField then searchBox=self:HighlightedField() end
  if fromToggle and self.bankOpen and not tell and not focus and not searchBox and self.BankBox then
   searchBox=self:BankBox()
  end
- if fromToggle and not focus and not searchBox and self.AuctionShortcut then searchBox,headingMark=self:AuctionShortcut() end
+ if not handoff and fromToggle and not focus and not searchBox and self.AuctionShortcut then searchBox,headingMark=self:AuctionShortcut() end
  local box,label,number,kind
  if searchBox or focus then box,label,number,kind=self:FindKeyboardField(searchBox or focus) end
  if (focus and focus~=box) or (searchBox and box~=searchBox) then self:Print('Finish the current text box first.');return end
@@ -1618,7 +2118,10 @@ function P:Open(searchBox,fromToggle,headingMark)
   -- The native SearchBox also stays visible on an item detail page.
   -- Leave its focus alone when the player opens the private editor.
   local keepFocus=quantityFocused or focus==box and (house~=nil or kind=='auctionFilter' or number and number.session) and fromToggle
-  if focus==box and not keepFocus then box:ClearFocus() end
+  if focus==box and not keepFocus then
+   if GetCurrentKeyBoardFocus()~=box or self:LeaveBagSearchAlone(box) or self:NativeAuctionEditor(box) then return end
+   box:ClearFocus()
+  end
   if self.open or session~=self.auctionVisit or self:AuctionReturning() or mailVisit and mailVisit~=(self.mailSession or 0) then return end
   if self.tvActionFailed or InCombatLockdown() or self:StudioModal() then return end
   local current=GetCurrentKeyBoardFocus()
@@ -1635,6 +2138,7 @@ function P:Open(searchBox,fromToggle,headingMark)
   if contaminated and self.TraceAuctionField then self:TraceAuctionField('helper-marker') end
   if not number and self.AuctionBrowseBox and box==self:AuctionBrowseBox() then
    self.searchField.auction=true
+   if self.privateBuy and not headingMark and self:MarketAvailable() then self.searchField.market=true end
    if self.TraceAuctionField then self:TraceAuctionField('search-editor') end
    self.model.row=1;self.model.col=1
   end
@@ -1647,7 +2151,7 @@ function P:Open(searchBox,fromToggle,headingMark)
   self.model.maxLetters=letters>0 and letters or nil
  end
  if self.auctionOpen then self.auctionEditorUsed=true end
- local offer=fromToggle and not tell and not box and not focus and not self.auctionOpen and not self.inviteReady
+ local offer=handoff and handoff.name or fromToggle and not tell and not box and not focus and not self.auctionOpen and not self.inviteReady
   and not self.inviteBattleNet and not self.bagLinks and not self:GetText():match('^%s*/') and self:TakeTellChoice()
  self.chatNameAtOpen=fromToggle and not tell and not box and not focus and not offer and not self.auctionOpen
   and self:GetText()=='' and self:RecentTell(60) or nil
@@ -1669,12 +2173,12 @@ function P:Open(searchBox,fromToggle,headingMark)
  self:BuildUI();self.open=true;self.model.stickBlocked=true;self.model.stickDir=nil;self.leftEventAt=nil;self.rightEventAt=nil;self.rightHeld=false
  if self.PlaceKeyboard then self:PlaceKeyboard() end
  self.frame:Show()
- local state
- if C_GamePad and C_GamePad.GetActiveDeviceID and C_GamePad.GetDeviceMappedState then
-  local ok,value=pcall(C_GamePad.GetDeviceMappedState,C_GamePad.GetActiveDeviceID());if ok then state=value end
+ self:ArrangeNotices()
+ local state=self:ReadPadState(self:ActivePadID())
+ local stick=state and type(state.sticks)=='table' and state.sticks[2]
+ if type(stick)=='table' and type(stick.x)=='number' and type(stick.y)=='number' then
+  self.rightHeld=stick.x^2+stick.y^2>.12
  end
- local stick=state and state.sticks and state.sticks[2]
- if stick then self.rightHeld=(stick.x or 0)^2+(stick.y or 0)^2>.12 end
  local openingField=self.searchField
  self:BeginBrowseInput()
  if not self.open or self.searchField~=openingField then return end
@@ -1708,10 +2212,11 @@ function P:Open(searchBox,fromToggle,headingMark)
   SetOverrideBindingClick(self.keyboardOwner,true,'ESCAPE',self.closeButton:GetName(),'LeftButton')
   local confirm=box and self.applySearchButton or self.sendButton
   SetOverrideBindingClick(self.keyboardOwner,true,'PADFORWARD',confirm:GetName(),'LeftButton')
+  if not box then self:ChatVoiceInputChanged() end
  end
  self:Refresh()
  if tell then
-  if not self:ChooseRoute(tell.kind,tell.target) or self:VoiceDestination()~=tell.command
+  if not self:ChooseRoute(tell.kind,tell.target,nil,nil,tell.generation) or self:VoiceDestination()~=tell.command
    or tell.text~='' and self:GetText()~='' and self:GetText()~=tell.text then
    self:Close();self:VoiceChannelNotice('Whisper changed. Choose the recipient again. Nothing sent.');return
   end
@@ -1720,6 +2225,7 @@ function P:Open(searchBox,fromToggle,headingMark)
   return
  end
  if offer then
+  if handoff then handoff.record.offered=true end
   self.openedTell=true;self.searchToggleUntil=GetTime()+.2
   self:ConfirmChatRecipient(offer)
   return
@@ -1732,7 +2238,7 @@ function P:Open(searchBox,fromToggle,headingMark)
    and saved.box==field.box and saved.page==field.pageMode and saved.original==field.original
    and GetTime()<=saved.deadline and self:SearchFieldReady() and self.model:Accepts(saved.text)
    and (not saved.market or self:MarketAvailable()) then
-   if saved.market then self:ToggleMarket() end
+   if saved.market and not field.market then self:ToggleMarket() end
    if self.searchField==field and (not not field.market)==saved.market then
     self:SetText(saved.text)
     self:VoiceChannelNotice('Search restored. Review it before continuing.')
@@ -1778,12 +2284,47 @@ function P:ReleaseKeyboardInput(rechecking)
  if ownedBindings then
   self.cleanupPending=true
   if not InCombatLockdown() and pcall(ClearOverrideBindings,self.keyboardOwner) then self.cleanupPending=nil end
+  self:ChatVoiceInputChanged()
  end
  if not rechecking and not self.auctionOpen and (ownedBindings or self.cleanupPending) then
   self.checkCrossAt=GetTime()+.55;self.crossFollowup=true
  end
 end
-function P:Close()
+-- Only an intentional panel exit can navigate. Combat, invalidated fields,
+-- native handoffs and completed actions must always use the hard close below.
+function P:ExitPanel()
+ local t,f=self.tool,self.searchField
+ if self.open and not (t and t.wheel or self.order or self.voiceCapture or self.voiceDraft
+  or self.controllerHandoff or self.tvActionFailed or self.uxModal or InCombatLockdown() or self:StudioModal()) then
+  if f and f.auction and self.browseKeys and not f.fromHeading and not f.recipeEdit
+   and not (t and (t.order or t.auction=='ahClear')) then
+   self:EndPhysicalTyping()
+   if self.open and self.searchField==f and self.tool==t and self:SearchFieldReady() then
+    if self.recipePanel and GetCurrentKeyBoardFocus()==self.recipePanel.recipeInput then
+     self.recipePanel.recipeInput:ClearFocus()
+    end
+    if self.open and self.searchField==f and self.tool==t and self:SearchFieldReady() then
+     self:BackToAuctionWheel(true,true)
+     if self.tool and self.tool.auctionWheel then return end
+    end
+   end
+  elseif not f and not self.bankOpen and not self.auctionOpen and not self.invitePicking
+   and not self.model.numeric and not self.model.fix and not self.bagLinks
+   and (self.chatWheelHome or t and (t.items.planTitle or t.items.inboxTitle)) then
+   self:EndPhysicalTyping()
+   if self.open and self.tool==t and not self.searchField and not GetCurrentKeyBoardFocus() then
+    self:Wheel(function() self:Close() end)
+    if self.tool and self.tool.wheel then return end
+   end
+  end
+ end
+ self:Close()
+end
+function P:Close(keepAuctionDraft)
+ self.choicePress=nil
+ self.wheelHold=nil
+ self.chatWheelHome=nil
+ self.yieldAuctionField=nil
  -- Release input before any editor, quote or recipe rendering cleanup can fail.
  self:ReleaseKeyboardInput()
  if self.recipeCue then self.recipeCue:Hide() end
@@ -1799,7 +2340,7 @@ function P:Close()
  local f=self.searchField
  if self.open and f and f.auction and f.auctionVisit and f.auctionVisit==self.auctionVisit
   and not f.recipeEdit and not f.cancelled and not f.number and not self.tool and not self.order and not self.tvActionFailed
-  and self:StudioModal() then
+  and (keepAuctionDraft==true or self:StudioModal()) then
   local text=self:GetText()
   if text~=f.original and text:match('%S') and not self.InvalidDraft(text) and not self:HasVoiceRecord(text) then
    self.interruptedSearch={text=text,visit=f.auctionVisit,box=f.box,page=f.pageMode,
@@ -1824,6 +2365,7 @@ function P:Close()
  self.open=false;self.slotPress=nil;if self.tool then self:CloseTools() end;self.repeatAction=nil;self.invitePicking=nil;self.inviteBattleNet=nil
  if self.searchField then self.model=self.searchField.chatModel;self.searchField=nil end
  if self.frame then self.frame:Hide() end
+ self:ArrangeNotices()
  if not InCombatLockdown() then
   self.crossTarget=nil
   if self.sendButton:IsShown() then self.sendButton:Hide();self.sendButton:ClearAllPoints() end
@@ -1845,13 +2387,18 @@ function P:AuctionChat()
  self:Close();self:Open()
  if held and self.open then self.buttons.PAD1.pressed=true end
 end
-function P:Act(action)
+function P:Act(action,source)
+ if source~='repeat' then self:StopRepeat() end
+ self.wheelHold=nil
  if not self.open or InCombatLockdown() then return end
  self:EndPhysicalTyping()
  if self.recipePanel and GetCurrentKeyBoardFocus()==self.recipePanel.recipeInput then
   self.recipePanel.recipeInput:ClearFocus()
  end
- if self.StudioModal and self:StudioModal() or self.searchField and not self:SearchFieldReady() then self:Close();return end
+ if self.StudioModal and self:StudioModal() or self.searchField and not self:SearchFieldReady() then
+  if action=='close' or not self:WaitForAuctionFocus() then self:Close() end
+  return
+ end
  if self.tool and self.tool.auction=='ahClear' then
   if action=='close' or action=='select' then self:ToolAction(action)
   elseif action=='up' or action=='down' then
@@ -1860,11 +2407,17 @@ function P:Act(action)
   return
  end
  if self.tool and self.tool.order then
+  if self.order and self.order.state=='quantity' then
+   local step=({left=-1,right=1,shift=-10,symbols=10,space='max'})[action]
+   if step then self:AdjustOrderQuantity(step);return end
+  end
   if action=='close' then self:OrderBack()
   elseif action=='suggest' then self:ReturnToMaterials()
   elseif action=='up' or action=='down' then
    self.tool.index=action=='up' and 1 or #self.tool.items
-   self.tool.armBuy=self.tool.index==2 and self.browseKeys and self.browseKeys.PADDDOWN~=nil
+   -- Only a fresh Down on this quote can arm the following confirmation.
+   -- Never infer consent from a held button, a stick move or an older row.
+   self.tool.armBuy=self.tool.index==2 and source=='PADDDOWN' and self.browseKeys and self.browseKeys.PADDDOWN and {} or nil
    self:DrawTools()
   end
   return
@@ -1944,6 +2497,9 @@ function P:Act(action)
     return
    elseif picked=='addonWheel' then self:AddonWheel();return
    elseif picked=='addonNav' then self:StartAddonNavigation('Navigate');return
+   elseif picked=='whisperTarget' then self:WhisperTarget(self.model.rows[1][self.model.col].who);return
+   elseif picked=='whisperPeople' then self:Recipients('Whisper');return
+   elseif picked=='whisperMatch' then self:ReviewWhisperName(self.model.rows[1][self.model.col].name);return
    elseif picked=='targetMenu' then self:TargetActions();return
    elseif picked=='readMessages' then self:ReadWhispers();return
    elseif picked=='groupChat' then self:GroupChat();return
@@ -1966,7 +2522,8 @@ function P:Act(action)
     self:SetText('')
    elseif picked=='options' then self:ShowOptions(true);return
    elseif picked=='close' then
-    if self.model.recipeFilter then self:FinishRecipeFilter(false) else self:Close() end
+    if self.model.whisperChoices then self:ExitWhisperSearch(self.searchField)
+    elseif self.model.recipeFilter then self:FinishRecipeFilter(false) else self:ExitPanel() end
     return
    end
   elseif action=='space' then self.model:Insert(' ')
@@ -1988,7 +2545,11 @@ function P:Act(action)
    self:CycleVoiceChannel(true)
    self:SwitchDraft(old,previous)
   elseif action=='close' then
-   if self.model.recipeFilter then self:FinishRecipeFilter(false) else self:Close() end
+   if self.model.whisperChoices then self:ExitWhisperSearch(self.searchField)
+   elseif self.model.recipeFilter then self:FinishRecipeFilter(false)
+   elseif self.searchField and self.searchField.wheelHome then self:ExitPanel()
+   elseif backToChatWheel(self) then self:Wheel(function() self:Close() end)
+   else self:Close() end
    return
   end
  end
@@ -2004,8 +2565,8 @@ function P:BuildMacroText()
 end
 -- A chat hook reports every addon's messages. Only a matching dispatch
 -- between this button's PreClick and PostClick can retire this draft.
-local function armKeyboard(p)
- local macro=p.open and p:BuildMacroText()
+local function armKeyboard(p,checked)
+ local macro=p.open and (checked or p:BuildMacroText())
  if not macro then return end
  if not p.inviteReady and not p.inviteBattleNet then
   local route=p:VoiceDestination()
@@ -2041,13 +2602,19 @@ function P:PrepareSend()
  -- selects the highlighted control. Disarm even a previously prepared send.
  if self.topKey or self.invitePicking then return end
  if self.tool then return end
+ if self.pendingNativeWhisper and not self.searchField and not self.inviteReady and not self.inviteBattleNet then
+  self:VoiceChannelNotice('Choose the whisper recipient or select a channel before sending.');return
+ end
  local draft=self:GetText()
  if self:HasVoiceRecord(draft) then
   self:VoiceChannelNotice('Voice status text detected. Clear it before sending.');return
  end
  if self.bagLinks then
-  if not self.open or self.searchField or self.inviteReady or not self:ConfirmDraftRoute() then return end
-  armKeyboard(self)
+  if not self.open or self.searchField or self.inviteReady or self.inviteBattleNet then return end
+  local macro=self:BuildMacroText()
+  if not macro then self.routeConfirm=nil;return end
+  if not self:ConfirmDraftRoute() then return end
+  armKeyboard(self,macro)
   return
  end
  if self.open and not self.searchField and not self.invitePicking and draft:match('^%s*/') then
@@ -2086,7 +2653,6 @@ local mint={.44,.94,.75}
 local skins={
  Warcraft={{.062,.052,.046},{.18,.17,.15},{.36,.15,.04},{.57,.41,.22}},
  Dark={{.033,.051,.083},{.079,.113,.16},{.15,.17,.19},{.17,.22,.29}},
- Classic={{.082,.052,.034},{.16,.106,.066},{.25,.17,.076},{.32,.22,.11}},
  Contrast={{0,0,0},{.097,.097,.11},{.09,.155,.27},{.36,.38,.42}}
 }
 local function rect(f,x,y,w,h,c,layer)
@@ -2300,18 +2866,18 @@ function P:PartyPickerStick(y)
   local dir=y>0 and 'up' or 'down'
   if dir~=self.inviteStickDir or now>=self.inviteStickAt then
    self.inviteStickAt=now+(dir==self.inviteStickDir and .18 or .43)
-   self.inviteStickDir=dir;self:Act(dir)
+   self.inviteStickDir=dir;self:NoteInput(true);self:Act(dir)
   end
  end
  return true
 end
 function P:ConfirmInviteTarget(name)
- if not name or name:find('[%c/;|]') then return false end
+ if not P.PlayerText(name,120) or name:find('[/;]') then return false end
  self.invitePicking=nil;self.inviteExact='/invite '..name;self.inviteReady=true;self:SetText(self.inviteExact);return true
 end
 function PadChat_Toggle()
  if P.addonNav then P:StopAddonNavigation();return end
  if P.voiceOptionsFrame and P.voiceOptionsFrame:IsShown() then P.voiceOptionsFrame:Hide()
  elseif P.optionsFrame and P.optionsFrame:IsShown() then P.optionsFrame:Hide()
- elseif P.open then P:Close() else P:Open(nil,true) end
+ elseif P.open then P:ExitPanel() else P:Open(nil,true) end
 end

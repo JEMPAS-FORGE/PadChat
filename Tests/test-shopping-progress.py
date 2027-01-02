@@ -26,7 +26,15 @@ cases={
  P:ShoppingList(false);hit('PADFORWARD');assert(P.tool.auction=='ahUses' and #P.tool.items==2);hit('PAD1');assert(P.tool.items[1].missing==5 and #queries==0)""",
  'reported':"""choose();hit('PAD1');event('COMMODITY_PURCHASE_SUCCEEDED');hit('PAD2');P:ShoppingList(false)
  assert(P.tool.items[1].orderRecord.confirmed and P.keyboardHint.text:find('submitted'))
- hit('PAD1');assert(quotes==1 and #queries==1)""",
+ local state=P.tool.prefs;local id,n=next(state.plan)
+ assert(n==6 and P.tool.supply.due==4 and P.tool.supply.buy==0)
+ hit('PAD1');assert(quotes==1 and #queries==1)
+ stock[2]=6;P.ordered=nil;P:ShoppingList(false)
+ assert(state.plan[id]==6 and P.tool.supply.buy==0 and P.tool.supply.due==0)
+ assert(P.tool.items[1].label=='Add a recipe')
+ P:ShoppingList(true);assert(P.tool.items[1].crafts==6)
+ stock[2]=5;P:ShoppingList(false)
+ assert(P.tool.supply.buy==1 and state.plan[id]==6)""",
  'pending':"""choose();hit('PAD1');hit('PAD2');assert(P.order.state=='pending');clock=P.order.deadline+1;P:PollOrder();hit('PAD2');P:ShoppingList(false)
  assert(P.tool.items[1].orderRecord and not P.tool.items[1].orderRecord.confirmed)
  hit('PAD1');assert(quotes==1 and #queries==1)""",

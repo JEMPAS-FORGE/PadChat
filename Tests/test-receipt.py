@@ -29,10 +29,15 @@ cases={
  local row=P.recipePanel.parts[P.tool.index]
  local color
  function row.status:SetTextColor(r,g,b)color={r,g,b} end
- P:DrawTools();assert(color[2]==1 and color[1]<.6 and row.status.text=='Ordered - check mail')
+ P:DrawTools();assert(color[2]==1 and color[1]<.6 and row.status.text=='Ordered 4 - in transit')
  local previous=P.db.appearance
  P.db.appearance={theme='Contrast'};P:DrawTools()
- assert(color[2]<.3 and color[2]>color[1] and row.status.text=='Ordered - check mail')
+ assert(color[2]<.3 and color[2]>color[1] and row.status.text=='Ordered 4 - in transit')
+ for _,theme in ipairs(P.themeChoices) do
+  P.db.appearance={theme=theme};P:DrawTools()
+  if theme=='Dark' or theme=='Contrast' then assert(color[2]<.3 and color[1]<.1,theme)
+  else assert(color[2]==1 and color[1]<.6,theme) end
+ end
  P.db.appearance=previous
  hit('PAD2');assert(color[2]==1 and color[1]<.6)""",
  'held select':"""done();edge('PAD1','Down');hit('PADRSHOULDER');edge('PAD1','Up');assert(P.tool.auction=='ahList')""",

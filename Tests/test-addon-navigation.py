@@ -71,13 +71,50 @@ local function tick()P.addonOutline.scripts.OnUpdate(nil,.2)end
 local function at(b)assert(P.addonNav and P.addonNav.current.b==b,'wrong focus')end
 start();at(a)
 do
+ local saved=root.children
+ root.children={a}
+ local function interrupted(set,restore)
+  local count=a.clicks
+  down('PAD1');set();P.addonOutline.scripts.OnUpdate(nil,.02);restore();tick()
+  up('PAD1');assert(a.clicks==count,'stale action after an interrupted hold')
+ end
+ interrupted(function()a.hidden=true end,function()a.hidden=false end)
+ interrupted(function()a.disabled=true end,function()a.disabled=false end)
+ interrupted(function()a.locked=true end,function()a.locked=false end)
+ interrupted(function()a.secure='macro' end,function()a.secure=nil end)
+ interrupted(function()a.w=a.w+10 end,function()a.w=a.w-10 end)
+ interrupted(function()a.x=a.x+10 end,function()a.x=a.x-10 end)
+ interrupted(function()popup.hidden=false end,function()popup.hidden=true end)
+ down('PAD2');popup.hidden=false;P.addonOutline.scripts.OnUpdate(nil,.02);popup.hidden=true
+ up('PAD2');assert(P.addonNav and not root.hidden)
+ local click=a.click
+ for _,key in ipairs({'req','item'}) do
+  a[key]={sender='Player',key=123,data={name='Herb'}};tick()
+  down('PAD1');a.click=function()error('new handler ran')end;up('PAD1')
+  assert(P.addonNav and a.clicks==0)
+  a.click=click;tick()
+  down('PAD1');a.name='New action';up('PAD1');assert(a.clicks==0)
+  a.name=nil;a[key]=nil;tick()
+ end
+ root.children=saved
+ down('PAD1');tick();up('PAD1');assert(a.clicks==1);a.clicks=0
+end
+do
  local e=widget(root,'Button',470,444,100,30)
  local f=widget(root,'Button',40,390,510,32)
  local g=widget(root,'Button',40,350,510,32)
  local h=widget(root,'Button',235,300,100,30)
  local j=widget(root,'Button',470,300,100,30)
  c.hidden=true;d.hidden=true;scroll.hidden=true
- tap('PADDRIGHT');tap('PADDRIGHT');at(e)
+ local saved=C_GamePad
+ local pad={buttons={true}}
+ C_GamePad={GetActiveDeviceID=function()return 8 end,GetDeviceMappedState=function()return pad end,
+  ButtonBindingToIndex=function(key)if key=='PADDRIGHT' then return 0 end end}
+ down('PADDRIGHT');at(b);pad.buttons[1]=false;tick();tick();at(b)
+ assert(not P.addonNav.repeatKey and not P.addonNav.keys.PADDRIGHT)
+ tap('PADDLEFT');at(a)
+ pad.buttons[1]=true;down('PADDRIGHT');tick();tick();at(e);up('PADDRIGHT')
+ C_GamePad=saved
  tap('PADDDOWN');at(f);tap('PADDDOWN');at(g);tap('PADDDOWN');at(j)
  tap('PADDUP');at(g);tap('PADDUP');at(f);tap('PADDUP');at(e)
  tap('PADDLEFT');at(b);tap('PADDLEFT');at(a)

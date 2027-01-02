@@ -1,12 +1,12 @@
 local _, CK = ...
 
 local function clean(name)
-    if type(name)~='string' or #name>120 or name:find('[%c/;|]') then return end
-    name=name:match('^%s*(.-)%s*$')
+    if not CK.PlayerText(name,120) or name:find('[/;]') then return end
+    name=name:match('^ *(.-) *$')
     if name~='' then return name end
 end
 local function norm(name)
-    return CK.Normalize(name or ''):gsub('[%s%p]','')
+    return CK.Normalize(name or ''):gsub('[\032-\047\058-\064\091-\096\123-\126]','')
 end
 local function characterAddress(name)
     name=clean(name)
@@ -47,7 +47,7 @@ function CK:InviteRoster()
     local list,byKey={},{}
     local function add(entry)
         if not entry or not clean(entry.label) then return end
-        local key=entry.key:lower()
+        local key=CK.Normalize(entry.key)
         if byKey[key] then return end
         byKey[key]=entry; list[#list+1]=entry
     end

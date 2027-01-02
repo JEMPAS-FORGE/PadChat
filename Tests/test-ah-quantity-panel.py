@@ -16,6 +16,19 @@ event('AUCTION_HOUSE_SHOW')
 b:SetFocus()
 function b:ClearFocus() error('forced focus loss') end
 local count=events
+-- Controller searches leave mouse-focused Buy fields under WoW's control.
+-- Starting a fresh visit directly in WoW preserves the original editor.
+P.marketSearchActive=true
+PadChat_Toggle()
+assert(not P.open and not P:NumberField(b) and focus==b and events==count)
+P.nativeIsolation=false
+InputUtil={IsGamepadUIEnabled=function() return true end}
+PadChat_Toggle()
+assert(not P.open and not P:NumberField(b) and focus==b and events==count)
+P.nativeIsolation=true
+event('AUCTION_HOUSE_CLOSED');event('AUCTION_HOUSE_SHOW')
+assert(not P.marketSearchActive)
+b:SetFocus()
 PadChat_Toggle()
 assert(P.searchField and P.searchField.number.buy and P.browseKeys and focus==b)
 local function hit(k)

@@ -25,28 +25,46 @@ function P:SaveVoiceWithWarnings()
  local s=self.pendingVoice;if not s then return end
  local warning=self:VoiceBindingWarnings(s);local signature=self:VoiceConflictSignature(s)
  if warning~='' and self.voiceConflictAccepted~=signature then
-  self.voiceConflictAccepted=signature;self.voiceSave.text:SetText('Accept conflicts & reload')
-  self.voiceInfo:SetText(warning..'\nChoose another binding, or activate Accept conflicts & reload to keep it.');return
+  self.voiceConflictAccepted=signature;self.voiceSave.text:SetText('Accept conflicts & save')
+  self.voiceInfo:SetText(warning..'\nChoose another binding, or activate Accept conflicts & save to keep it.');return
  end
  local ok,why=self:SaveVoiceOptions(s);if not ok then self.voiceInfo:SetText(why);return end
  if self.db.voiceGuideStep then self.db.voiceGuideStep=4 end
- self:EndVoiceCapture();self:ShowReloadPrompt('saved')
+ self:EndVoiceCapture()
+ self.voiceConflictAccepted=nil
+ self.voiceSave.text:SetText('Saved')
+ self.voiceInfo:SetText('Saved in WoW. Windows reads voice settings on your next reload or logout.')
 end
 function P:VoiceGuideText()
  local step=self.db.voiceGuideStep
- if step==1 then return 'Setup 1/4: use the Windows default or choose a named input under Microphone, then choose Setup next.' end
- if step==2 then return 'Setup 2/4: open Controls and choose a shortcut in the Push to talk row. To keep your current shortcut, choose Setup next.' end
- if step==3 then return 'Setup 3/4: Save & reload UI somewhere safe. This applies the microphone and PTT; setup resumes here after reload.' end
+ if step==1 then return 'Setup 1/4   Use the Windows default or choose a microphone under Voice. Return to Help and choose Next.' end
+ if step==2 then return 'Setup 2/4   Check Push to talk under Controls. To keep the current shortcut, choose Next here on Help.' end
+ if step==3 then return 'Setup 3/4   Choose Save. If Windows needs to sync, resume setup from Basics after reload or logout.' end
  if step==4 then return 'Setup 4/4: '..self:VoiceTestInstructions() end
  return 'Choose Guided setup for microphone, PTT, apply and a safe voice test.'
+end
+local function guideChanged(p)
+ if p.UXRefresh and p.pendingOptions then p:UXRefresh()
+ else p.voiceGuide.text:SetText('Setup '..p.db.voiceGuideStep..'/4: next') end
+ p.voiceInfo:SetText(p:VoiceGuideText())
 end
 function P:PreviousVoiceGuide()
  local step=self.db.voiceGuideStep
  if type(step)~='number' or step<1 or step>4 then self.voiceInfo:SetText('Choose Guided setup to begin. Back returns to PadChat Options.');return end
  -- Going back changes only the guide, never saved microphone/PTT choices.
  self.db.voiceGuideStep=math.max(1,step-1)
- self.voiceGuide.text:SetText('Setup '..self.db.voiceGuideStep..'/4: next')
- self.voiceInfo:SetText(self:VoiceGuideText())
+ guideChanged(self)
+end
+-- Move focus only. Saving and starting a microphone test each still
+-- require a deliberate press, including on resume from Basics.
+function P:FocusVoiceStep()
+ if self.pendingOptions and self.UXFocus and self.uxPage=='Help' then
+  local step=self.db.voiceGuideStep
+  if step==3 or step==4 then
+   self:UXFocus(step==3 and self.voiceSave or self.voiceTest)
+   self.voiceInfo:SetText(self:VoiceGuideText())
+  end
+ end
 end
 function P:NextVoiceGuide()
  local step=self.db.voiceGuideStep
@@ -54,15 +72,25 @@ function P:NextVoiceGuide()
  elseif step==1 then
   if self.pendingVoice.mic=='' then self.voiceInfo:SetText('Select a microphone first. Setup does not guess or switch your input.');return end
   step=2
- elseif step==2 then local why=self:VoiceShortcutProblem(self.pendingVoice);if why then self.voiceInfo:SetText(why);return end;step=3
+ elseif step==2 then
+  local why=self:VoiceShortcutProblem(self.pendingVoice,self.pendingOptions)
+  if why then self.voiceInfo:SetText(why);return end
+  if self.pendingVoice.enabled==false then self.voiceInfo:SetText('Turn on Voice on the Voice tab to continue setup.');return end
+  -- A returning user with an unchanged companion configuration can
+  -- practise immediately. A value written this session still needs sync.
+  local ready=self.pendingOptions and not self.voiceAwaitingSync and not self:VoiceSyncNeeded()
+   and self.db.voiceSettingsWire==self:VoiceWireFor(self.pendingVoice)
+  step=ready and 4 or 3
  end
- self.db.voiceGuideStep=step;self.voiceGuide.text:SetText('Setup '..step..'/4: next')
- self.voiceInfo:SetText(self:VoiceGuideText())
+ self.db.voiceGuideStep=step
+ guideChanged(self)
+ self:FocusVoiceStep()
 end
 function P:VoiceGuideChecked(state,words)
  if state=='test' and words~='' and self.db.voiceGuideStep==4 then
   self.db.voiceGuideStep=nil;self.db.voiceGuideComplete=true
   self.voiceGuide.text:SetText('Setup complete / restart')
+  if self.quickSetup then self.quickSetup.text:SetText('Guided voice setup') end
  end
 end
 -- Mirror the installed speech worker's 125 UTF-8 byte prompt, including its
@@ -89,11 +117,13 @@ local packs={
  {label='Built-in hints only',value=''},
 }
 function P:ChooseVoiceHints()
- self:UXPick('Spelling hints',packs,nil,function(value)
+ local options=self.LocalVoiceHints and self:LocalVoiceHints(packs) or packs
+ if self.WarcraftHintPacks and options~=packs then self:WarcraftHintPacks(options) end
+ self:UXPick('Spelling hints',options,nil,function(value)
   local existing=self.pendingVoice.vocabulary or ''
   local function use(text)
    self.pendingVoice.vocabulary=text;self:UXRefresh()
-   self.voiceInfo:SetText('Hints selected. Save and reload to apply them. Your speech model stays the same.')
+   self.voiceInfo:SetText('Hints selected. Choose Save. Windows syncs on reload or logout. Your speech model stays the same.')
   end
   local actions={}
   if existing~='' and value~='' then
@@ -105,7 +135,7 @@ function P:ChooseVoiceHints()
   end
   actions[#actions+1]={existing=='' and 'Use hints' or 'Replace mine',function() use(value) end}
   actions[#actions+1]={'Cancel',function() end}
-  local info=value=='' and 'Use the built-in Warcraft hints only.' or value
+  local info=value=='' and 'Use the built-in Warcraft hints only.' or value..'\n\nSelected terms, including any names, are saved locally for the voice companion.'
   if existing~='' then
    info=info..'\n\nReplace mine removes your current custom words when you save.'
    if value~='' and #actions==2 then info=info..' Both lists together would exceed the hint limit.' end
@@ -115,6 +145,7 @@ function P:ChooseVoiceHints()
 end
 function P:BeginVoiceWords()
  if self.voiceCapture then return end
+ if self:NativeEditorBusy() then return end
  local vocabulary=self.pendingVoice.vocabulary or ''
  -- Only resume an interrupted edit on an explicit return to Edit hints.
  -- A newer vocabulary selection wins. Keep and Cancel still work as usual.
@@ -122,6 +153,7 @@ function P:BeginVoiceWords()
  self.parkedWordsBase=nil
  self.voiceWordsEditing=true;self.voiceWordsFrame:Show()
  if not resume then self.voiceWordsBox:SetText(vocabulary) end
+ if self:NativeEditorBusy() then self:EndVoiceWords(false);return end
  self.voiceWordsBox:SetFocus()
 end
 function P:EndVoiceWords(save)

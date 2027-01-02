@@ -3,7 +3,7 @@
 ## IconTexture: Interface\AddOns\PadChat\PadChatIconWarcraft.tga
 ## Notes: Keyboard, mouse and controller chat, whispers, item links and optional local Windows dictation.
 ## Author: Josh
-## Version: 0.2.4-beta.4
+## Version: 0.2.4-beta.6
 ## SavedVariables: PadChatDB
 Core.lua
 Model.lua
@@ -20,8 +20,23 @@ VoicePTT.lua
 VoiceDirect.lua
 Invites.lua
 Editor.lua
+Demand.lua
 Tools.lua
+People.lua
+AuctionBrowse.lua
+Orders.lua
+RecipeBook.lua
+Bank.lua
+Prices.lua
+Ledger.lua
+Rankings.lua
+RecipePanel.lua
+AddonNav.lua
+VendorFlips.lua
+ClassThemes.lua
 Studio.lua
 Fields.lua
 Events.lua
 OptionsUX.lua
+Everyday.lua
+WarcraftWords.lua

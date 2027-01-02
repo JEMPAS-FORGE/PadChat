@@ -113,6 +113,6 @@ function SetPreferredGamepadInteractTarget(target)
 end
 visitAuction('SHOW');mgr:FrameShown(AH)
 local first=P.db.firstBlocks[1]
-assert(first and first.panel:match('/on/off$') and first.build=='0.2.4-beta.4')
+assert(first and first.panel:match('/on/off$') and first.build=='0.2.4-beta.6')
 print('PASS injected first-block state',first.panel)
 verifyNoDelivery()

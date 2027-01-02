@@ -9,13 +9,12 @@ local base={F8='OPENALLBAGS'}
 function GetBindingAction(key,overrides) assert(overrides==false);return base[key] or '' end
 local reloads=0;function ReloadUI() reloads=reloads+1 end
 local draft=P:GetText();local before=#sent
-P:SaveVoiceWithWarnings();assert(reloads==0 and P.voiceSave.text:GetText()=='Accept conflicts & reload')
+P:SaveVoiceWithWarnings();assert(reloads==0 and P.voiceSave.text:GetText()=='Accept conflicts & save')
 assert(P.voiceInfo:GetText():find('OPENALLBAGS'))
 P.voiceOptionsFrame:Hide();P:ShowVoiceOptions();P.pendingVoice.pad='NONE'
 P:SaveVoiceWithWarnings();assert(reloads==0) -- dismissal cannot retain consent
 base.F8='TOGGLEBAG1';P:SaveVoiceWithWarnings();assert(reloads==0 and P.voiceInfo:GetText():find('TOGGLEBAG1'))
-P:SaveVoiceWithWarnings();assert(P.reloadPrompt:IsShown() and P.reloadPrompt.request=='saved')
-P.reloadPrompt.cancel.scripts.OnClick()
+P:SaveVoiceWithWarnings();assert(not P.reloadPrompt and P.voiceSave.text:GetText()=='Saved' and P.voiceOptionsFrame:IsShown())
 assert(reloads==0 and base.F8=='TOGGLEBAG1')
 P:ShowVoiceOptions();P.pendingVoice.pad='NONE';P.pendingVoice.mods=1
 assert(P:VoiceBindingWarnings(P.pendingVoice)=='') -- Ctrl-F8 is separate
@@ -34,13 +33,28 @@ P.pendingVoice.mic='';P:NextVoiceGuide();assert(P.db.voiceGuideStep==1)
 P.pendingVoice.mic='Test Microphone';P:NextVoiceGuide();assert(P.db.voiceGuideStep==2)
 P.pendingVoice.key=27;P:NextVoiceGuide();assert(P.db.voiceGuideStep==2)
 P.pendingVoice.key=119;P:NextVoiceGuide();assert(P.db.voiceGuideStep==3)
-P:SaveVoiceWithWarnings();assert(P.reloadPrompt:IsShown() and P.reloadPrompt.request=='saved')
-P.reloadPrompt.cancel.scripts.OnClick()
+P:SaveVoiceWithWarnings();assert(not P.reloadPrompt and P.voiceSave.text:GetText()=='Saved' and P.voiceOptionsFrame:IsShown())
 assert(reloads==0 and P.db.voiceGuideStep==4)
 assert(P.db.voiceSettingsWire:find('Thunder Bluff%%2C Friend%-Realm$'))
 P:InitDB();P:ShowVoiceOptions();assert(P.voiceInfo:GetText():find('Setup 4/4'))
+local a=P.db.appearance
+local theme,motion=a.theme,a.effects
+for id,name in ipairs({'Warcraft','Modern','Horde','Alliance','Dark','Contrast','DeathKnight','DemonHunter',
+ 'Druid','Evoker','Hunter','Mage','Monk','Paladin','Priest','Rogue','Shaman','Warlock','Warrior'}) do
+ for n,effect in ipairs({'Off','Subtle','Full'}) do
+  a.theme=name;a.effects=effect
+  P:PrepareVoiceProbe()
+  local t=P.voiceProbeToken
+  assert(t:match('^[0-9.]+$') and #t<=40 and t:sub(-7)==string.format('.77.%02d%d',id,n-1),name)
+  assert(P.pttBox:GetText():find('PCVQ2;'..t..';TEST;',1,true)==1)
+  P:ReadVoiceStatus('PCVS1;'..t..';ready;20;hello')
+  assert(not P.voiceProbeToken and P.db.voiceGuideStep==4)
+ end
+end
+a.theme=theme;a.effects=motion
 P:PrepareVoiceProbe();local token=P.voiceProbeToken
-P:ReadVoiceStatus('PCVS1;'..(tonumber(token)+1)..';test;20;hello');assert(P.db.voiceGuideStep==4)
+local stale=token:gsub('^%d',function(d) return tostring((tonumber(d)+1)%10) end)
+P:ReadVoiceStatus('PCVS1;'..stale..';test;20;hello');assert(P.db.voiceGuideStep==4 and P.voiceProbeToken==token)
 P:ReadVoiceStatus('PCVS1;'..token..';ready;20;hello');assert(P.db.voiceGuideStep==4)
 P:PrepareVoiceProbe();token=P.voiceProbeToken
 P:ReadVoiceStatus('PCVS1;'..token..';test;20;');assert(P.db.voiceGuideStep==4)

@@ -119,16 +119,22 @@ local function openingButtons(self,mode)
  end
  local pad=button and label(button)
  if pad and modifier then pad=label(modifier) and label(modifier)..' + '..pad end
- return pad
+ return pad,modifier
 end
 function P:BindingDescription(mode)
  return self.db.bindings.keyboard,openingButtons(self,mode) or 'None'
 end
-function P:AuctionOpenKeys()
- local pad=openingButtons(self,self:ControllerBindingMode())
+-- Use plain labels in chat, settings and tooltips. Only the auction prompts
+-- put a colour change between bindings. A literal minus is also a valid key.
+function P:OpeningLabels()
+ local pad,modifier=openingButtons(self,self:ControllerBindingMode())
  local key=self.db.bindings.keyboard
  if key=='NONE' or not self:ValidActionKey(key) then key=nil end
- if key then key=key:gsub('%-',' + ') end
+ if key then key=key:gsub('(%u+)%-','%1 + '):gsub('|','||') end
+ return key,pad,modifier
+end
+function P:AuctionOpenKeys()
+ local key,pad=self:OpeningLabels()
  if pad and key then return pad..'|r  or  |cffffdc78'..key end
  return pad or key
 end
@@ -194,19 +200,86 @@ function P:SaveOpeningBindings(key,button,modifier)
  if self.UpdateOptions then self:UpdateOptions() end
  return true
 end
-function P:MappedButtonDown(state,binding)
- if not state or not state.buttons or not C_GamePad or not C_GamePad.ButtonBindingToIndex then return false end
- local ok,index=pcall(C_GamePad.ButtonBindingToIndex,binding)
- if not ok or type(index)~='number' then return false end
- return state.buttons[index+1]==true
+-- A controller can go away between the input event and the next frame.
+-- Keep failed reads distinct from a real neutral sample.
+function P:ActivePadID()
+ if not C_GamePad or not C_GamePad.GetActiveDeviceID then return end
+ local ok,id=pcall(C_GamePad.GetActiveDeviceID)
+ if ok and id then return id end
 end
-function P:PollOpeningChord(dt)
- if self:TradeActive() or self:TransferVisible() then
-  self.openDevice=nil;self.openPrimaryDown=true;self.openSearchBox=nil
+function P:ReadPadState(id)
+ if not id or not C_GamePad or not C_GamePad.GetDeviceMappedState then return end
+ local ok,state=pcall(C_GamePad.GetDeviceMappedState,id)
+ if ok and type(state)=='table' then return state end
+end
+local function buttonSlot(binding)
+ if not C_GamePad or not C_GamePad.ButtonBindingToIndex then return end
+ local ok,index=pcall(C_GamePad.ButtonBindingToIndex,binding)
+ if ok and type(index)=='number' and index>=0 and index%1==0 then return index+1 end
+end
+function P:MappedButtonDown(state,binding)
+ if type(state)~='table' or type(state.buttons)~='table' then return false end
+ local slot=buttonSlot(binding)
+ return slot~=nil and state.buttons[slot]==true
+end
+-- A click is sufficient for a single action. For auto-repeat confirm the
+-- same button on the same device, but keep event-only clients working.
+function P:CaptureRepeat(key)
+ if not C_GamePad or not C_GamePad.GetActiveDeviceID or not C_GamePad.GetDeviceMappedState
+  or not C_GamePad.ButtonBindingToIndex then return end
+ return {key=key,device=self:ActivePadID(),slot=buttonSlot(key)}
+end
+function P:RepeatHeld(press)
+ if not press then return true end
+ if not press.device or not press.slot or self:ActivePadID()~=press.device or buttonSlot(press.key)~=press.slot then return false end
+ local state=self:ReadPadState(press.device)
+ return state and type(state.buttons)=='table' and state.buttons[press.slot]==true
+end
+-- Resolve Automatic and explicit Touchpad bindings the same way.
+function P:TapForWheel(candidate)
+ local button,modifier=self:ControllerOpenBinding(candidate)
+ return button=='PADBACK' and modifier=='PADLTRIGGER'
+end
+local function worldReady(p)
+ return not p.open and not p.auctionOpen and not p.bankOpen and not p.addonNav
+  and not p.controllerHandoff and not p.padInactive and not p.inviteReady
+  and not p.tellHandoff and not p.menuTell and not p.directVoicePending
+  and not (p.recentTell and not p.recentTell.offered and p:RecentTell(6))
+  and not p:HasNumberOverride() and p:StudioReady()
+  and not p:HighlightedField() and not p:ManualAuctionInput()
+end
+local function wheelReady(p)
+ return p.open and p.keyboardBindingsActive and not p.openedTell and not p.topKey
+  and not p.auctionOpen and not p.bankOpen and not p.inviteReady and not p.controllerHandoff
+  and not p.menuHold and not p.punctHold and not p.padInactive and p.hintPad
+  and not p.model.numeric and not p:NativeMenuOpen() and p:StudioReady()
+end
+function P:ToggleOpeningChord(id,button,modifier)
+ local touch=button=='PADBACK' and modifier=='PADLTRIGGER'
+ local start=modifier and not self.open and not GetCurrentKeyBoardFocus()
+ self.wheelHold=nil
+ self:NoteInput(true)
+ -- Wait for release or the hold threshold before building either surface.
+ -- A native editor, Auction House or bank shortcut keeps its existing action.
+ if touch and start and worldReady(self) then
+  self.wheelHold={tapWheel=true,at=GetTime(),id=id,button=button,modifier=modifier,
+   model=self.model,text=self:GetText(),route=self.displayRoute}
   return
  end
- local button,modifier=self:ControllerOpenBinding()
+ self.openingRelease=modifier
+ PadChat_Toggle()
+ if start and not touch and wheelReady(self) then
+  self.wheelHold={at=GetTime(),id=id,button=button,modifier=modifier,model=self.model,text=self:GetText(),route=self.displayRoute}
+ end
+end
+function P:PollOpeningChord(dt)
+ if self:TradeActive() or self:TransferVisible() or self.ControllerInputStable and not self:ControllerInputStable() then
+  self.wheelHold=nil;self.openDevice=nil;self.openPrimaryDown=true;self.openSearchBox=nil
+  return
+ end
  self.openPoll=(self.openPoll or 0)+dt;if self.openPoll<.03 then return end;self.openPoll=0
+ local button,modifier=self:ControllerOpenBinding()
+ local hold=self.wheelHold;self.wheelHold=nil
  local focus=GetCurrentKeyBoardFocus()
  -- Mouse focus alone must not install scripts on auction fields. Only
  -- resolve the target on an actual shortcut edge while browsing.
@@ -220,6 +293,7 @@ function P:PollOpeningChord(dt)
   if whisper then self:ObserveTell(focus) else self.recentTell=nil end
  end
  local search=(manual or whisper) and focus or focus and self:FindKeyboardField(focus)
+ if focus and focus==BagItemSearchBox and self.db and not self.db.detailDisabled then self.bagFocusAt=GetTime() end
  if not manual and self.WatchVoiceSearchBox
   and (search and not whisper or self.CanDictateToField and self:CanDictateToField(focus)) then self:WatchVoiceSearchBox(focus) end
  -- A mouse click can focus Tell while the pad is idle. Sample an UP
@@ -234,10 +308,9 @@ function P:PollOpeningChord(dt)
  if (self.padInactive and not watchTell) or not button or not modifier and not search and not releasing then
   self.openPrimaryDown=nil;self.openDevice=nil;self.openSearchBox=nil;self.openPoll=0;return
  end
- if not C_GamePad or not C_GamePad.GetDeviceMappedState or not C_GamePad.GetActiveDeviceID then return end
- local id=C_GamePad.GetActiveDeviceID()
- local ok,state=pcall(C_GamePad.GetDeviceMappedState,id)
- if not ok or not state then self.openPrimaryDown=true;self.openDevice=nil;return end
+ local id=self:ActivePadID()
+ local state=self:ReadPadState(id)
+ if not state or type(state.buttons)~='table' then self.openPrimaryDown=true;self.openDevice=nil;return end
  local down=self:MappedButtonDown(state,button)
  -- Reconnects/device changes cannot turn an already held button into a click.
  if self.padInactive then
@@ -254,18 +327,43 @@ function P:PollOpeningChord(dt)
  end
  local wasDown=self.openPrimaryDown;self.openPrimaryDown=down;self.openSearchBox=search
  if not down then self.tellOpeningPress=nil end
+ if hold and hold.tapWheel then
+  -- A new field, device or editor cannot inherit a press from gameplay.
+  if not wasDown or hold.id~=id or hold.button~=button or hold.modifier~=modifier
+   or focus or not self.hintPad or self.model~=hold.model or self.displayRoute~=hold.route
+   or self:GetText()~=hold.text or not worldReady(self) then return end
+  local elapsed=GetTime()-hold.at
+  if elapsed<0 or elapsed>=1 then return end
+  local trigger=self:MappedButtonDown(state,modifier)
+  if down and trigger and elapsed<.4 then self.wheelHold=hold;return end
+  self.openingRelease=trigger and modifier or nil
+  self:Open(nil,true)
+  if wheelReady(self) then
+   -- The tap and the hold share one home until this chat session closes.
+   -- Changing channels can replace the draft model, so don't attach it there.
+   self.chatWheelHome=true
+   if elapsed<.4 then self:Wheel(function() self:Close() end) else self:Refresh() end
+  end
+  return
+ end
+ if hold and wasDown and down and hold.id==id and hold.button==button and hold.modifier==modifier
+  and self.openingRelease==modifier and not focus and self:MappedButtonDown(state,modifier)
+  and self.model==hold.model and self.displayRoute==hold.route and self:GetText()==hold.text and wheelReady(self) then
+  local elapsed=GetTime()-hold.at
+  if elapsed<.4 then self.wheelHold=hold
+  elseif elapsed<1 then self:Wheel() end
+  return
+ end
  local activate=modifier and down and not wasDown and self:MappedButtonDown(state,modifier)
   or not modifier and not down and wasDown
  if activate and manual and self:FindKeyboardField(focus)~=focus then return end
  if activate and (not focus or search) and not InCombatLockdown()
   and not self.conflictingAddon and not self.tvActionFailed
   and not (self.optionsFrame and self.optionsFrame:IsShown()) and not (self.voiceOptionsFrame and self.voiceOptionsFrame:IsShown()) then
-  self.openingRelease=modifier
   -- Release polling covers EditBoxes that suppress the controller binding.
   -- Ignore a duplicate toggle if WoW dispatches that same release later.
   if whisper or search and not modifier then self.searchToggleUntil=GetTime()+.2 end
-  self:NoteInput(true)
-  PadChat_Toggle()
+  self:ToggleOpeningChord(id,button,modifier)
  end
 end
 -- Navigate by the same logical rectangles used to place the buttons. Retain
@@ -301,7 +399,7 @@ end
 function P:CancelVoiceOptionConfirmation()
  self.voiceRestartConfirm=nil;self.voiceConflictAccepted=nil
  if self.voiceRestart then self.voiceRestart.text:SetText('Restart voice + reload UI') end
- if self.voiceSave then self.voiceSave.text:SetText('Save & reload UI') end
+ if self.voiceSave then self.voiceSave.text:SetText('Save') end
 end
 function P:FocusOptionControl(control)
  if InCombatLockdown() or self.voiceCapture or self.voiceWordsEditing then return end
@@ -360,6 +458,7 @@ end
 -- warning is a separate blocker from combat and must be handled by the player.
 local function reloadWaitReason(p)
  if InCombatLockdown() then return 'WoW is in combat lockdown. Wait for combat to end, then try Reload UI again.' end
+ if p.ControllerInputStable and not p:ControllerInputStable() then return 'Wait for WoW to finish switching panels.' end
  if p:TradeActive() then return 'Finish or close the trade before reloading.' end
  if p:TransferVisible() then return 'Resolve the transfer dialog before reloading.' end
  if p:StudioModal() then return 'Close the WoW popup or menu first. Then try Reload UI again or type /reload when safe.' end
@@ -558,10 +657,19 @@ end
 
 function P:ControllerOnboarding()
  if not self.db or self.db.controllerSetupSeen or self.db.bindings.button~='AUTO' or self:ControllerOpenBinding() then return end
- if InCombatLockdown() or GetCurrentKeyBoardFocus() or self.open or self.conflictingAddon then return end
+ -- A connect event can arrive inside the game menu, a purchase, dictation
+ -- or another settings dialog. Leave that owner and the pending edits alone.
+ if InCombatLockdown() or GetCurrentKeyBoardFocus() or self.open or self.conflictingAddon or self.tvActionFailed
+  or self.auctionOpen or self.bankOpen or self.vendorOpen or self.tradeOpen or self.professionOpen
+  or self.voiceCapture or self.voiceChatVisit or self.directVoicePending or self.voiceField or self.controllerHandoff
+  or self.pendingOptions or self.optionsFrame and self.optionsFrame:IsShown()
+  or self:StudioModal() or not self:ControllerInputStable() then return end
  if not C_GamePad or not C_GamePad.GetAllDeviceIDs then return end
  local ok,ids=pcall(C_GamePad.GetAllDeviceIDs)
  if not ok or type(ids)~='table' or #ids==0 then return end
- self.db.controllerSetupSeen=true;self:ShowOptions()
- self.optionWarning:SetText('Choose an opening button using the D-pad and A / X. Add an optional held trigger, then Save opening controls. Share / Back is for voice. Your combat bindings are kept.')
+ self:ShowOptions(true)
+ -- ShowSettingsUX can decline a request even after the initial checks.
+ if not self.optionsFrame or not self.optionsFrame:IsShown() or not self.pendingOptions then return end
+ self:WelcomeController()
+ self.db.controllerSetupSeen=true
 end

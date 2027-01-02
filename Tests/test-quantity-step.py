@@ -69,7 +69,10 @@ event('PLAYER_REGEN_DISABLED');frame();clear()
 combat=false;event('PLAYER_REGEN_ENABLED');frame();cross()
 P:Open();assert(P.model.numeric and P.open and not P:AdjustingNumber());P:Close()
 -- Native selection that gives text focus also works when the cursor hides.
-nav.hidden=true;b:SetFocus();frame();tap('PADDUP');cross();clear();assert(not focus and b.text=='8')
+nav.hidden=true;b:SetFocus();frame();tap('PADDUP');cross();clear();assert(focus==b and b.text=='8')
+-- Finishing a number hands control to WoW without clearing native focus.
+for i=1,15 do frame();clear();assert(focus==b and not bindings.PAD1 and not P:AdjustingNumber()) end
+focus=nil;frame();assert(not P.returnedNumber)
 nav.hidden=false;frame();cross();P:PrepareVoiceProbe()
 assert(P.searchField and P.searchField.number and P.voiceProbeMarker:find('%%2Fsearch'))
 P:ReadVoiceStatus('PCVS1;'..P.voiceProbeToken..';ready;0;');P:PreparePTT()

@@ -40,13 +40,18 @@ assert(P.pendingVoice.pad=='RSTICK')
 mode='xbox';P:UXRefresh();P:UXFocus(P.voicePad)
 assert(P.voiceInfo:GetText():find('Hold LT',1,true));assert(P.optionButton.text:GetText()=='Back')
 mode=nil;P:UXRefresh();assert(P.optionButton.text:GetText()=='Touchpad / Back')
-for _,theme in ipairs({'Classic','Contrast','Dark'}) do
+for _,theme in ipairs({'Contrast','Dark'}) do
  P.pendingAppearance.theme=theme;P:UXRefresh()
  for _,page in ipairs({'Voice','Appearance','Help','Controls'}) do
   P:UXSetPage(page);for _,b in ipairs(P.uxControls) do P:UXFocus(b);assert(b.menuRim and b.menuMark) end
  end
 end
-P:UXClose();P:Open();P:Wheel()
+-- Finish the pending theme dialog before testing the wheel in isolation.
+P:UXClose()
+assert(P.uxModal and P.uxModalTitle.text=='Keep your changes?')
+P.uxModal.controls[2].scripts.OnClick()
+assert(not P.uxModal and not P.optionsFrame:IsShown())
+P:Open();P:Wheel()
 assert(P.toolHub:IsShown() and P.toolTarget:GetText()=='Say')
 P:ToolStick(1,1);assert(P.toolTarget:GetText()=='Party')
 P.toolButtons[7].scripts.OnEnter(P.toolButtons[7]);assert(P.toolTarget:GetText()=='Battle.net')

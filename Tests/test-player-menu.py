@@ -3,14 +3,13 @@ from pathlib import Path
 src=Path(__file__).with_name('test-options-experience.py')
 env={'__file__':str(src)}
 script=src.read_text(encoding='utf8').split("l.execute('''\nP:InitDB()")[0]
-script=script.replace('l.execute(fixture)',"""l.execute(fixture)
-l.execute('''
+exec(script,env)
+env['l']=env['load_settings']('''
 EventRegistry={}
 function EventRegistry:RegisterCallback(event,fn,owner)
  self[event]=function(menu)fn(owner,menu)end
 end
-''')""")
-exec(script,env)
+''')
 env['l'].execute(r'''
 P:InitDB()
 local o=P.openBindingOwner

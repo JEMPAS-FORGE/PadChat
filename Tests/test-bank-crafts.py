@@ -36,6 +36,37 @@ local function press(down)
  f.scripts.OnClick(f,'LeftButton',down)
 end
 local function tap()press(true);press(false)end
+-- Deliver the key to the effective owner, as opposed to calling the
+-- PadChat button even when the native bag footer has taken its binding.
+local function footer()
+ local native='CLICK InputFunctionBindingButton_PAD3:LeftButton'
+ local mine='CLICK PadChatBankToBags:LeftButton'
+ local oldBind,oldClear=SetOverrideBindingClick,ClearOverrideBindings
+ local action,writes,held=nil,0,false
+ function SetOverrideBindingClick(owner,priority,key,target,mouse)
+  if key=='PAD3' then
+   assert(not held and priority and target=='PadChatBankToBags' and mouse=='LeftButton')
+   action=mine;writes=writes+1
+  end
+  oldBind(owner,priority,key,target,mouse)
+ end
+ function ClearOverrideBindings(owner)
+  if owner==P.bankOwner and action==mine then action=nil end
+  oldClear(owner)
+ end
+ function GetBindingAction(key,overrides) if key=='PAD3' and overrides then return action or '' end return '' end
+ function IsKeyDown(key)return key=='PAD3' and held end
+ local f={}
+ function f.refresh()action=native end
+ function f.foreign()action='CLICK AnotherAddon:LeftButton' end
+ function f.writes()return writes end
+ function f.ours()return action==mine end
+ function f.edge(down)
+  held=down
+  if action==mine then press(down) end
+ end
+ return f
+end
 local function bags(bag,combined)
  local parent={IsVisible=visible}
  if combined then ContainerFrameCombinedBags=parent else ContainerFrame2=parent end
@@ -67,7 +98,7 @@ cases={
  assert(v and v.net==950 and v.cost==0 and v.cut==50 and v.margin==95 and not v.roi)
  assert(P:RecipeMargin(t,r).net==900)
  local panel=P.recipePanel
- assert(panel.left:GetText():find('Buy all') and panel.totals.lines[4][1]:GetText()=='Cash profit')
+ assert(panel.left:GetText():find('^Recipes') and panel.right:GetText():find('^Ingredients') and panel.totals.lines[4][1]:GetText()=='Cash profit')
  assert(panel.totals.lines[1][1]:GetText()=='Cash cost' and panel.totals.margin:GetText()=='95% margin')
  moveHouse(t);assert(P:RecipeCash(t,r).net==850)
  epoch=epoch+40*86400;assert(P:RecipeCash(t,r).cost==30)""",
@@ -86,8 +117,19 @@ cases={
  assert(P:RecipeCash(t,r).cost==0 and s.plan[2329]==1)
  s.plan[2329]=nil;s.plan[r.id]=3;assert(P:RecipeCash(t,r).cost==70)
  stock[1]=0;stock[2]=0;assert(not P:RecipeCash(t,r))""",
+ 'manual move without bag event':"""enter();local old=P:BankSnapshot()
+ assert(old and not old.partial and old.items[2])
+ tap();assert(moves==1 and P.bankDelay and old.partial)
+ clock=clock+.3;P:TickBank(.3)
+ assert(moves==1 and P:BankSnapshot().partial)
+ bankItems[2]=bankItems[2]-1
+ clock=clock+.3;P:TickBank(.3)
+ assert(moves==1 and not P:BankSnapshot().partial and P:BankSnapshot().items[2]==bankItems[2])""",
+ 'manual move ignores late old snapshot on close':"""enter();bags(0,true)
+ tap();assert(moves==1)
+ exit();assert(P:BankSnapshot().partial and not P.bankDelay and not P.bankPickup)""",
  'deposit combined bag zero':"""six();enter();bags(0,true)
- assert(P.bankBound and lines():find('Move stack to bank') and lines():find('Keep 2 in bags'),lines())
+ assert(P.bankBound and not lines():find('Move stack to bank') and lines():find('Keep 2 in bags'),lines())
  press(true);assert(moves==0);press(false);press(false);poll();assert(moves==1)
  exit();assert(not bindings.PAD3 and not P.bankCard:IsShown())""",
  'partial stack advice':"""six();stock[2]=8;bankItems[2]=3
@@ -96,6 +138,83 @@ cases={
  assert(moves==0)
  exit()""",
  'deposit separate bag':"""enter();bags(3);assert(P.bankBound);tap();assert(moves==1 and P.db.bankAssistLastStack=='deposit')""",
+ 'bag footer takes Square on focus change':"""local f=footer();enter();assert(f.ours())
+ f.refresh();local bag=bags(0,true)
+ assert(f.ours() and lines()=='','Square deposit should work with no card')
+ f.edge(true);assert(moves==0);f.edge(false);f.edge(false);assert(moves==1)
+ for i=1,20 do poll() end
+ assert(f.writes()==2 and moves==1)
+ exit();assert(not f.ours())""",
+ 'bag footer refresh on same stack':"""local f=footer();enter();bags(3)
+ f.refresh();poll();assert(f.ours());local n=f.writes()
+ for i=1,10 do poll() end
+ assert(f.writes()==n);f.edge(true);f.edge(false);assert(moves==1)""",
+ 'no inherited hold across bag entry':"""local f=footer();enter();f.refresh();f.edge(true)
+ bags(1,true);poll();assert(not f.ours());f.edge(false);poll()
+ assert(f.ours() and moves==0);f.edge(true);f.edge(false);assert(moves==1)""",
+ 'foreign binding after initial focus':"""local f=footer();enter();f.foreign();bags(3,true)
+ assert(not f.ours() and not P.bankBound);f.edge(true);f.edge(false);assert(moves==0 and f.writes()==1)""",
+ 'fast return to bank after withdrawal':"""local f=footer();enter()
+ f.edge(true);f.edge(false);assert(moves==1)
+ bags(1,true);f.edge(true);f.edge(false);assert(moves==2)
+ f.edge(true);f.edge(false);assert(moves==2)""",
+ 'bag item on nested grid':"""enter();local btn=bags(0,true);local grid=ContainerFrameCombinedBags
+ grid.Items={btn};local layer={IsVisible=visible,GetParent=function()return grid end}
+ function btn:GetParent()return layer end
+ poll();assert(P.bankBound and lines()=='');press(true);grid.Items={};press(false);poll();assert(moves==0 and not P.bankBound)
+ grid.Items={btn};poll();tap();assert(moves==1)""",
+ 'registered carried frame':"""enter();local btn=bags(3)
+ local c=ContainerFrame2;ContainerFrame2=nil;c.Items={btn}
+ ContainerFrameContainer={ContainerFrames={[2]=c}}
+ poll();assert(P.bankBound);tap();assert(moves==1)""",
+ 'unrelated grid cannot point at a visible bag':"""enter();local btn=bags(0,true)
+ local wrong={IsVisible=visible,GetParent=function()return BankFrame end}
+ ContainerFrameCombinedBags.Items={btn};function btn:GetParent()return wrong end
+ poll();assert(not P.bankBound);tap();assert(moves==0)""",
+ 'rebuilt combined grid and stale button':"""enter();local button=bags(0,true)
+ local parent=ContainerFrameCombinedBags
+ parent.Items={button};button.containerFrame=nil
+ function button:GetSlotAndBagID()return 2,0 end
+ poll();assert(P.bankBound);press(true);parent.Items={};press(false);assert(moves==0)
+ parent.Items={button};poll();tap();assert(moves==1)""",
+ 'alternating inventory transfers with a live footer':"""
+ local f=footer();enter()
+ local backpack=bags(0,true)
+ local parent=ContainerFrameCombinedBags;parent.Items={backpack}
+ local item={itemID=2,stackCount=13}
+ local contents={[15]=item}
+ b.itemInfo=item
+ function C_Container.GetContainerItemInfo(id,i) if i==2 then return contents[id] end end
+ function C_Container.UseContainerItem(id,i,unit,bankType,reagent)
+  assert(f.ours() and i==2 and not unit and contents[id]==item)
+  local dest=id==15 and 0 or 15
+  assert(not contents[dest])
+  if id==0 then assert(bankType==kind and reagent==false) else assert(bankType==nil) end
+  contents[id]=nil;contents[dest]=item;b.itemInfo=contents[15];moves=moves+1
+ end
+ for n=1,100 do
+  local deposit=n%2==0
+  SmartNavigation.currentButton=deposit and backpack or b
+  f.refresh();poll();assert(f.ours())
+  if deposit then assert(lines()=='') else assert(lines():find('Move stack to bags')) end
+  f.edge(true);assert(moves==n-1);f.edge(false);f.edge(false)
+  assert(moves==n and contents[deposit and 15 or 0]==item)
+ end
+ assert(contents[15]==item and not contents[0]);exit();assert(not f.ours())""",
+ 'release after bag or bank changed':"""local f=footer();enter();local button=bags(0,true)
+ local index=2
+ function button:GetSlotAndBagID()return index,0 end
+ f.edge(true);index=3;f.edge(false);index=2
+ f.edge(true);kind=9;f.edge(false);kind=8
+ f.edge(true);BankFrame=nil;f.edge(false);poll()
+ assert(moves==0 and not f.ours())""",
+ 'held Square during footer refresh':"""local f=footer();enter();bags(0,true)
+ f.edge(true);f.refresh();poll();f.edge(false);poll()
+ assert(f.ours() and moves==0)
+ f.edge(true);f.edge(false);assert(moves==1)""",
+ 'stale release dispatched to old button':"""local f=footer();enter();bags(0,true)
+ press(true);f.refresh();press(false);assert(moves==0)
+ poll();assert(f.ours());tap();assert(moves==1 and P.db.bankDepositStep=='requested')""",
  'deposit cancelled on change':"""enter();local bag=bags(1)
  press(true);SmartNavigation.currentButton=b;press(false);SmartNavigation.currentButton=bag
  press(true);bankItems[2]=4;press(false);bankItems[2]=2
@@ -104,6 +223,13 @@ cases={
  press(true);MerchantFrame={IsVisible=visible};press(false);MerchantFrame=nil
  press(true);C_Bank.CanUseBank=nil;press(false);poll();assert(not P.bankBound)
  bags(0,true);press(true);exit();press(false);assert(moves==0)""",
+ 'tap immediately after moving arrow without a prompt':"""local f=footer();enter()
+ local item=bags(0,true);SmartNavigation.currentButton=b;poll()
+ SmartNavigation.currentButton=item;f.edge(true);poll();f.edge(false)
+ assert(moves==1 and lines()=='');f.edge(true);f.edge(false);assert(moves==1)""",
+ 'craft panel failure cannot cancel a deposit':"""six();enter()
+ function P:PositionWindow()error('card unavailable')end
+ bags(2,true);assert(P.bankBound and lines()=='');tap();assert(moves==1)""",
  'unknown bags refused':"""enter();bags(-1);assert(not P.bankBound);bags(9);assert(not P.bankBound)
  local bag=bags(1);assert(P.bankBound);ContainerFrame2=nil;poll();assert(not P.bankBound and moves==0)""",
  'native catcher and accessor':"""function GetBindingAction(k,o) if k=='PAD3' and o then return 'CLICK :LeftButton' end return '' end

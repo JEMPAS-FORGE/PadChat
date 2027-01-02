@@ -22,12 +22,12 @@ function Model:ContextWords(add,prefix)
  for i,word in ipairs(vocabulary[group] or {}) do add(word,60-i) end
  -- Match previous words only on this exact destination. Never persist chat history.
  if not P.displayRoute or P.displayRoute=='unavailable' or P.model~=self then return end
- local prev=self.text:sub(1,#self.text-#prefix):lower():match('(%a+)%s+$')
+ local prev=P.Normalize(self.text:sub(1,#self.text-#prefix)):match('([A-Za-z\128-\255]+)[ \n]+$')
  if not prev and #prefix<2 then return end
  for i,h in ipairs(P.sentDrafts or {}) do
   if h.route==P.displayRoute then
    local last
-   for word in h.text:lower():gmatch('%a+') do
+   for word in P.Normalize(h.text):gmatch('[A-Za-z\128-\255]+') do
     if #word>=2 and #word<=12 and (not prev or prev==last) then add(word,100-i) end
     last=word
    end
@@ -40,7 +40,7 @@ local function completion(m)
  if not m.smartTyping or m.fix or m.anchor or m.text:match('^%s*/') then return end
  local pos=m.pos or #m.text
  local left=m.text:sub(1,pos)
- local prefix=left:match('%a+$') or ''
+ local prefix=left:match('[A-Za-z\128-\255]+$') or ''
  local base=left:sub(1,#left-#prefix)
  local right=m.text:sub(pos+1)
  if base:match("[%w\128-\255'%-]$") or right:match("^[%d\128-\255'%-]") then return end
@@ -56,7 +56,7 @@ local follow={
 local function phrases(m,keys)
  if not m.smartTyping or m.fix or m.voiceUndo or m.anchor or m.numbers or m.search or m.auction
   or m.text:match('^%s*/') or m.pos and m.pos~=#m.text then return end
- local text=m.text:lower():gsub(' +$','')
+ local text=P.Normalize(m.text):gsub(' +$','')
  local options=follow[text:match('(%a+ %a+)$')] or follow[text:match('(%a+)$')]
  if not options then return end
  local gap=m.text:match(' $') and '' or ' '
@@ -82,11 +82,11 @@ function Model:Rows(words)
   self.rows=rows;return rows
  end
  local fragment,base,right,pos=completion(self)
- local rows={};local prefix=fragment or self.text:match('([%a]+)$') or ''
+ local rows={};local prefix=fragment or self.text:match('([A-Za-z\128-\255]+)$') or ''
  local found,seen={},{}
  local function add(word,score)
   if seen[word] then seen[word][2]=math.max(seen[word][2],score)
-  elseif prefix=='' or word:sub(1,#prefix)==string.lower(prefix) then
+  elseif prefix=='' or word:sub(1,#prefix)==P.Normalize(prefix) then
    seen[word]={word,score};found[#found+1]=seen[word]
   end
  end
@@ -99,11 +99,11 @@ function Model:Rows(words)
   local name=found[i][1]
   local key={label=name,word=name}
   if fragment then
-   if fragment:match('^%u') or fragment=='' and (base:match('^%s*$') or base:match('[.!?]%s+$')) then
-    name=name:gsub('^%l',string.upper)
+   if fragment:match('^[A-Z]') or fragment=='' and (base:match('^%s*$') or base:match('[.!?]%s+$')) then
+    name=name:gsub('^[a-z]',string.upper)
    end
-   local tail=right:match('^%a+') or ''
-   local inside=fragment~='' and tail~='' and name:lower()==(fragment..tail):lower()
+   local tail=right:match('^[A-Za-z]+') or ''
+   local inside=fragment~='' and tail~='' and P.Normalize(name)==P.Normalize(fragment..tail)
     and not right:sub(#tail+1):match("^[%d\128-\255'%-]")
    local last=pos+(inside and #tail or 0)
    local after=self.text:sub(last+1)
@@ -119,7 +119,12 @@ function Model:Rows(words)
   table.insert(rows[1],1,{label=self.voiceUndo.corrected and 'Undo fix' or 'Undo voice',action='undoVoice'})
   rows[1][6]=nil
  elseif #rows[1]==0 then rows[1][1]={label='No suggestion',empty=true} end
- if self.recipeFilter then
+ if self.whisperChoices then
+  rows[1]={}
+  for _,choice in ipairs(self.whisperChoices) do rows[1][#rows[1]+1]=choice end
+  if #rows[1]==0 then rows[1][1]={label='Check name',action='apply'} end
+  rows[1][#rows[1]+1]={label='Realm  -',char='-',separator=true}
+ elseif self.recipeFilter then
   rows[1]={{label=self.recipeFilter,action='apply'}}
  elseif self.auction then
   rows[1]={{label='Auction wheel',action='ahWheel'}}
@@ -130,7 +135,7 @@ function Model:Rows(words)
    rows[1][#rows[1]+1]={label=self.market and 'WoW search' or 'Market',action='ahMarket'}
   end
  elseif self.mailRecipient then
-  rows[1]={{label='Friends',action='mailFriends'},{label='Names',action='mailNames'},{label='Realm  -',char='-'},{label='Clear',action='clear'}}
+  rows[1]={{label='Friends',action='mailFriends'},{label='Names',action='mailNames'},{label='Realm  -',char='-',separator=true},{label='Clear',action='clear'}}
  elseif not self.search and (self.friendPicker or self.bagPicker) then
   if rows[1][1].empty then rows[1]={} end
   local limit=5-(self.friendPicker and 2 or 0)-(self.bagPicker and 1 or 0)-(self.leaderPicker and 1 or 0)
@@ -141,6 +146,14 @@ function Model:Rows(words)
   elseif self.tradePicker and self.text=='' and not self.voiceUndo and limit>(self.groupPicker and 1 or 0) then
    if #rows[1]>=limit then table.remove(rows[1]) end
    table.insert(rows[1],1,{label='Whisper trader',action='tradeTell'})
+  end
+  if self.whisperKey and self.text=='' and not self.voiceUndo then
+   local slots=limit-(self.groupPicker and 1 or 0)
+   if slots>0 and (#rows[1]<slots or not rows[1][slots].action or rows[1][slots].action=='targetMenu') then
+    if #rows[1]>=slots then table.remove(rows[1],slots) end
+    local leading=rows[1][1] and rows[1][1].action
+    table.insert(rows[1],leading and leading~='targetMenu' and 2 or 1,self.whisperKey)
+   end
   end
   if self.groupPicker and self.text=='' and not self.voiceUndo then
    if #rows[1]>=limit then table.remove(rows[1]) end
@@ -175,14 +188,19 @@ function Model:Rows(words)
   and (before:match('^%s*$') or before:match('[.!?]%s+$'))
  self.upper=(not not capital)~=self.shift
  for r,chars in ipairs(self.numbers and numbers or letters) do
-  rows[r+1]={};for i=1,#chars do local ch=chars:sub(i,i);rows[r+1][i]={label=self.upper and ch:upper() or ch,char=ch} end
+  rows[r+1]={}
+  for i=1,#chars do
+   local ch=chars:sub(i,i)
+   if self.upper then ch=ch:upper() end
+   rows[r+1][i]={label=ch,char=ch}
+  end
  end
  rows[5]={{label='Space',action='space'},{label=self.shift and 'SHIFT' or 'Shift',action='shift'},
   {label=self.numbers and 'ABC' or '123',action='symbols'},{label='Invite',action='invite'},{label='Send',action='send'},
   {label='Options',action='options'},{label='Close',action='close'}}
  if self.search then
   rows[5][4]={label='Clear',action='clear'}
-  rows[5][5]={label=self.recipeFilter and 'Filter' or self.market and 'Search' or 'Apply',action='apply'}
+  rows[5][5]={label=self.whisperChoices and 'Check' or self.recipeFilter and 'Filter' or self.market and 'Search' or 'Apply',action='apply'}
   rows[5][6]={label='Cancel',action='close'}
   rows[5][7]={label='Edit',action='edit'}
   if self.auction and self.completion then rows[5][8]={label=(self.matchCount or 0)>1 and 'Matches' or 'Finish',action='ahComplete'} end
@@ -217,7 +235,7 @@ function Model:KeyGeometry(row,col)
   if delta==0 then return 390,204 end
   return 390+134*delta+(delta<0 and -39 or 39),126
  end
- local width=self.numeric and 158 or row==5 and (740-8*(n-1))/n or row==1 and math.min(self.auction and 212 or 140,(740-8*(n-1))/n) or 58
+ local width=self.numeric and 158 or row==5 and (740-8*(n-1))/n or row==1 and math.min((self.auction or self.whisperChoices) and 212 or 140,(740-8*(n-1))/n) or 58
  return 390+(col-(n+1)/2)*(width+8),width
 end
 function Model:Move(dx,dy)
@@ -274,8 +292,17 @@ function Model:Select(now)
  self.stickBlocked=true;self.stickDir=nil;self.freezeUntil=now+.14
  local key=self.rows[self.row][self.col]
  if key.char then
-  self.lastLetterRow,self.lastLetterCol=self.row,self.col
-  self:Insert(key.label);self.shift=false
+  -- The Realm key has a descriptive caption but inserts just a hyphen.
+  if key.separator then
+   if self:Insert(key.char) then
+    self.row=self.lastLetterRow or 2
+    self.col=math.min(self.lastLetterCol or 5,#self.rows[self.row])
+    self.navX=nil
+   end
+  else
+   self.lastLetterRow,self.lastLetterCol=self.row,self.col
+   self:Insert(key.char);self.shift=false
+  end
  elseif key.insert and self.editor then
   if key.original==self.text and (self.pos or #self.text)==key.caret and not self.anchor then
    local insert=key.insert
@@ -287,7 +314,7 @@ function Model:Select(now)
    elseif P.model==self then P:VoiceChannelNotice('Word too long for this draft.') end
   end
  elseif key.word then
-  local prefix=self.text:match('[%a]+$')
+  local prefix=self.text:match('[A-Za-z\128-\255]+$')
   local base=prefix and self.text:sub(1,#self.text-#prefix) or self.text
   local value=base..key.word..' '
   if self.editor then

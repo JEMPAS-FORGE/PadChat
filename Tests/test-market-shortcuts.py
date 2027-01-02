@@ -16,7 +16,7 @@ local function checkRow()
 end
 local function listAndBack()
  spoke(-1,-1,'Recipes');assert(P.tool.book)
- hit('PAD2');assert(P.model.col==1 and not P.tool and P:GetText()=='ore')
+ hit('PAD2');assert(P.model.col==1 and P.tool.auctionWheel and P.tool.index==4 and P:GetText()=='ore')
 end
 local function wheel()
  hit('PAD1');assert(P.tool.auctionWheel)

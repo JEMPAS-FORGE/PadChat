@@ -8,7 +8,14 @@ l=env['l']
 l.execute(r"""
 P:InitDB();P.openBindingOwner.scripts.OnEvent(P.openBindingOwner,'PLAYER_LOGIN')
 P:Open();P:SetText('keep this draft');P:ShowOptions()
-function ViewReload() P.optionReload.scripts.OnClick();return P.reloadPrompt end
+assert(P.voiceSave.text:GetText()=='Saved')
+P.voiceSave.scripts.OnClick()
+assert(P.optionsFrame:IsShown() and (not P.reloadPrompt or not P.reloadPrompt:IsShown()))
+function ViewReload()
+ P:UXSetPage('Basics');P.recovery.scripts.OnClick()
+ P.uxModal.controls[3].scripts.OnClick()
+ return P.reloadPrompt
+end
 local f=ViewReload()
 assert(f:IsShown() and not P.optionsFrame:IsShown() and f.request=='reload')
 local yes,no=f.confirm,f.cancel
@@ -63,7 +70,7 @@ tick(.55)
 assert(P.auctionSettleUntil and P:AuctionSettingsBusy() and not P:ReloadBlockReason())
 P:ShowOptions();local f=P.optionsFrame
 assert(P.settingsPress and f:IsShown() and P.voiceOptionsFrame==f)
-assert(P.uxTitle:GetText()=='PadChat   /   Settings' and P.voiceSave.text:GetText()=='Reload UI')
+assert(P.uxTitle:GetText()=='PadChat   /   Settings' and P.voiceSave.text:GetText()=='Saved')
 P:UXSetPage('Help')
 assert(f==P.optionsFrame and P.uxTitle:GetText()=='PadChat   /   Settings')
 P.voiceRestart.scripts.OnClick()

@@ -39,10 +39,17 @@ local function prices() start();ready();assert(P.tool.viewListing and P.tool.ite
 local function herb()
  C_AuctionHouse.GetItemKeyInfo=function(k) return {itemName='Sungrass',isCommodity=true} end
  assert(#queries==1 and queries[1]=='Sungrass');ready()
- assert(#P.tool.items==1 and P.tool.items[1].order==2 and P.tool.viewListing)
+ assert(#P.tool.items==1 and P.tool.items[1].order==2 and P.tool.job.ingredient and not P.tool.viewListing)
 end
 """
 cases={
+ 'idle market skips recipe scans':"""market()
+ local ranks,prices=P.PollRecipeRank,P.PollRecipePrices
+ function P:PollRecipeRank()error('idle ranking poll') end
+ function P:PollRecipePrices()error('idle recipe poll') end
+ for i=1,600 do P:PollMarket(.016) end
+ P.PollRecipeRank,P.PollRecipePrices=ranks,prices
+ assert(#queries==0)""",
  'recent art':"""function C_AuctionHouse.GetItemKeyInfo(k)return {itemName='Briarthorn',iconFileID=123,quality=2} end
  market();P:SetText('Briarthorn');hit('PADFORWARD');rows={rows[1]};a.BrowseResultsFrame.browseResults=rows
  C_AuctionHouse.GetBrowseResults=function() return rows end
@@ -57,18 +64,18 @@ cases={
  'failed event':"start();event('AUCTION_HOUSE_BROWSE_FAILURE');P:PollMarket(.2);assert(P.tool.empty and P.tool.items[1].label:find('failed') and #queries==1)",
  'do not pair old query':"prices();P:Close();PadChat_Toggle();assert(P.tool.auctionWheel and not P.tool.job);P:Close();a.activeSearches[1]={1,'ore'};arrived();openResults();assert(P.tool.viewListing)",
  'manual return':"market();P:SetText('Frost Oil');P:Refresh();hit('PADDRIGHT');hit('PADDRIGHT');assert(P.model.rows[1][P.model.col].label=='WoW search');hit('PAD1');assert(P:GetText()=='Frost Oil' and b.text=='ore' and not P.searchField.market and P.model.rows[5][5].label=='Apply' and #queries==0)",
- 'keyboard search key':"market();P:SetText('Item 10');P.model.row=5;P.model.col=5;hit('PAD1');ready();assert(#queries==1 and #P.tool.items==1);hit('PAD1');assert(selected==10)",
+ 'keyboard search key':"market();P:SetText('Item 10');P.model.row=5;P.model.col=5;hit('PAD1');ready();assert(#queries==1 and #P.tool.items==1);hit('PAD1');assert(not selected and P.tool.notice and P.open)",
  'recent':"prices();hit('PAD2');clock=clock+1;P.model.row=1;P.model.col=1;spoke(1,-1,'Recent');hit('PAD1');assert(#queries==2 and queries[2]=='Item')",
  'bag':"market();hit('PADLSHOULDER');assert(P.tool.auction=='ahBags');hit('PAD1');assert(#queries==1 and queries[1]=='Copper Ore')",
  'focus':"market();focus=native('another');hit('PADFORWARD');assert(#queries==0 and not selected)",
  'confirm gesture':"prices();hit('PADFORWARD');assert(not selected and #queries==1 and P.open)",
  'no results':"start();rows={};ready();assert(P.tool.empty and P.tool.items[1].label:find('No matching'))",
- 'browse and prices':"prices();hit('PAD1');assert(selected==13 and not P.open and P:GetText()=='old draft')",
- 'item':"commodity=false;prices();hit('PADDDOWN');hit('PAD1');assert(selected==12)",
+ 'browse and prices':"P.nativeIsolation=false;prices();hit('PAD1');assert(not selected and P.open and P.tool.notice and not P.order);P:Close();assert(P:GetText()=='old draft')",
+ 'item':"commodity=false;prices();hit('PADDDOWN');hit('PAD1');assert(not selected and P.tool.notice and P.open)",
  'recipe':"market();spoke(-1,-1,'Recipes');assert(P.tool.book);hit('PAD1');hit('PAD1');herb();hit('PAD2');assert(P.tool.book and P.tool.book.right)",
- 'shop from recipe':"market();spoke(-1,-1,'Recipes');hit('PADFORWARD');hit('PAD1');assert(P.tool.book and P.tool.book.right);hit('PAD1');herb();hit('PAD1');assert(selected==2)",
+ 'shop from recipe with unavailable quote API':"market();spoke(-1,-1,'Recipes');hit('PADFORWARD');hit('PAD1');assert(P.tool.book and P.tool.book.right);hit('PAD1');herb();hit('PAD1');assert(P.open and not selected and not P.order and P.tool.notice)",
  'wrong row':"start();C_AuctionHouse.GetItemKeyInfo=function()return {itemName='Elsewhere'} end;ready();assert(P.tool.empty);hit('PAD1');assert(not selected)",
- 'no auto search':"market();P:SetText('Sungrass');P:ApplySearchField();assert(#queries==0 and P.open);hit('PAD2');assert(P:GetText()=='old draft')",
+ 'no auto search':"market();P:SetText('Sungrass');P:ApplySearchField();assert(#queries==0 and P.open);hit('PAD2');assert(P.tool.auctionWheel and P:GetText()=='Sungrass');hit('PAD2');assert(P:GetText()=='old draft')",
  'left from results':"arrived();openResults();hit('PADDLEFT');assert(P.searchField.market and not P.tool and #queries==0)",
  'back before response':"start();hit('PAD2');ready();assert(P.open and not P.tool);hit('PADRSHOULDER');assert(P.tool.viewListing)",
  'stale price':"prices();rows[13].minPrice=4;hit('PAD1');assert(P.open and not selected)",
@@ -81,18 +88,12 @@ cases={
  'busy':"start();hit('PAD4');hit('PADFORWARD');assert(#queries==1 and not selected)",
  'changed tab':"prices();a.displayMode={};hit('PAD1');assert(not selected)",
  'query error':"market();C_AuctionHouse.SendBrowseQuery=function()error('unavailable')end;hit('PADFORWARD');assert(P.open and not P.tool and not P.searchField.job)",
- 'tab':"""local anchor={IsShown=function()return true end,GetRight=function()return 100 end,
- GetTop=function()return 140 end,GetEffectiveScale=function()return 1 end}
- a.Tabs={anchor}
- function UIParent:GetEffectiveScale()return 1 end;function UIParent:GetWidth()return 1280 end
- P:UpdateMarketTab();local tab=P.marketTab;assert(tab:IsShown() and tab.point[2]==UIParent and tab.x==103)
- WaylaidHelperAHTab=setmetatable({GetRight=function()return 180 end},{__index=anchor})
- P:UpdateMarketTab();assert(tab.x==183 and #a.Tabs==1)
- tab.scripts.OnClick();assert(not P.tool and P.searchField.market);P:UpdateMarketTab();assert(not tab:IsShown())
- hit('PAD2');P:UpdateMarketTab();assert(not P.open and tab:IsShown())
- a.displayMode={};function a:SetDisplayMode(m) error('Do not change other pages') end
- P:UpdateMarketTab();assert(not tab:IsShown());tab.scripts.OnClick();assert(not P.open)
- visit('CLOSED');assert(not tab:IsShown());tab.scripts.OnClick();assert(not P.open)""",
+ 'wheel without an extra AH tab':"""local anchor={IsShown=function()return true end,GetRight=function()error('Do not measure tabs')end}
+ a.Tabs={anchor}; OneForAllAHTab=anchor; WaylaidHelperAHTab=anchor
+ P:PollMarket(.25);assert(not P.marketTab and not P.UpdateMarketTab and #a.Tabs==1 and not P.open)
+ market();assert(P.searchField and P.searchField.market and not P.marketTab)
+ hit('PAD2');assert(P.tool.auctionWheel);hit('PAD2');P:PollMarket(.25);assert(not P.open and not P.marketTab and a.Tabs[1]==anchor)
+ visit('CLOSED');assert(not P.marketTab)""",
 }
 for name,case in cases.items():
  script=g['env']['prefix']+setup+case+'\nassert(b.text=="ore" and attempts==0 and #sent==initial and #deliveries==0)\n""")'

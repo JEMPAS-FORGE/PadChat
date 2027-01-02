@@ -30,6 +30,32 @@ end
 """
 setup+=localOpen
 cases={
+ 'mixed mouse and pad':"""P.privateBuy=true;enter();focus=b
+ PadChat_Toggle();assert(P.searchField.market and focus==b and not P.tool)
+ P:SetText('silver ore');edge('PADFORWARD','Down')
+ local target=P.frame
+ function GetMouseFoci()return {target} end
+ event('GLOBAL_MOUSE_DOWN','LeftButton');edge('PADFORWARD','Up');tick()
+ assert(#queries==0 and P.open and P.browseKeys)
+ target={GetParent=function()return a end}
+ edge('PAD2','Down');event('GLOBAL_MOUSE_DOWN','LeftButton')
+ edge('PAD2','Up');assert(P.open);tick()
+ assert(not P.open and not P.browseKeys and focus==b and b.text=='ore')
+ assert(P.interruptedSearch and P.interruptedSearch.text=='silver ore')
+ event('GLOBAL_MOUSE_UP','LeftButton');event('GAME_PAD_ACTIVE_CHANGED',true)
+ PadChat_Toggle();assert(P.searchField.market and P:GetText()=='silver ore')
+ hit('PAD2');assert(not P.open)""",
+ 'private search after recorded block':"""P.db.controllerBlockSeen=true;P.db.handoffFlags='currentCoreBindingActive=self'
+ event('ADDON_LOADED','PadChat');assert(P.privateBuy)
+ enter();PadChat_Toggle();assert(P.tool and P.tool.auctionWheel)
+ spoke(0,1,'Market');assert(P.searchField.market)
+ P:SetText('silver ore');assert(not P.model.showMarket)
+ P:ToggleMarket();P:ApplySearchField()
+ assert(P.searchField.market and P:GetText()=='silver ore' and #queries==0)
+ hit('PAD2');assert(P.tool.auctionWheel and P:GetText()=='silver ore');hit('PAD2');assert(not P.open)""",
+ 'stale handoff':"""openBuy();function GetMouseFoci()return {a} end
+ event('GLOBAL_MOUSE_DOWN','LeftButton');P:Close();P:OpenMarketSearch(b)
+ tick();assert(P.open and P.searchField.market and P.browseKeys)""",
  'trade interrupts search':"""openBuy();P:SetText('steel sword')
  edge('PADFORWARD','Down')
  o.scripts.OnEvent(o,'TRADE_SHOW');assert(not P.open and not P.browseKeys and P:GetText()=='old draft')
@@ -62,7 +88,7 @@ cases={
  assert(P.open and P.browseKeys and P.tool.auctionWheel and not P.keyboardBindingsActive)
  spoke(0,1,'Market');assert(P.searchField.market and not P.tool)
  hit('PAD1');assert(P.tool.auctionWheel)
- hit('PAD2');assert(P.open and not P.tool);hit('PAD2');waitForBuy()
+ hit('PAD2');assert(P.open and not P.tool);hit('PAD2');assert(P.tool.auctionWheel);hit('PAD2');waitForBuy()
  assert(not P.open and P:GetText()=='old draft')
  enter();waitForBuy();assert(not P.open)
  visit('SHOW');waitForBuy();assert(not P.open)
@@ -111,6 +137,7 @@ cases={
  'clear':"""planSix();local p=P.tool.prefs;local saved=p.pins
  p.plan[99999999]=3;P.ordered={[2]={confirmed=true,qty=4}}
  local other={plan={[5]=6}};P.db.materialPrefs.other=other
+ P:ReviewShoppingList(false);assert(P.tool.auction=='ahList' and p.plan[99999999]==3)
  clearReview();assert(P.preview.text:find('2 planned recipes'))
  hit('PADDDOWN');hit('PAD1')
  assert(not next(p.plan) and p.pins==saved and other.plan[5]==6 and P.ordered[2].qty==4)
@@ -122,7 +149,7 @@ cases={
  edge('PAD1','Down');visit('CLOSED');edge('PAD1','Up');assert(not P.open and next(p.plan))""",
  'mouse clear':"""planSix();local t=P.toolHeader.shopping;local btn=t[3]
  assert(btn.point[2]+btn.w<P.toolHeader.middle.point[2])
- btn.scripts.OnClick(btn);assert(P.tool.auction=='ahClear')
+ btn.scripts.OnMouseDown(btn,'LeftButton');btn.scripts.OnClick(btn,'LeftButton');assert(P.tool.auction=='ahClear')
  local c=P.toolButtons[2];c.scripts.OnClick(c,'LeftButton');assert(P.tool.auction=='ahClear')
  c.scripts.OnMouseDown(c,'LeftButton');c.scripts.OnClick(c,'LeftButton');assert(P.tool.planCount==0)""",
 }

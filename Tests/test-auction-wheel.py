@@ -7,6 +7,9 @@ setup=g['setup']+"""
 function mt:SetRotation(a) self.angle=a end
 function mt:SetTexCoord(...) self.uv={...} end
 function mt:SetAlpha(a) self.alpha=a end
+ function mt:CreateMaskTexture() return self:CreateTexture() end
+ function mt:AddMaskTexture(m) assert(not self.mask);self.mask=m end
+ function mt:RemoveMaskTexture(m) assert(self.mask==m);self.mask=nil end
 function mt:EnableGamePadStick() end
 local function stick(which,x,y)
  P.frame.scripts.OnGamePadStick(P.frame,which,x,y)
@@ -21,6 +24,40 @@ local function wheel()
 end
 """
 cases={
+ 'matching chat and market dials':"""for _,theme in ipairs(P.themeChoices) do
+  P.db.appearance={theme=theme}
+  local r=wheel()
+  local faction=theme=='Alliance' or theme=='Horde' or P.classStyles[theme]~=nil
+  local rim=r.pcOrbit and r.pcOrbit.pcDesign
+  local sparkle=r.pcSpark and r.pcSpark.pcDesign
+  local hub=r.hub.texture
+  if P.classStyles[theme] then
+   assert(r.pcClassCrest and r.pcClassCrest:IsShown() and not sparkle)
+   assert(r.pcClassCrest.art.texture==P.classStyles[theme].file and r.pcOrbit.texture==r.pcClassCrest.art.texture)
+   assert(not P.frame.pcClassCrest or not P.frame.pcClassCrest:IsShown())
+  end
+  assert(r.ring:IsShown()~=faction and r.hub:IsShown()~=faction and r.hot:IsShown() and r.pcAura:IsShown())
+  if not faction then
+   assert(r.ring.texture:find('WheelArt') and r.ring.uv[1]==4/8)
+   assert(r.ring.uv[3]==(theme=='Modern' and 256/1024 or 0))
+   assert(r.hot.uv[3]==512/1024 and r.hot.uv[1]==r.ring.uv[1])
+  end
+  for i=1,5 do
+   local theta=2*math.pi*(i-1)/5
+   stick('Right',math.sin(theta),math.cos(theta))
+   if r.scripts.OnUpdate then r.scripts.OnUpdate(r,.2) end
+   if faction then assert(r.hot.uv[3]==(i==1 and 852 or 682)/1024) end
+   assert(r.pcAura.pcDesign=='aura' and r.pcAura:IsShown())
+   assert(r.index==i and math.abs(r.hot.angle-(math.pi-theta))<.001)
+   assert(math.abs(r.pointer.angle-r.hot.angle)<.001 and r.buttons[i].badge.w==44)
+  end
+  hit('PAD2');visit('CLOSED');AuctionHouseFrame=nil;clock=clock+2;P:Open();P:Wheel()
+  assert(r.title.text=='CHANNEL' and #r.session.items==8)
+  assert((r.pcOrbit and r.pcOrbit.pcDesign)==rim and (r.pcSpark and r.pcSpark.pcDesign)==sparkle)
+  assert(r.hub.texture==hub and not r.buttons[1].badge.mask and not r.buttons[6].badge.mask)
+  assert(r.ring:IsShown()~=faction and r.hot:IsShown() and r.pcAura:IsShown())
+  P:Close();AuctionHouseFrame=a;visit('SHOW')
+ end""",
  'entry prompt':"""visit('CLOSED')
  function mt:SetFont(face,size)self.fontSize=size end
  function mt:SetTextColor(r,g,b) self.ink={r,g,b} end
@@ -31,11 +68,10 @@ cases={
  local f=P.marketHint
  assert(f and f:IsShown() and not P.open and f.text.text:find('L2 + Touchpad',1,true) and f.text.text:find('F9'))
  assert(not f.scripts.OnClick and not f.scripts.OnKeyDown and not f.scripts.OnGamePadButtonDown)
- assert(f.point[1]=='CENTER' and f.point[2]==UIParent and f.point[3]=='CENTER' and f.point[4]==0 and f.point[5]==0)
- assert(f.text.fontSize==32 and f.title.fontSize==24 and f.h==104)
- for _,line in ipairs({f.text,f.title}) do
-  assert(line.ink[2]==1 and line.ink[1]<.6 and line.ink[3]<.7 and not line.text:find('|'))
- end
+ assert(f.point[1]=='TOP' and f.point[2]==UIParent and f.point[3]=='TOP' and f.point[4]==0 and f.point[5]==-24)
+ assert(f.text.fontSize==24 and f.title.fontSize==16 and f.h==68 and f.w<600)
+ assert(f.text.ink[2]==1 and f.text.ink[1]<.7 and not f.text.text:find('|'))
+ assert(f.title.text:find('Open PadChat') and f.title.ink[1]==1 and f.noticeSkin.tone=='market')
  f.scripts.OnUpdate(f,2.375);assert(f.alpha==1)
  visit('SHOW');f.scripts.OnUpdate(f,.375);assert(f.alpha>.4 and f.alpha<.5)
  f.scripts.OnUpdate(f,.234375);assert(f:IsShown() and f.alpha>0)
@@ -51,6 +87,19 @@ cases={
  P.db.bindings.keyboard='NONE';visit('SHOW');local f=P.marketHint
  assert(f:IsShown() and f.text.text:find('RT + right stick',1,true) and not f.text.text:find('NONE'))
  visit('CLOSED');P.tvActionFailed=true;visit('SHOW');assert(not f:IsShown())""",
+ 'faction skin':"""P.db.appearance={theme='Horde'}
+ local r=wheel()
+ assert(r.pcFaction=='Horde' and not r.ring:IsShown() and not r.hub:IsShown() and r.pcAura:IsShown())
+ assert(not r.gold or not r.gold:IsShown())
+ assert(r.pcHintShade:IsShown())
+ for i=1,5 do
+  local b=r.buttons[i]
+  assert(b.badge.mask==b.badgeMask and b.badge.mask.texture:find('TempPortraitAlphaMask'))
+  assert(b.pcBezel:IsShown() and b.pcCaptionShade:IsShown())
+  assert(b.pcBezel.pcDesign==(i==r.index and 'sun' or 'bez'))
+ end
+ stick('Right',1,0);assert(r.index==2 and r.last:IsShown() and r.last.uv[3]==852/1024 and r.hot.uv[3]==682/1024)
+ hit('PAD2');assert(not r.session)""",
  'poll release':"""local r=wheel()
  local axis={x=0,y=1}
  C_GamePad={GetActiveDeviceID=function() return 3 end,GetDeviceMappedState=function() return {sticks={{x=0,y=0},axis}} end}
@@ -68,16 +117,25 @@ cases={
  'lift':"""function P.frame:GetTop() return 665 end
  function UIParent:GetHeight()return 940 end
  function P.frame:GetScale()return 1 end
- local r=wheel();assert(r.point[5]==-90 and r.help.text:find('release'))
+ local r=wheel();assert(r.carrier.point[5]==126 and r.point[5]==-216 and r.help.text:find('release'))
  hit('PAD2');visit('CLOSED');AuctionHouseFrame=nil;clock=clock+2;P:Open();P:Wheel()
- assert(r.point[5]==-248)
+ assert(r.carrier.point[5]==64 and r.point[5]==-216)
  P:Close();AuctionHouseFrame=a;visit('SHOW');function P.frame:GetTop()return 920 end
- wheel();assert(r.point[5]==-188)""",
+ wheel();assert(r.carrier.point[5]==12 and r.point[5]==-216)""",
  'cancel':"""wheel();hit('PADFORWARD');assert(P.tool.auctionWheel)
  hit('PAD2');assert(not P.open and not P.browseKeys and not P.channelDial.session and P:GetText()=='old draft')""",
  'mouse':"""local r=wheel();local btn=r.buttons[4]
- btn.scripts.OnEnter(btn);assert(r.index==4);btn.scripts.OnClick(btn)
+ btn.scripts.OnEnter(btn);assert(r.index==4);btn.scripts.OnMouseDown(btn,'LeftButton');btn.scripts.OnClick(btn,'LeftButton')
  assert(not r.session and P.tool.book and P.searchField.market)""",
+ 'manual selection':"""P.db.appearance={releaseWheel=false}
+ local r=wheel();assert(r.help.text:find('Aim and confirm'))
+ stick('Right',-1,-1);stick('Right',0,0)
+ assert(P.tool.auctionWheel and r.index==4)
+ hit('PAD1');assert(P.tool.book and P.searchField.market)""",
+ 'resized before release':"""local r=wheel()
+ stick('Right',-1,-1);event('DISPLAY_SIZE_CHANGED');stick('Right',0,0)
+ assert(P.tool.auctionWheel and r.index==4 and not P.tool.aimed)
+ stick('Right',-1,-1);stick('Right',0,0);assert(P.tool.book)""",
  'stale confirmation':"""wheel();edge('PAD1','Down');stick('Right',1,0);edge('PAD1','Up')
  assert(P.tool.auctionWheel and P.tool.index==2)""",
  'exit held':"""wheel();edge('PAD1','Down');visit('CLOSED');edge('PAD1','Up')
@@ -93,24 +151,30 @@ cases={
  stick('Left',0,0);stick('Left',0,-1);assert(P.model.row==2)""",
  'draft resume':"""local r=wheel();hit('PAD2');visit('CLOSED');AuctionHouseFrame=nil;clock=clock+2;P:Open()
  P:SetText('check this first');P:ChooseRoute('WHISPER','Sample-Realm');P:Wheel()
- assert(r.buttons[8].caption.text=='Recent (1)' and r.title.text=='CHANNEL')
- stick('Right',-1,1);assert(r.index==8 and r.title.text=='1 DRAFT')
+ assert(r.buttons[8].caption.text=='Reply' and r.title.text=='CHANNEL')
+ assert(r.chatLists[2].text.text:find('Recent',1,true) and r.chatLists[2].count.text=='1')
+ stick('Right',-1,1);assert(r.index==8 and r.target.text=='Reply')
  stick('Right',0,1);assert(r.index==1 and r.title.text=='CHANNEL')
- local function cross()
-  local btn=P.buttons.PAD1
+ local function press(key)
+  local btn=P.buttons[key]
   btn.scripts.OnClick(btn,'LeftButton',true)
   btn.scripts.OnClick(btn,'LeftButton',false)
  end
- stick('Right',-1,1);stick('Right',0,0);cross()
+ press('PAD4')
+ assert(not P.tool.wheel and #sent==initial)
  assert(P.tool.title=='Recent' and P.tool.items[1].resume and P.channel.text=='Chat  /  Recent')
  assert(P.hint2.text:find('resume') and not P.preview.text:find('check this first'))
- cross();assert(P:GetText()=='check this first' and P.channel.text~='Chat  /  Recent')
- P:Close();AuctionHouseFrame=a;visit('SHOW');wheel();assert(r.buttons[5].caption.text=='Bags' and not r.buttons[6]:IsShown())""",
+ press('PAD1');assert(P:GetText()=='check this first' and P.channel.text~='Chat  /  Recent')
+ P:Close();AuctionHouseFrame=a;visit('SHOW');wheel();assert(r.buttons[5].caption.text=='Bags' and not r.buttons[6]:IsShown())
+ assert(not r.chatLists[1]:IsShown() and not r.chatLists[2]:IsShown())""",
  'skin reset':"""local r=wheel();hit('PAD2');visit('CLOSED');AuctionHouseFrame=nil;clock=clock+2;P:Open();P:Wheel()
  assert(P.tool.wheel and not P.tool.auctionWheel and r.title.text=='CHANNEL')
  assert(r.buttons[1].caption.text=='Say' and r.buttons[1].badge.texture:find('ChannelDial'))
+ assert(not r.buttons[1].badge.mask and not r.buttons[1].pcBezel:IsShown())
  stick('Left',1,0);assert(r.index==1);stick('Right',-1,0);assert(r.index==7)
- P:Close();AuctionHouseFrame=a;visit('SHOW');wheel();assert(r.title.text=='AUCTIONS' and r.buttons[1].caption.text=='Market')""",
+ P:Close();P.db.appearance={theme='Alliance'}
+ AuctionHouseFrame=a;visit('SHOW');wheel();assert(r.title.text=='AUCTIONS' and r.buttons[1].caption.text=='Market')
+ assert(r.buttons[1].badge.mask and r.buttons[1].pcBezel.pcDesign=='ice')""",
  'modal':"""wheel();a.BuyDialog={IsVisible=visible};hit('PAD1');assert(not P.open)""",
  'query loaded':"""arrived();wheel();hit('PADRSHOULDER');assert(P.tool.viewListing and not P.searchField.market)""",
  'poll':"""local r=wheel()

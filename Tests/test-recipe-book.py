@@ -50,10 +50,10 @@ linked=false;event('TRADE_SKILL_LIST_UPDATE');clock=clock+1;P:PollProfession(.3)
 assert(#P.db.recipeBooks[guid][185]==1)
 ProfessionsFrame=nil;active=false;b.text='';PadChat_Toggle();P:AuctionList('ahMaterials')
 t=P.tool;assert(#t.book.groups==2);tap('PAD3');assert(t.book.group==2 and #t.items==2)
-local function mouse(i) local btn=P.recipePanel.cells[i];btn.scripts.OnClick(btn) end
+local function mouse(i) local btn=P.recipePanel.cells[i];btn.scripts.OnMouseDown(btn,'LeftButton');btn.scripts.OnClick(btn,'LeftButton') end
 mouse(1);assert(t.book.right);mouse(11);assert(not P.open and b.text=='Crystal Vial')
 b.text='';PadChat_Toggle();P:AuctionList('ahMaterials');tap('PAD2')
-assert(not P.tool and not P.recipePanel:IsShown());P:AuctionList('ahMaterials')
+assert(P.tool.auctionWheel and not P.recipePanel:IsShown());tap('PAD1');assert(P.tool.book)
 b.text='new';mouse(11);assert(b.text=='new');P:Close()
 guid='B';known={};b.text='';PadChat_Toggle();P:AuctionList('ahMaterials');assert(P.tool.empty)
 assert(attempts==0 and #sent==initial and #deliveries==0)

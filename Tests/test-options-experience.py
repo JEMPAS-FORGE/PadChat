@@ -3,19 +3,40 @@ import sys,json
 root=Path(__file__).resolve().parent.parent
 
 from lupa.lua51 import LuaRuntime
-l=LuaRuntime(unpack_returned_tuples=True)
-fixture=(root/'Tests/Fixtures/options-runtime.lua').read_text(encoding='utf-8-sig')
-fixture=fixture.replace('name=name,scripts={},attrs={}','name=name,scripts={},attrs={},shown=true')
-fixture=fixture.replace("'SetJustifyH'", "'SetJustifyH','SetJustifyV'")
-l.execute(fixture)
-l.execute('function GetBindingAction() return "" end;reloads=0;function ReloadUI() reloads=reloads+1 end')
-addon=root/'PadChat'
-for line in (addon/'PadChat.toc').read_text(encoding='utf-8-sig').splitlines():
-    if line.endswith('.lua'):l.execute((addon/line).read_text(encoding='utf-8-sig'),'PadChat',l.globals().P)
+def load_settings(before_addon=''):
+    l=LuaRuntime(unpack_returned_tuples=True)
+    fixture=(root/'Tests/Fixtures/options-runtime.lua').read_text(encoding='utf-8-sig')
+    fixture=fixture.replace('name=name,scripts={},attrs={}','name=name,scripts={},attrs={},shown=true')
+    fixture=fixture.replace("'SetJustifyH'", "'SetJustifyH','SetJustifyV'")
+    l.execute(fixture)
+    if before_addon:
+        l.execute(before_addon)
+    l.execute('function GetBindingAction() return "" end;reloads=0;function ReloadUI() reloads=reloads+1 end')
+    addon=root/'PadChat'
+    for line in (addon/'PadChat.toc').read_text(encoding='utf-8-sig').splitlines():
+        if line.endswith('.lua'):l.execute((addon/line).read_text(encoding='utf-8-sig'),'PadChat',l.globals().P)
+    return l
+
+l=load_settings()
 l.execute('''
 P:InitDB();P.openBindingOwner.scripts.OnEvent(P.openBindingOwner,'PLAYER_LOGIN');P:Open();P:SetText('preserved draft');P:ShowOptions()
 assert(P.uxPage=='Controls' and P.optionsFrame:IsShown() and not P:UXDirty())
 assert(#UISpecialFrames==0 and bindings.ESCAPE.owner==P.optionOwner)
+P:UXSetPage('Basics');assert(P.uxActiveVoice:GetText():find('F9'))
+P.db.voiceGuideStep=2;P:UXRefresh();assert(P.quickSetup.text:GetText():find('2 / 4'))
+P.quickSetup.scripts.OnClick()
+assert(P.db.voiceGuideStep==2 and P.uxPage=='Help' and P.voiceInfo:GetText()==P:VoiceGuideText())
+P.db.voiceGuideStep=nil;P:UXSetPage('Basics')
+P:NoteInput(false);P.quickGuide.scripts.OnClick()
+assert(P.uxModalText:GetText():find('Enter finishes editing') and P.uxModalText:GetText():find('F9'))
+P:UXDismissModal();P:NoteInput(true);P.quickGuide.scripts.OnClick()
+assert(P.uxModalText:GetText():find('right stick'))
+assert(P.uxModalTitle:GetText():find('first message'))
+P:OptionsAction('activate');assert(P.uxModalText:GetText():find('Shopping List'))
+P.uxModal.controls[2].scripts.OnClick();assert(P.uxModalText:GetText():find('Flips'))
+P:OptionsAction('activate');assert(P.uxModalText:GetText():find('deposits'))
+P:OptionsAction('activate');assert(not P.uxModal and not P:UXDirty() and P.uxPage=='Basics')
+P:UXSetPage('Controls')
 P.optionActions.ESCAPE.scripts.OnClick()
 assert(not P.optionsFrame:IsShown() and not bindings.ESCAPE)
 P:ShowOptions()
@@ -43,6 +64,74 @@ P:OptionsAction('right');assert(P.uxPicker.selected==7);P:OptionsAction('down');
 assert(P.pendingVoice.mic=='Mic 07' and P.db.voiceOptions.mic=='@windows-default')
 P.voiceMic.scripts.OnClick();assert(P.uxPicker.selected==9);P:OptionsAction('down');P:OptionsAction('close')
 assert(P.pendingVoice.mic=='Mic 07')
+-- Press and release must identify the same action even when rows are reused.
+do
+ local acted=0
+ local function nextDialog()
+  P:UXDialog('Different choice','Second prompt',{{'Apply',function()acted=acted+1 end}})
+ end
+ P:UXDialog('First choice','Initial prompt',{{'Continue',nextDialog}})
+ local row=P.uxModal.controls[1]
+ if row.scripts.OnMouseDown then row.scripts.OnMouseDown(row,'LeftButton') end
+ P:UXAction('activate')
+ assert(P.uxModal.controls[1]==row)
+ row.scripts.OnClick(row,'LeftButton')
+ assert(acted==0 and P.uxModal,'a held mouse click ran a different confirmation')
+ row.scripts.OnMouseDown(row,'LeftButton');row.scripts.OnClick(row,'LeftButton')
+ assert(acted==1 and not P.uxModal)
+ P.voiceMic.scripts.OnClick()
+ local mic=P.pendingVoice.mic
+ local first=P.uxModal.controls[1]
+ first.scripts.OnMouseDown(first,'LeftButton')
+ P:OptionsAction('right');assert(P.uxModal.controls[1]==first)
+ first.scripts.OnClick(first,'LeftButton')
+ assert(P.uxPicker and P.pendingVoice.mic==mic)
+ first.scripts.OnMouseDown(first,'LeftButton');first.scripts.OnLeave(first)
+ first.scripts.OnClick(first,'LeftButton')
+ assert(P.uxPicker and P.pendingVoice.mic==mic)
+ P:UXAction('close')
+end
+-- A wide font and two identical device prefixes must not hide the actual choice.
+do
+ local proto=getmetatable(P.openBindingOwner).__index
+ local old=proto.GetUnboundedStringWidth
+ function proto:GetUnboundedStringWidth()
+  local w=0
+  for line in self:GetText():gmatch('[^\\n]+') do w=math.max(w,#line*9) end
+  return w
+ end
+ local key,chan=P.pendingOptions.keyboard,P.pendingOptions.channelKey
+ local mic,devices=P.pendingVoice.mic,C_VoiceChat.GetAvailableInputDevices
+ local stem=string.rep('ÜSB conference audio • ',8)
+ local first,second=stem..'device 01',stem..'device 02'
+ C_VoiceChat.GetAvailableInputDevices=function()return {{displayName=first},{displayName=second}} end
+ P.pendingVoice.mic=first;P:UXRefresh()
+ local line=P.voiceMic.text
+ assert(line:GetText():find('…') and line:GetText():find('device 01') and line:GetUnboundedStringWidth()<=line.w)
+ assert(P:ShortcutHint(P.voiceMic):find(first,1,true))
+ P.voiceMic.scripts.OnClick()
+ local a,b=P.uxModal.controls[3],P.uxModal.controls[4]
+ assert(a.currentLabel:IsShown() and a.text.w==575 and a.text:GetUnboundedStringWidth()<=575)
+ assert(a.text:GetText():find('device 01') and b.text:GetText():find('device 02'))
+ assert(a.text:GetText():gsub('Ü',''):gsub('…',''):gsub('•',''):find('[\\128-\\255]')==nil)
+ b.scripts.OnClick()
+ assert(P.pendingVoice.mic==second and P.db.voiceOptions.mic=='@windows-default')
+ assert(P.voiceMic.text:GetText():find('device 02'))
+ P:UXSetPage('Controls')
+ P.pendingOptions.keyboard='CTRL-SHIFT-ALT-NUMPADMULTIPLY'
+ P.pendingOptions.channelKey='CTRL-SHIFT-ALT-MOUSEWHEELDOWN'
+ assert(P:ValidActionKey(P.pendingOptions.keyboard) and P:ValidActionKey(P.pendingOptions.channelKey))
+ P:UXRefresh()
+ assert(P.optionKey.text:GetText():find('Num MULTIPLY') and P.channelKey.text:GetText():find('Wheel down'))
+ assert(P.optionKey.text:GetUnboundedStringWidth()<=P.optionKey.text.w)
+ assert(P:ShortcutHint(P.optionKey):find(P.pendingOptions.keyboard,1,true))
+ assert(P:ShortcutHint(P.channelKey):find(P.pendingOptions.channelKey,1,true))
+ proto.GetUnboundedStringWidth=old
+ P.pendingOptions.keyboard,P.pendingOptions.channelKey=key,chan
+ P.pendingVoice.mic,C_VoiceChat.GetAvailableInputDevices=mic,devices
+ P:UXSetPage('Voice')
+ assert(P.voiceMic.text:GetText():find(mic,1,true))
+end
 P.voiceMic.scripts.OnClick();P.uxModal.controls[3].scripts.OnEnter();assert(P.uxPicker.selected==9)
 P:OptionsAction('down');assert(P.uxPicker.selected==10);P:OptionsAction('close')
 P:UXSetPage('Appearance');P.appearanceSize.scripts.OnClick();P:OptionsAction('down');P:OptionsAction('activate')
@@ -58,11 +147,25 @@ P:OptionsAction('close');assert(P:UXDirty())
 combat=true;P.optionsFrame:Hide();assert(not P.optionsFrame:IsShown() and P.pendingAppearance.size==20);combat=false
 P:ShowOptions();assert(P.pendingAppearance.size==20 and P.pendingVoice.mic=='Mic 07')
 P.db.voiceGuideStep=3;P:UXSaveReload()
-assert(P.reloadPrompt:IsShown() and P.reloadPrompt.request=='saved')
-P.reloadPrompt.cancel.scripts.OnClick()
+assert(not P.reloadPrompt and P.optionsFrame:IsShown() and not P:UXDirty() and P.voiceAwaitingSync)
+assert(P.voiceSave.text:GetText()=='Saved' and P.voiceInfo:GetText():find('reload or logout'))
+P.voiceSave.scripts.OnClick()
+assert(not P.reloadPrompt and not P.uxModal)
+P:UXClose()
 assert(reloads==0 and P.db.appearanceWire=='PCA1;20;CENTER;1;1' and P.db.voiceGuideStep==4)
 assert(P.db.voiceOptions.mic=='Mic 07' and P.db.bindings.button=='NONE' and P:GetText()=='preserved draft' and not P.optionsFrame:IsShown())
 P:ShowOptions();assert(not P:UXDirty())
+-- Saving while leaving honours the original destination. Voice-only edits
+-- never rewrite override bindings or force an interface reload.
+local applyVoice,applyOpen=P.ApplyVoiceBindings,P.ApplyOpenBindings
+function P:ApplyVoiceBindings() error('unexpected rebinding') end
+function P:ApplyOpenBindings() error('unexpected rebinding') end
+P.pendingVoice.mic='Mic 08';P.pendingVoice.vocabulary='Druid, Thunder Bluff'
+P.pendingAppearance.meter=false;P:UXClose();P.uxModal.index=1;P:OptionsAction('activate')
+assert(not P.optionsFrame:IsShown() and not P.reloadPrompt and P.db.voiceOptions.mic=='Mic 08')
+P.ApplyVoiceBindings=applyVoice;P.ApplyOpenBindings=applyOpen
+P:ShowOptions();assert(P.pendingVoice.vocabulary=='Druid, Thunder Bluff' and not P.pendingAppearance.meter and not P:UXDirty())
+assert(P:VoiceTestInstructions():find('reload or logout'))
 P.pendingAppearance.size=24;P:UXClose();P.uxModal.index=2;P:OptionsAction('activate')
 assert(not P.optionsFrame:IsShown() and P.db.appearance.size==20 and reloads==0)
 -- Picker/dialog controls are pooled: repeated opens do not grow native frames.
@@ -144,7 +247,122 @@ assert(P.uxModalText:GetText():find('Last delivery',1,true) and not P.uxModalTex
 P:OptionsAction('close')
 assert(#sent==0)
 ''')
-report={'passed':True,'actualTocLoaded':True,'checks':['four pages and a unified shortcut grid with preserved pending edits','finite lists, current selection, paging and cancellation','Save/Discard/Stay including external hide and combat suspension','appearance wire and saved voice migration','bounded modal frame pool','200 navigation actions without setting changes','PTT capture isolation','bounded v2 Trade/whisper probe','explicit recovery, wrong-token rejection, uncertainty and editable draft without sending'],
+
+# First connection when WoW still owns a menu, plus hotplug while editing.
+start_settings = load_settings()
+start_settings.execute("""
+local vendor=1118
+C_GamePad=C_GamePad or {}
+function C_GamePad.GetAllDeviceIDs() return {1} end
+function C_GamePad.GetDeviceRawState() return {vendorID=vendor,productID=654} end
+local native=P.NativeMenuOpen
+function P:NativeMenuOpen() return true end
+P:InitDB()
+P.openBindingOwner.scripts.OnEvent(P.openBindingOwner,'PLAYER_LOGIN')
+assert(not P.db.controllerSetupSeen and not (P.optionsFrame and P.optionsFrame:IsShown()),'setup unavailable at login')
+P.NativeMenuOpen=native
+for _,field in ipairs({'bankOpen','auctionOpen','tradeOpen','professionOpen','directVoicePending','vendorOpen'}) do
+ P[field]=true;P:ControllerOnboarding();P[field]=nil
+ assert(not P.db.controllerSetupSeen and not (P.optionsFrame and P.optionsFrame:IsShown()),field)
+end
+P:ShowOptions(true);P.pendingAppearance.battery='Off'
+P:QuickGuide(2)
+local modal=P.uxModal
+P:ControllerOnboarding()
+assert(P.pendingAppearance.battery=='Off' and P.uxModal==modal and not P.db.controllerSetupSeen)
+P:UXDismissModal();P.pendingAppearance=P:AppearanceSettings();P:UXClose()
+P:ControllerOnboarding()
+assert(P.db.controllerSetupSeen and P.uxPage=='Basics' and P.uxModal)
+assert(P.uxModalTitle:GetText():find('controller') and P.uxModal.index==1)
+P:OptionsAction('right');P:OptionsAction('right');P:OptionsAction('activate')
+assert(P.testingButtons and not P:UXDirty())
+P:OptionsAction('close');assert(not P.testingButtons and not P:UXDirty())
+P:WelcomeController()
+P:OptionsAction('activate')
+assert(P.uxPicker and P.uxModalTitle:GetText():find('Open PadChat'))
+P:OptionsAction('close')
+assert(not P:UXDirty() and P.db.bindings.button=='AUTO')
+P:UXClose();P:ControllerOnboarding();assert(not P.optionsFrame:IsShown())
+P:Open();P:SetText('Unsent draft');P:ShowOptions(true)
+P:NoteInput(true)
+P:QuickGuide()
+assert(P.uxModalText:GetText():find('Set buttons') and not P.uxModalText:GetText():find('F9'))
+local dialog=P.uxModal
+P:NoteInput(false);P:SettingsInputHints()
+assert(P.uxModal==dialog and P.uxModalText:GetText():find('F9') and P.uxModalText:GetText():find('Enter finishes editing'))
+P:NoteInput(true);P:SettingsInputHints()
+assert(P.uxModal==dialog and P.uxModalText:GetText():find('right stick'))
+P.uxModal.controls[2].scripts.OnClick()
+assert(P.uxPicker and P.uxModalTitle:GetText():find('Open PadChat'))
+P:OptionsAction('close')
+vendor=1356
+P.db.bindings.keyboard='CTRL--';P:UXRefresh();P:QuickGuide()
+assert(P.uxModalText:GetText():find('Touchpad') and not P.uxModalText:GetText():find('|',1,true))
+assert(not P.uxActiveVoice:GetText():find('|',1,true))
+P:NoteInput(false);P:SettingsInputHints()
+assert(P.uxModalText:GetText():find('CTRL + -',1,true))
+P.db.bindings.keyboard='NONE';P.db.bindings.button='NONE'
+P:QuickGuide()
+assert(P.uxModalText:GetText():find('minimap') and not P.uxModalText:GetText():find('NONE'))
+vendor=1118
+P.db.bindings.button='PADLSTICK';P.db.bindings.modifier='PADLTRIGGER'
+P.pendingAppearance.releaseWheel=false
+P:NoteInput(true);P:QuickGuide()
+assert(P.uxModalText:GetText():find('LT + left stick',1,true) and P.uxModalText:GetText():find('press A',1,true))
+assert(not P.uxModalText:GetText():find('Cross') and not P.uxModalText:GetText():find('L2'))
+for i=2,4 do
+ P:OptionsAction('activate');assert(P.uxModalTitle:GetText():find(i..' / 4'))
+end
+P:OptionsAction('activate')
+assert(not P.uxModal and P:GetText()=='Unsent draft' and reloads==0 and #sent==0)
+""")
+
+wizard = load_settings()
+wizard.execute("""
+P:InitDB();P.openBindingOwner.scripts.OnEvent(P.openBindingOwner,'PLAYER_LOGIN')
+P:Open();P:SetText('guide draft');P:ShowOptions(true)
+P:QuickGuide()
+for _,b in ipairs(P.uxModal.controls) do if b.text:GetText()=='Voice help' then b.scripts.OnClick();break end end
+assert(P.uxModalTitle:GetText():find('voice typing') and P.uxModalText:GetText():find('Clipboard'))
+P:OptionsAction('right');P:OptionsAction('activate')
+assert(P.uxPage=='Voice' and P.uxControls[P.uxIndex]==P.quickTest and not P.voiceCheckDeadline)
+P:UXSetPage('Basics');P.quickSetup.scripts.OnClick()
+assert(P.db.voiceGuideStep==1 and P.quickSetup.text:GetText():find('1 / 4'))
+P:OptionsAction('activate')
+assert(P.db.voiceGuideStep==2)
+P.pendingOptions.keyboard=P:VoiceBindingKey(P.pendingVoice)
+P:NextVoiceGuide()
+assert(P.db.voiceGuideStep==2 and P.voiceInfo:GetText():find('different shortcuts'))
+P.pendingOptions.keyboard=P.db.bindings.keyboard
+P:NextVoiceGuide()
+assert(P.db.voiceGuideStep==3 and P.voiceSave.text:GetText()=='Save')
+assert(P.voiceInfo:GetText():find('Save') and P.quickSetup.text:GetText():find('3 / 4'))
+assert(P.uxControls[P.uxIndex]==P.voiceSave and not P.voiceCheckDeadline)
+P:PreviousVoiceGuide()
+assert(P.db.voiceGuideStep==2 and P.voiceSave.text:GetText()=='Saved')
+P:WriteVoiceWire(P.db.voiceOptions)
+P:NextVoiceGuide()
+assert(P.db.voiceGuideStep==3 and P.voiceSave.text:GetText()=='Save')
+P:PreviousVoiceGuide()
+P.voiceAwaitingSync=nil -- simulate reopening WoW with identical saved values
+P.pendingVoice.enabled=false
+P:NextVoiceGuide()
+assert(P.db.voiceGuideStep==2 and P.voiceInfo:GetText():find('Turn on Voice'))
+P.pendingVoice.enabled=true
+P:NextVoiceGuide()
+assert(P.db.voiceGuideStep==4 and P.voiceSave.text:GetText()=='Saved')
+assert(P.voiceInfo:GetText():find('Setup 4/4'))
+P:UXSetPage('Basics');P.quickSetup.scripts.OnClick()
+assert(P.uxControls[P.uxIndex]==P.voiceTest and not P.voiceCheckDeadline)
+P:VoiceGuideChecked('test','hello')
+assert(not P.db.voiceGuideStep and P.quickSetup.text:GetText()=='Guided voice setup')
+assert(P:GetText()=='guide draft' and #sent==0 and reloads==0)
+for _,v in ipairs({'bad',0,2.1,5,true,{}}) do
+ P.db.voiceGuideStep=v;P:InitVoiceOptions();P:UXRefresh()
+ assert(not P.db.voiceGuideStep)
+end
+""")
+report={'passed':True,'actualTocLoaded':True,'checks':['five settings pages and a unified shortcut grid with preserved pending edits','controller setup deferred around occupied interfaces and hotplug','input-specific guide and saved voice setup with no forced reload','finite lists, current selection, paging and cancellation','Save/Discard/Stay including external hide and combat suspension','appearance wire and saved voice migration','bounded modal frame pool','200 navigation actions without setting changes','PTT capture isolation','bounded v2 Trade/whisper probe','explicit recovery, wrong-token rejection, uncertainty and editable draft without sending'],
         'liveVerified':False,'gameInput':False,'audioCaptured':False}
 (root/'ADDON-REPORT.json').write_text(json.dumps(report,indent=2)+'\n',encoding='utf-8')
 print(json.dumps(report,indent=2))

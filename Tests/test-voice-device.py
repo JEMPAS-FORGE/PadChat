@@ -20,6 +20,7 @@ for i,name in ipairs({'PS5','PS4','XINPUT','AUTO'}) do
  assert(P.uxPicker.selected==i)
  P.uxModal.controls[(i%4)+1].scripts.OnClick()
  assert(P.pendingVoice.voiceControllerDevice==name and P:UXDirty())
+ assert(P:VoiceSyncNeeded() and P.voiceSave.text:GetText()=='Save')
  assert(P.db.voiceOptions.voiceControllerDevice~=name and P:UXSave())
  assert(P.db.voiceOptions.voiceControllerDevice==name and not P:UXDirty())
  for _,k in ipairs({'pad','padMod','key','mic','enabled'}) do assert(P.db.voiceOptions[k]==old[k]) end

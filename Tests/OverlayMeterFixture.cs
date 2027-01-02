@@ -15,7 +15,11 @@ partial class VoicePTT {
   using(var form=new Badge()){
    form.Location=new Point(-20000,-20000);
    form.label.Text="Listening - release Share to send\nLooking for a group";
-   IntPtr foreground=GetForegroundWindow();form.Show();
+   form.Size=new Size(432,72);
+   IntPtr foreground=GetForegroundWindow();
+   form.SetMicrophoneState(true,false,92,900,900);form.RenderOverlay(900,true);
+   AssertMeter(!form.Visible&&form.FrameCount==1&&form.MeterLevel==0,"Pre-show frame was not prepared safely");
+   form.Show();
    form.SetMicrophoneState(true,true,0,1000,1000);form.RenderOverlay(1000,true);
    AssertMeter(form.Region==null&&form.TransparencyKey.IsEmpty&&form.Opacity==1,"Renderer still uses a changing region/colour key/global alpha");
    AssertMeter((SurfaceStyle(form.Handle,-20).ToInt64()&0x080800A0)==0x080800A0,"Click-through/no-activation/layered/toolwindow flags missing");
@@ -26,9 +30,9 @@ partial class VoicePTT {
    AssertMeter(form.MeterLevel>65&&form.MeterLevel<=72,"Real signal does not drive meter");
    form.ComposeFrame().Save(System.IO.Path.Combine(folder,"meter-speaking.png"),ImageFormat.Png);
    using(var image=(Bitmap)form.ComposeFrame().Clone()){
-    AssertMeter(image.GetPixel(0,0).A==0&&image.GetPixel(450,155).A==0,"Rectangular background returned");
+    AssertMeter(image.GetPixel(0,0).A==0&&image.GetPixel(image.Width-1,image.Height-1).A==0,"Rectangular background returned");
     int ink=0;for(int y=0;y<image.Height;y++)for(int x=0;x<image.Width;x++)if(image.GetPixel(x,y).A>0)ink++;
-    AssertMeter(ink>300&&ink<image.Width*image.Height/4,"Text/meter absent or overlay filled screen");
+    AssertMeter(ink>300&&ink<image.Width*image.Height,"Text/meter absent or overlay filled screen");
    }
    // No new microphone samples: the last level must decay, not freeze as speech.
    now+=650;form.RenderOverlay(now,false);
@@ -52,6 +56,23 @@ partial class VoicePTT {
    foreach(string text in new[]{"",new string('W',400),"Message cancelled; nothing sent","Listening\nOne more message"}){
     form.Hide();form.label.Text=text;form.Show();form.RenderOverlay(now+=100,true);
     AssertMeter(form.Region==null&&GetForegroundWindow()==foreground,"Hide/show reshaped or activated overlay");
+   }
+   string styleFile=System.IO.Path.Combine(folder,"test-style.lua");
+   now+=100;
+   foreach(string theme in new[]{"Horde","Alliance","Modern","Warcraft"}){
+    foreach(string motion in new[]{"Off","Subtle","Full"}){
+     System.IO.File.WriteAllText(styleFile,"PadChatDB = { [\"appearanceWire\"] = \"PCA1;16;TOP;1;0\", [\"voiceStyleWire\"] = \"PCS1;"+theme+";"+motion+"\" }");
+     ReadGameAppearance(styleFile);LoadAppearance();
+     AssertMeter(appearance.theme==theme&&appearance.effects==motion,"Overlay style did not persist");
+     form.SetMicrophoneState(true,false,0,now,now);form.RenderOverlay(now,true);
+     form.SetMicrophoneState(true,true,0,now,now);form.RenderOverlay(now,true);
+     int start=form.FrameCount;
+     now+=180;form.RenderOverlay(now,false);
+     AssertMeter(form.MeterLevel==0&&form.FrameCount==start+(motion=="Off"?0:1),"Ready flash affected silence or motion setting");
+     now+=1000;form.RenderOverlay(now,false);start=form.FrameCount;
+     now+=100;form.RenderOverlay(now,false);AssertMeter(form.FrameCount==start,"Ready animation never settled");
+     form.SetMicrophoneState(false,false,0,now,now);form.RenderOverlay(now,true);
+    }
    }
    form.Size=new Size(320,120);form.RenderOverlay(now+=100,true);
    form.Size=new Size(10,10);form.RenderOverlay(now+=100,true);

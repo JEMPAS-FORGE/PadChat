@@ -27,10 +27,10 @@ local function chord()
 end
 """)
 cases={
- 'L2 + touchpad':"chord();check();hit('PAD1');assert(selected==2)",
- 'D-pad Down':"enter();hit('PADDDOWN');hit('PAD1');assert(selected==2)",
- 'missed query context':"a.activeSearches=nil;chord();check();hit('PAD1');assert(selected==2)",
- 'missing method':"a.GetBrowseSearchContext=nil;enter();hit('PAD1');assert(selected==1)",
+ 'L2 + touchpad':"chord();check();hit('PAD1');assert(not selected and P.open and P.tool.notice and P.tool.items[P.tool.index].historyID==2)",
+ 'D-pad Down':"enter();hit('PADDDOWN');hit('PAD1');assert(not selected and P.open and P.tool.notice and P.tool.items[P.tool.index].historyID==2)",
+ 'missed query context':"a.activeSearches=nil;chord();check();hit('PAD1');assert(not selected and P.open and P.tool.notice and P.tool.items[P.tool.index].historyID==2)",
+ 'missing method':"a.GetBrowseSearchContext=nil;enter();hit('PAD1');assert(not selected and P.open and P.tool.notice and P.tool.items[P.tool.index].historyID==1)",
  'late result':"pending();chord();assert(P.open and not P.tool);populate();assert(not P.tool);hit('PADRSHOULDER');check()",
  'focused':"b:SetFocus();chord();check()",
  'case normalized':"a.activeSearches[1][2]='blackmouth oil';chord();check()",

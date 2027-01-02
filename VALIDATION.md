@@ -1,5 +1,5 @@
-# PadChat 0.2.4 Beta 4 validation
+# Checking this beta
 
-All 137 offline addon suites passed against the extracted addon ZIP for WoW Forever 1.60.1. The ZIP contains 27 files under PadChat. The Windows voice companion has not changed and is distributed separately with Beta 3. This release did not retest the Windows installer or microphone.
+Run python Tests/fetch-ui-fixtures.py and python run-tests.py from a clean extraction. Run python test-package.py after following BUILD.md. The speech fixture uses recorded audio. The voice effects fixture renders simulated microphone levels. See RELEASE-VALIDATION.json in the tagged repository for release results.
 
-Simulated inputs covered controller handoff to a player menu, keeping chat drafts, switching between mouse and gamepad prompts, navigating the Auction House and opening Top 5 recipes. The player-menu test covers a case where PadChat was open. Other causes of lost input may remain. The update still needs live gameplay verification.
+Offline checks do not demonstrate live gameplay, a physical microphone or controller, delivery to another player, or a real purchase.

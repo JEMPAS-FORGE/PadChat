@@ -17,6 +17,11 @@ refs = api[api.index('function HANDLE:GetFrameRef('):api.index('function HANDLE:
 clear = api[api.index('function HANDLE:ClearBindings('):api.index('function HANDLE:ClearBinding(')]
 l.execute('''
 HANDLE={};handleFrames={};frameHandles={};restrictedHide=false
+-- Settings are created lazily. An unrelated controller connection no
+-- longer guarantees the test has already opened this protected owner.
+P:ShowOptions()
+assert(P.optionsFrame:IsShown() and P.optionOwner)
+P.optionsFrame:Hide()
 local Frame=getmetatable(P.optionOwner)
 local normalHide=Frame.Hide
 function Frame:Hide()

@@ -1,4 +1,23 @@
 local name,P=...
+-- Keep only fixed stage labels. Never store the player, GUID or text.
+local whisperStages={handoff='WoW chat handoff',picker='player list',name='name search',review='recipient check',draft='private draft'}
+local function whisperStage()
+ if P.tellHandoff or P.menuTell then return 'handoff' end
+ if not P.open then return end
+ local title=P.tool and P.tool.title
+ if title=='Confirm whisper' or title=='Check player' then return 'review' end
+ if P.searchField then return P.searchField.nameSearch and 'name' or nil end
+ if title=='Whisper' then return 'picker' end
+ if P.displayRoute and P.displayRoute:match('^/w ') then return 'draft' end
+end
+local diagnosticBuild='0.2.4-beta.6'
+do
+ local read=C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata
+ if read then
+  local ok,v=pcall(read,name,'Version')
+  if ok and not (issecretvalue and issecretvalue(v)) and type(v)=='string' and #v<=48 and v:match('^%d[%w%.%-]+$') then diagnosticBuild=v end
+ end
+end
 BINDING_HEADER_PADCHAT='PadChat'
 BINDING_NAME_PADCHAT_REPLY='Voice reply to latest whisper'
 BINDING_NAME_PADCHAT_CHANNEL='Cycle chat channel'
@@ -25,16 +44,13 @@ chord:SetScript('OnClick',function(_,mouse,down)
   or P.voiceCapture or P.numberInputSuspended or InCombatLockdown() or P:StudioModal()
   or P.optionsFrame and P.optionsFrame:IsShown() or P.voiceOptionsFrame and P.voiceOptionsFrame:IsShown() then return end
  local button,modifier=P:ControllerOpenBinding()
- if button~='PADBACK' or modifier~='PADLTRIGGER' or not C_GamePad or not C_GamePad.GetActiveDeviceID or not C_GamePad.GetDeviceMappedState then return end
- local id=C_GamePad.GetActiveDeviceID()
- if not id or id~=P.openDevice then return end
- local ok,state=pcall(C_GamePad.GetDeviceMappedState,id)
- if not ok or not P:MappedButtonDown(state,modifier) then return end
+ if button~='PADBACK' or modifier~='PADLTRIGGER' then return end
+ local id=P:ActivePadID()
+ if not id or id~=P.openDevice or not P:MappedButtonDown(P:ReadPadState(id),modifier) then return end
  local focus=GetCurrentKeyBoardFocus()
  if focus and not P:IsWhisperEditor(focus) and not P:FindKeyboardField(focus) then return end
- P.openPrimaryDown=true;P.openingRelease=modifier
- P:NoteInput(true)
- PadChat_Toggle()
+ P.openPrimaryDown=true
+ P:ToggleOpeningChord(id,button,modifier)
 end)
 function P:ControllerBindingMode()
  if not C_GamePad or not C_GamePad.GetAllDeviceIDs or not C_GamePad.GetDeviceRawState then return nil end
@@ -65,7 +81,7 @@ function P:ApplyOpenBindings()
  local button,modifier=P:ControllerOpenBinding()
  local openKey=self:ControllerBindingKey(button,modifier)
  if openKey then
-  local target=P.db.bindings.button=='PADBACK' and modifier=='PADLTRIGGER' and chord or modifier and noop or toggle
+  local target=button=='PADBACK' and modifier=='PADLTRIGGER' and chord or modifier and noop or toggle
   SetOverrideBindingClick(owner,true,openKey,target:GetName(),'LeftButton')
  end
  local channelKey=P:ChannelBinding(P.db.bindings)
@@ -79,11 +95,13 @@ function P:ApplyOpenBindings()
  elseif mode=='xbox' and button~='PADBACK' and voice and voice.enabled and voice.pad=='SHARE' and voice.padMod=='NONE' then SetOverrideBindingClick(owner,true,'PADBACK',noop:GetName(),'LeftButton') end
 end
 local function bindOpen() P:ApplyOpenBindings();if P.ApplyVoiceBindings then P:ApplyVoiceBindings() end end
+local yieldControls
 local function pauseBindings()
  if InCombatLockdown() then P.pausePending=true;return end
  P.pausePending=nil
- if P.AbortDirectVoice then P:AbortDirectVoice() else P:PTTReleaseFocus() end
- if P.keyboardOwner then P:Close() end
+ -- The block can originate while options, a key capture or the reload
+ -- prompt owns the controller. Park those surfaces before clearing keys.
+ yieldControls(true)
  if P.pttOwner then
   -- Only the non-sending probe and focus release remain for recovery.
   ClearOverrideBindings(P.pttOwner)
@@ -288,11 +306,15 @@ do
  function updateNavigation(dt)
   if InCombatLockdown() then return end
   local mgr=GamepadMode and GamepadMode.FrameControlsManager
+  if (not mgr or not mgr.isUIFocused) and not next(owned) then
+   previous=nil;priorInfo=nil;return
+  end
+  if P.ControllerInputStable and not P:ControllerInputStable() then return end
   -- Even a focused-group correction can touch a recycled auction row.
   -- Keep the whole group native, including adjacent bags and professions.
   local house=P.auctionOpen or visible(AuctionHouseFrame)
     or P.auctionClosedAt and GetTime()-P.auctionClosedAt<.25
-  local active=not house and mgr and mgr.isUIFocused and not P.db.nativeNavOff and not P.db.navPausedAfterBlock
+  local active=not house and not P.panelMoving and mgr and mgr.isUIFocused and not P.db.nativeNavOff and not P.db.navPausedAfterBlock
     and not P.addonNav and not P.tradeReturning and not P.tradeOpen
     and not P.controllerHandoff and not P.nativeMenuActive and not visible(GameMenuFrame) and not visible(InspectFrame)
     and not visible(QuestFrame) and not visible(GossipFrame)
@@ -360,12 +382,18 @@ local function resetSearchPress()
 end
 local function cancelPanelPresses(keepMouse)
  headerPress=nil
+ if not keepMouse and P.choicePress then P:CancelChoicePress() end
+ if not keepMouse and P.tool then P.tool.listPress=nil end
+ if P.tool and P.tool.order then
+  if P.tool.armBuy then P.tool.armBuy=nil;P.hintsDirty=true end
+  if not keepMouse then P.tool.mouseOrderPress=nil end
+ end
  if P.open then
   P.repeatAction=nil;P.punctHold=nil;P.triggerHint=nil
   P.model.stickBlocked=true;P.model.stickDir=nil
-  if P.tool and P.tool.wheel then P.tool.waitForCenter=true end
  end
- if P.tool and P.tool.auctionWheel then
+ if P.tool and P.tool.wheel then
+  if not keepMouse then P.tool.mouseWheelPress=nil end
   P.tool.aimed=nil;P.tool.waitForCenter=true
  end
  if P.settingsPress then P.settingsPress={} end
@@ -404,6 +432,53 @@ local function mouseTarget()
  end
  return GetMouseFocus and GetMouseFocus()
 end
+-- The resting flag covers cities and inns without a zone name list. An
+-- interaction also counts in an outpost. Combat always wins over either.
+local function atService()
+ if P.auctionOpen or P.bankOpen or P.vendorOpen or P.mailOpen or P.tradeOpen then return true end
+ if IsResting then
+  local ok,resting=pcall(IsResting)
+  return ok and not (issecretvalue and issecretvalue(resting)) and (resting==true or resting==1)
+ end
+ return false
+end
+local function mouseArea()
+ local node=mouseTarget()
+ for i=1,24 do
+  if issecretvalue and issecretvalue(node) or not node or node.IsForbidden and node:IsForbidden() then return end
+  if node==P.frame or node==P.bagCover or node==P.minimapButton or node==P.inboxBadge then return 'inside' end
+  if node==AuctionHouseFrame then return 'auction' end
+  if node==WorldFrame or node==UIParent then return 'outside' end
+  node=node.GetParent and node:GetParent()
+ end
+end
+local function panelMouseDown()
+ if not P.open then return end
+ -- A real click can precede a device change. Drop the controller
+ -- release immediately but let a PadChat button complete its own click.
+ local ok,area=pcall(mouseArea)
+ if not ok or not area or area=='inside' then
+  if P.auctionOpen and P.browseKeys then cancelPanelPresses(true) end
+  return
+ end
+ cancelPanelPresses()
+ if not atService() then
+  P:Close()
+  return
+ end
+ if not P.auctionOpen or not P.browseKeys then return end
+ local f=P.searchField
+ if not f or not f.auction or P.order or P.voiceCapture or P.voiceDraft or P.voiceField
+  or P.directVoiceToken or P.voiceProbeToken or P.directVoicePending then return end
+ if P:BrowsingAuctionPanel() then
+  -- Invalidate the previous press, never the recipe selection. Native
+  -- edit boxes, page changes and purchases still have their own guards.
+  P.tool.outsideClickUntil=GetTime()+1
+ elseif area=='auction' then
+  P.yieldAuctionField=f
+  resetSearchPress()
+ end
+end
 local function mousePress(event,button)
  if not P.auctionOpen then return end
  if button~='LeftButton' or not searchAllowed() then mouseBox,mouseUp=nil,nil;return end
@@ -418,14 +493,11 @@ local function highlighted(box)
  return P:AuctionArrow()==box
 end
 local function crossState()
- if not C_GamePad or not C_GamePad.GetActiveDeviceID then return end
- local id=C_GamePad.GetActiveDeviceID()
+ local id=P:ActivePadID()
  if not id then return end
  if IsKeyDown then return id,not not IsKeyDown('PAD1') end
- if C_GamePad.GetDeviceMappedState then
-  local ok,state=pcall(C_GamePad.GetDeviceMappedState,id)
-  if ok and state then return id,P:MappedButtonDown(state,'PAD1') end
- end
+ local state=P:ReadPadState(id)
+ if state and type(state.buttons)=='table' then return id,P:MappedButtonDown(state,'PAD1') end
 end
 -- Forever can leave the cursor on Price / Name / Available. Observe a
 -- complete Down tap on that exact header. Don't touch native navigation.
@@ -440,10 +512,10 @@ local function headerInput()
  if not browse or not arrow or issecretvalue and issecretvalue(arrow)
   or arrow.IsForbidden and arrow:IsForbidden() or arrow.owner~=browse or arrow.sortOrder==nil
   or not arrow:IsVisible() or not arrow:IsEnabled() or P:AuctionArrow()~=arrow then return end
- local id=C_GamePad.GetActiveDeviceID()
+ local id=P:ActivePadID()
  if not id then return end
- local state=C_GamePad.GetDeviceMappedState and C_GamePad.GetDeviceMappedState(id)
- if C_GamePad.GetDeviceMappedState and (not state or not state.buttons) then return end
+ local state=P:ReadPadState(id)
+ if C_GamePad.GetDeviceMappedState and (not state or type(state.buttons)~='table') then return end
  local function held(key)
   return P:MappedButtonDown(state,key) or IsKeyDown and IsKeyDown(key)
  end
@@ -603,7 +675,7 @@ function P:TraceCore(stage)
  local list=self.db.coreTransitions
  if type(list)~='table' or #list>32 then list={};self.db.coreTransitions=list end
  if #list>=32 then table.remove(list,1) end
- list[#list+1]={at=GetServerTime and GetServerTime() or 0,stage=stage,status=status,build='0.2.4-beta.4',
+ list[#list+1]={at=GetServerTime and GetServerTime() or 0,stage=stage,status=status,build=diagnosticBuild,
   owner=not clean and addonLabel(origin) or nil,
   auction=not not self.auctionOpen,keyboard=not not self.open}
 end
@@ -611,6 +683,44 @@ P.openBindingOwner=owner
 -- A panel can disappear without a matching close notification. Require two
 -- independent signals, sampled across frames. A hidden UI alone is not an exit.
 local handlePadEvent
+-- Only act on a panel seen open in this visit. Alt-Z hides the parent,
+-- not the panel's own IsShown flag. Never close a native frame here.
+local function watchExit(field,frame,event,now)
+ if not frame or not frame.IsShown or frame.IsForbidden and frame:IsForbidden() then return end
+ local shown=frame:IsShown()
+ if issecretvalue and issecretvalue(shown) then return end
+ local previous=P[field]
+ if shown then P[field]=true;return end
+ if shown~=false or not previous then return end
+ if previous==true then
+  P[field]=now
+  if event=='BANKFRAME_CLOSED' then
+   P.bankPickup=nil;P.bankStart=nil;P.bankPressed=nil;P:EndBankAssist()
+  elseif event=='TRADE_CLOSED' then P:CloseTradeCoins() end
+  return
+ end
+ if now-previous<.4 then return end
+ P[field]=nil
+ handlePadEvent(owner,event)
+end
+-- Read visibility only. Never take focus from a bag search or close a native frame.
+local function bagShown(frame)
+ if not frame or not frame.IsShown or frame.IsForbidden and frame:IsForbidden() then return false end
+ local shown=frame:IsShown()
+ return not (issecretvalue and issecretvalue(shown)) and shown==true
+end
+local function watchBags(now)
+ local shown=bagShown(ContainerFrameCombinedBags) or bagShown(ContainerFrame1)
+ if not shown and P.sawPlayerBags then P.checkCrossAt=now+.25;P.crossFollowup=true end
+ P.sawPlayerBags=shown
+end
+local function checkDepartures()
+ local now=GetTime()
+ if P.tradeOpen then watchExit('tradeSeen',TradeFrame,'TRADE_CLOSED',now) end
+ if P.bankOpen then watchExit('bankSeen',BankFrame,'BANKFRAME_CLOSED',now) end
+ if P.professionOpen then watchExit('professionSeen',ProfessionsFrame or TradeSkillFrame,'TRADE_SKILL_CLOSE',now) end
+ if P.mailOpen then watchExit('mailSeen',MailFrame,'MAIL_CLOSED',now) end
+end
 local function definitelyAway()
  local a=AuctionHouseFrame
  if not a or a.IsForbidden and a:IsForbidden() or not a.IsShown or a:IsShown() or a.IsVisible and a:IsVisible() then return false end
@@ -635,22 +745,56 @@ function P:CheckAuctionExit()
  if not ok or not away or InCombatLockdown() or self:TradeActive() or self:TransferVisible() or self:StudioModal() then
   self.houseGoneSince=nil;return
  end
- if not self.houseGoneSince then self.houseGoneSince=now;return end
+ if not self.houseGoneSince then
+  -- Require a fresh press even if the frame briefly reappears before
+  -- the missing close event is confirmed. Never touch native focus.
+  self.houseGoneSince=now
+  resetSearchPress()
+  cancelPanelPresses(false)
+  return
+ end
  if now-self.houseGoneSince<.8 then return end
  self.houseGoneSince=nil
  if self.db then self.db.recoveredAuctionExit=GetServerTime and GetServerTime() or 0 end
  -- Reuse only our own close path. No native clicks, focus changes or order retries.
  handlePadEvent(owner,'AUCTION_HOUSE_CLOSED')
 end
-local function yieldControls()
+-- A filter or popup can release the auction before the native controller
+-- is ready. Only resume on a later visit after a sustained clean handoff.
+local function checkAuctionRecovery()
+ if not P.auctionPaused or P.tvActionFailed or P.auctionOpen or not P.auctionClosedAt
+  or GetTime()-P.auctionClosedAt<3 or type(issecurevariable)~='function' then return end
+ local now=GetTime()
+ if P.nextAuctionRecovery and now<P.nextAuctionRecovery then return end
+ -- Loading screens and stalled frames provide no evidence of a clear
+ -- controller stack. Restart the one-second observation after a gap.
+ if P.nextAuctionRecovery and now-P.nextAuctionRecovery>.5 then P.auctionCleanAt=nil end
+ P.nextAuctionRecovery=now+.25
+ local m=GamepadSharedUtility and GamepadSharedUtility.InputBindingManager
+ if not m or P.open or InCombatLockdown() or P:TradeActive() or P:AuctionBindingBusy()
+  or GetCurrentKeyBoardFocus() or P.voiceCapture or P.voiceProbeToken or P.directVoiceToken
+  or not issecurevariable(m,'currentCoreBindingActive') or m.currentCoreBindingActive~=true
+  or not issecurevariable(m,'bindingSetStack') or type(m.bindingSetStack)~='table'
+  or next(m.bindingSetStack) then P.auctionCleanAt=nil;return end
+ if not P.auctionCleanAt then P.auctionCleanAt=now;return end
+ if now-P.auctionCleanAt<1 then return end
+ P.auctionPaused=nil;P.auctionIncident=nil;P.auctionCleanAt=nil;P.nextAuctionRecovery=nil
+ P.crossFollowup=true;P.checkCrossAt=now+.15
+ P:Print('Controller focus restored. You can reopen the Auction House.')
+end
+yieldControls=function(paused)
  P.openDevice=nil;P.openPrimaryDown=true;P.openSearchBox=nil
- P.slotPress=nil;P.tellOpeningPress=nil;P.openingRelease=nil
+ P.slotPress=nil;P.tellOpeningPress=nil;P.openingRelease=nil;P.wheelHold=nil
  if P.voiceField then P.voiceField.cancelled=true end
- if P.voiceDraft or P.voiceField or P.directVoiceToken or P.directVoicePending or P.voiceProbeToken
-  or P.pttBox and P.pttBox:IsShown() then P:AbortDirectVoice() end
+ if paused or P.voiceDraft or P.voiceField or P.directVoiceToken or P.directVoicePending or P.voiceProbeToken
+  or P.pttBox and P.pttBox:IsShown() then
+  if P.AbortDirectVoice then P:AbortDirectVoice() else P:PTTReleaseFocus() end
+ end
+ if P.coinBatch or P.coinShowUntil then P:CloseTradeCoins() end
  if P.addonNav then P:StopAddonNavigation() end
  if P.bankBound or P.bankPressed then P:EndBankAssist() end
- if P.reloadPrompt and P.reloadPrompt:IsShown() then P.reloadPrompt:Hide() end
+ -- A secure state driver owns the protected prompt during lockdown.
+ if not InCombatLockdown() and P.reloadPrompt and P.reloadPrompt:IsShown() then P.reloadPrompt:Hide() end
  if P.optionsFrame and P.optionsFrame:IsShown() then
   P.parkSettings=true
   P.optionsFrame:Hide()
@@ -661,24 +805,67 @@ local function yieldControls()
  if not InCombatLockdown() and P.ReleaseUnusedControls then pcall(P.ReleaseUnusedControls,P) end
 end
 owner:SetScript('OnUpdate',function(_,dt)
+ if P.PollVendorHint then pcall(P.PollVendorHint,P,dt) end
+ if P.tradeOpen or P.bankOpen or P.professionOpen or P.mailOpen then pcall(checkDepartures) end
+ if P.panelMoving and not P.tradeOpen and not P.bankOpen and not P.auctionOpen and not P.professionOpen then
+  P.panelMoving=nil
+ end
+ if P.yieldBlockedPanel then
+  P.yieldBlockedPanel=nil
+  if P:HasNumberOverride() then pcall(P.EndNumberAdjust,P) end
+  if P.open and P.searchField and not P.order then
+   local ok,valid=pcall(P.SearchFieldReady,P)
+   if not ok or not valid then pcall(P.Close,P) end
+  end
+ end
+ if P.tradeOpen and P.PollTradeCoins and not pcall(P.PollTradeCoins,P,dt) then P:CloseTradeCoins() end
  if P.db and not P.conflictingAddon then
+  local now=GetTime()
+  if (ContainerFrameCombinedBags or ContainerFrame1 or P.sawPlayerBags) and now>=(P.nextBagWatch or 0) then
+   P.nextBagWatch=now+.2;pcall(watchBags,now)
+  end
   local menu=P:NativeMenuOpen()
   if menu and not P.nativeMenuActive then
    P.nativeMenuActive=true
    yieldControls()
   elseif not menu and P.nativeMenuActive then
    P.nativeMenuActive=nil
-   P.checkCrossAt=GetTime()+.15
+   P.crossFollowup=true;P.checkCrossAt=GetTime()+.15
+  end
+ end
+ if P.speakers and P.speakers[1] then
+  local now=GetTime()
+  while P.speakers[1] and P.speakers[#P.speakers].untilTime<=now do table.remove(P.speakers) end
+ end
+ if (P.tellHandoff or P.menuTell) and not pcall(P.PollTellHandoff,P) then P.tellHandoff=nil;P.menuTell=nil;P.recentTell=nil end
+ if P.yieldAuctionField then
+  local f=P.yieldAuctionField;P.yieldAuctionField=nil
+  if P.open and P.browseKeys and f==P.searchField and f.auctionVisit==P.auctionVisit and not P.order
+   and not P.voiceCapture and not P.voiceDraft and not P.voiceField and not P.directVoiceToken
+   and not P.voiceProbeToken and not P.directVoicePending and not InCombatLockdown() then
+   P:Close(true)
   end
  end
  if P.hintsDirty then P:RefreshInputHints() end
  if P.auctionOpen then P:CheckAuctionExit() end
- if P.checkCrossAt and GetTime()>=P.checkCrossAt and not InCombatLockdown() and not P.auctionOpen then
+ if P.auctionPaused then
+  if not pcall(checkAuctionRecovery) then P.auctionCleanAt=nil end
+ end
+ if P.checkCrossAt and not P.auctionPaused and not P.tvActionFailed and GetTime()>=P.checkCrossAt and not InCombatLockdown() and not P.auctionOpen then
   P.checkCrossAt=nil
-  if P.ReleaseUnusedControls then pcall(P.ReleaseUnusedControls,P) end
+  if not P.nativeMenuActive and P:ControllerInputStable() and not P:TradeActive() and P.ReleaseUnusedControls then
+   pcall(P.ReleaseUnusedControls,P)
+  end
   if P.crossFollowup then P.crossFollowup=nil;P.checkCrossAt=GetTime()+2 end
  end
- if P.bankDelay then pcall(P.TickBank,P,dt) end
+ if P.bankPickup and GetTime()>=P.bankPickup.deadline then
+  P:StopBankPickup('Transfer unconfirmed. Check your bags.')
+ end
+ if P.bankDelay or P.bankRecovery then pcall(P.TickBank,P,dt) end
+ if P.bankOpen and P.UpdateBankStatus then
+  P.bankStatusElapsed=(P.bankStatusElapsed or 0)+dt
+  if P.bankStatusElapsed>=.2 then P.bankStatusElapsed=0;pcall(P.UpdateBankStatus,P) end
+ end
  if P.bankOpen and not P.bankAssistFailed and P.BankAssist and (not P.bankRetry or GetTime()>=P.bankRetry)
   and not pcall(P.BankAssist,P) then
   -- A transient read during a panel rebuild should not disable the rest of the visit.
@@ -697,7 +884,7 @@ owner:SetScript('OnUpdate',function(_,dt)
   -- The frame may be gone while the controller still belongs to a native
   -- panel. Avoid adding new guides or acquiring number overrides in that gap.
   local returning=P.auctionSettleUntil and P:AuctionBindingBusy()
-  if P.checkConnectionAt and GetTime()>=P.checkConnectionAt and P.CheckConnections and P.pttOwner
+  if P.checkConnectionAt and not P.auctionPaused and GetTime()>=P.checkConnectionAt and P.CheckConnections and P.pttOwner
    and not P.open and not P.auctionOpen and not returning and not InCombatLockdown() and not P:TradeActive()
    and not (P.optionsFrame and P.optionsFrame:IsShown()) then
    P.checkConnectionAt=nil
@@ -707,7 +894,8 @@ owner:SetScript('OnUpdate',function(_,dt)
     P:Print('Check controls. %s. Help > Voice diagnostics > Connections.',P.connectionWarning)
    end
   end
-  if (P.controllerHandoff or P.tradeReturning) and not returning and not P:TradeActive() and not InCombatLockdown()
+  if (P.controllerHandoff or P.tradeReturning) and (not P.handoffUntil or GetTime()>=P.handoffUntil)
+   and not returning and not P:TradeActive() and not InCombatLockdown()
    and not P:AuctionBindingBusy() then P.controllerHandoff=nil end
   if not returning then updateNavigation(dt) end
   if P.nativeIsolation and not P.db.detailDisabled then
@@ -716,10 +904,10 @@ owner:SetScript('OnUpdate',function(_,dt)
   end
   pollSearchPress()
   pollResultHeader()
-  if P.PollMarket and (P.auctionOpen or P.marketTab and P.marketTab:IsShown()) then P:PollMarket(dt) end
+  if P.PollMarket and P.auctionOpen then P:PollMarket(dt) end
   if P.PollProfession then P:PollProfession(dt) end
-  if (P.auctionSettleUntil or P.tradeBindingPending or P.auctionR3Pending)
-   and not P:AuctionBindingBusy() and (P.tradeBindingPending or P.auctionR3Pending)
+  if (P.tradeBindingPending or P.auctionR3Pending) and not P.auctionPaused
+   and not returning and not P:AuctionBindingBusy()
    and not P.tvActionFailed and not InCombatLockdown() and not P:TradeActive() then
    P.auctionR3Pending=nil
    if not P.tradeBindingPending then P:RecheckR3Bindings()
@@ -734,8 +922,9 @@ owner:SetScript('OnUpdate',function(_,dt)
    P.slotPress=nil;if P.open then P:Close() end
   end
   if P.slotPress and (not next(P.slotPress) or not P:StudioReady()) then P.slotPress=nil end
-  if returning and P:HasNumberOverride() and not InCombatLockdown() then P:EndNumberAdjust()
-  elseif P.PollNumberAdjust and not returning then P:PollNumberAdjust() end
+  if returning or P.controllerHandoff or P.panelMoving then
+   if P:HasNumberOverride() and not InCombatLockdown() then P:EndNumberAdjust() end
+  elseif P.PollNumberAdjust then P:PollNumberAdjust() end
   if not P.nativeMenuActive and not P.tvActionFailed and not P:AuctionInputPaused() then P:PollOpeningChord(dt) end
  end
  -- Release the hidden edit box if its companion disappears mid-handoff.
@@ -749,7 +938,7 @@ local function blockSource()
  local ok,stack=pcall(debugstack,2,24,0)
  if not ok or (issecretvalue and issecretvalue(stack)) or type(stack)~='string' then return end
  local result={}
- for _,file in ipairs({'VoiceOptions','Numbers','VoiceField','VoicePTT','VoiceDirect','UI','Tools','Options','InputBindingManager','MainActionBarFrame','FrameControlsManager','SmartNavigation','InputFunctionBinding','InputBindingSet','HoldBindings'}) do
+ for _,file in ipairs({'VoiceOptions','Numbers','VoiceField','VoicePTT','VoiceDirect','UI','Tools','Options','InputBindingManager','MainActionBarFrame','FrameControlsManager','SmartNavigation','InputFunctionBinding','InputBindingSet','HoldBindings','ContainerFrame','Blizzard_AuctionHouseFrame','Blizzard_AuctionHouseCommoditiesBuyFrame'}) do
   local count=0
   for line in stack:gmatch('[/\\%-]'..file..'%.lua%]?[\"]?%]?:(%d+)') do
    if #line<=6 then
@@ -782,18 +971,52 @@ local auctionHandoffs={
  [controllerStack(190,'FrameControlsManager:122 FrameControlsManager:114 FrameControlsManager:549')]=true,
  [controllerStack(164,'FrameControlsManager:621 FrameControlsManager:639 FrameControlsManager:86')]=true,
 }
+-- The native Back key and the action bar can both fire after Forever
+-- refuses a focus toggle. Only correlate known native callers with an
+-- established idle transition, never a standalone spell or targeting error.
+local backLines={SpellStopCasting=462,SpellStopTargeting=463,ClearTarget=464}
+local function relatedAuctionBlock(api,source,focus,near)
+ local incident=P.auctionIncident
+ if not P.auctionPaused or not incident then return false end
+ local now=GetTime()
+ local age=now-incident.at
+ if age<0 or age>5 then return false end
+ if focus then return near and source=='MainActionBarFrame:373 MainActionBarFrame:355' end
+ local line=backLines[api]
+ if not near or not line or source~='MainActionBarFrame:'..line..' MainActionBarFrame:461 MainActionBarFrame:488' then return false end
+ if line==462 then
+  incident.backAt=now;incident.nextLine=463
+ elseif incident.nextLine~=line or now~=incident.backAt then return false
+ else incident.nextLine=line+1 end
+ return true
+end
 -- Never downgrade an unknown stack, an active edit or a send.
 local function idleAuctionHandoff(label,source,own)
- if (label~='SetPreferredGamepadInteractTarget()' and label~='SetPreferredGamepadInteractTarget')
-  or not P.nativeIsolation or not P.db or not source or own~=false or InCombatLockdown()
-  or not (P.auctionOpen or P.auctionClosedAt and GetTime()-P.auctionClosedAt<=3)
+ local focus=label=='SetPreferredGamepadInteractTarget()' or label=='SetPreferredGamepadInteractTarget'
+ local api=label:gsub('%(%)$','')
+ if not focus and not backLines[api] then return false end
+ local near=P.auctionOpen or P.auctionClosedAt and GetTime()-P.auctionClosedAt<=3
+ if not P.nativeIsolation or not P.db or not source or own~=false or InCombatLockdown()
   or P.open or P.searchField or P.browseKeys or P.voiceProbeToken or P.voiceCapture
-  or P.slotPress or P:TradeActive() or P.reloadPrompt and P.reloadPrompt:IsShown()
+  or P.slotPress or P.order or P.directChatSending or P.keyboardDispatch or P.keyboardBindingsActive
+  or P:TradeActive() or P.reloadPrompt and P.reloadPrompt:IsShown()
   or P.voiceField or P.voiceDraft or P.directVoiceToken or P.directVoicePending
   or P.bnKeyboardSend or P.r3Writing or P.cleanupPending or P.HasNumberOverride and P:HasNumberOverride()
   or P.optionsFrame and P.optionsFrame:IsShown() or P.voiceOptionsFrame and P.voiceOptionsFrame:IsShown()
   or P.pttBox and P.pttBox:IsShown() then return false end
- return auctionHandoffs[source]==true
+ if focus and near and auctionHandoffs[source] then
+  P.auctionIncident={at=GetTime()}
+  return true
+ end
+ -- Opening/dismissing Blizzard's warning can itself switch native focus.
+ -- Only recognise the actual popup dispatcher within this incident.
+ if focus and P.auctionPaused and P.auctionIncident and auctionHandoffs[source]
+  and GetTime()-P.auctionIncident.at<=60 and type(debugstack)=='function' then
+  local ok,stack=pcall(debugstack,2,40,0)
+  if ok and not (issecretvalue and issecretvalue(stack)) and type(stack)=='string'
+   and stack:find('StaticPopupGamepad.lua',1,true) then return true end
+ end
+ return relatedAuctionBlock(api,source,focus,near)
 end
 -- Local diagnostic history. Record fixed event codes, never field contents,
 -- chat, hardware identifiers, raw stacks or controller buttons. No polling.
@@ -803,14 +1026,16 @@ local function appendTrace(key,record,limit)
  if #list==limit then table.remove(list,1) end
  list[#list+1]=record
 end
-local function trace(code)
+local function trace(code,keepSteps)
  if not P.db then return end
  if not P.db.detailDisabled then
   local now=GetTime()
   local steps=P.recentSteps or {};P.recentSteps=steps
   if #steps>=6 then table.remove(steps,1) end
   steps[#steps+1]={at=now,code=code}
-  if code=='blocked' then
+  -- Follow-up events still belong in history. Keep the steps paired
+  -- with the warning that actually paused controls.
+  if code=='blocked' and not keepSteps then
    local snapshot={}
    for _,step in ipairs(steps) do
     if now-step.at<=120 then snapshot[#snapshot+1]=string.format('%5.1fs   %s',step.at-now,step.code) end
@@ -841,13 +1066,27 @@ local function visiblePanels()
  if P.TransferVisible and P:TransferVisible() then bits[#bits+1]='transfer' end
  check(QuestFrame,'quest');check(GossipFrame,'gossip');check(InspectFrame,'inspect')
  check(FriendsFrame,'social');check(GameMenuFrame,'menu');check(CharacterFrame,'character')
+ check(WorldMapFrame,'map')
  check(ProfessionsFrame,'profession');check(AuctionHouseFrame,'auction')
  return #bits>0 and table.concat(bits,'+') or 'none'
 end
+-- Never record search text, item names, amounts or recipients. A warning
+-- can be raised before close processing, or just after the order disappears.
+local orderStages={quantity='quantity',pricing='pricing',ready='review',pending='pending',done='done',stop='stopped'}
+local function auctionStage()
+ if not P.db or P.db.detailDisabled then return end
+ if P.auctionOpen then
+  return P.order and orderStages[P.order.state] or P.houseGoneSince and 'leaving'
+   or P.tool and P.tool.book and 'recipes' or P.tool and P.tool.auction=='ahList' and 'shopping'
+   or P.searchField and P.searchField.job and 'results' or 'browse'
+ end
+ if P.auctionClosedAt and GetTime()-P.auctionClosedAt<=3 then return P.lastHouseStage end
+end
 local lastReported,lastReportTime
 local function recordControllerBlock(addon,action,event)
- if not P.db or P.db.detailDisabled or issecretvalue and issecretvalue(action) or type(action)~='string'
-  or not (action=='SetPreferredGamepadInteractTarget()' or action=='SetPreferredGamepadInteractTarget') then return end
+ if not P.db or P.db.detailDisabled or issecretvalue and issecretvalue(action) or type(action)~='string' then return end
+ local api=action:gsub('%(%)$','')
+ if api~='SetPreferredGamepadInteractTarget' and not backLines[api] then return end
  local ownerLabel=addonLabel(addon)
  local now=GetTime()
  local context=P.auctionOpen and 'open' or P.auctionClosedAt and now-P.auctionClosedAt<=3 and 'exit' or 'other'
@@ -856,7 +1095,8 @@ local function recordControllerBlock(addon,action,event)
  local kind=event=='ADDON_ACTION_FORBIDDEN' and 'forbidden' or 'blocked'
  local key=context=='other' and 'otherControllerReports' or 'controllerReports'
  local history=P.db[key]
- if lastReported and lastReported.owner==ownerLabel and lastReported.context==context
+ local marketStage=auctionStage()
+ if lastReported and lastReported.marketStage==marketStage and lastReported.action==api and lastReported.owner==ownerLabel and lastReported.context==context
   and lastReported.kind==kind and lastReported.visible==panels and now>=lastReportTime and now-lastReportTime<=2
   and type(history)=='table' and history[#history]==lastReported then
   lastReported.count=math.min(lastReported.count+1,999)
@@ -866,24 +1106,35 @@ local function recordControllerBlock(addon,action,event)
  local ok,panel=pcall(panelSnapshot)
  local sourceOK,source=pcall(blockSource)
  lastReportTime=now
- lastReported={build='0.2.4-beta.4',at=GetServerTime and GetServerTime() or 0,owner=ownerLabel,
-  kind=kind,visible=panels,source=sourceOK and source or nil,coreOwner=coreOrigin and addonLabel(coreOrigin) or nil,
+ lastReported={build=diagnosticBuild,at=GetServerTime and GetServerTime() or 0,owner=ownerLabel,
+  action=api,kind=kind,visible=panels,source=sourceOK and source or nil,coreOwner=coreOrigin and addonLabel(coreOrigin) or nil,
+  stable=P.ControllerInputStable and P:ControllerInputStable() or false,
   overrides=not not P.keyboardBindingsActive,guides=not not P.navUsed,
-  context=context,count=1,panel=ok and panel or 'unavailable',coreBefore=coreStatus,
+  context=context,marketStage=marketStage,count=1,panel=ok and panel or 'unavailable',coreBefore=coreStatus,
   keyboard=not not P.open}
  if context~='other' then
   lastReported.route=P.auctionRoute;lastReported.filled=not not P.auctionFilled
   lastReported.previousFilled=not not P.previousAuctionFilled;lastReported.switched=not not P.auctionInputChanged
  end
  appendTrace(key,lastReported,16)
+ P.lastControllerReport=lastReported
+end
+-- Only keep elapsed seconds and fixed labels on the first block. The
+-- controller stack can already be changing when that event is delivered.
+local function ageInSession(at)
+ if at then return math.max(0,math.floor(GetTime()-at)) end
 end
 function P:TraceAuctionField(code)
+ if self.auctionOpen and self.db and not self.db.detailDisabled and
+  (code=='view-native' or code=='buy-quantity' or code=='plan-quantity' or code=='plan-quote' or code=='plan-confirm') then
+  self.buyStep=code;self.buyStepAt=GetTime()
+ end
  if self.auctionOpen and code=='fill' then
   self.auctionFilled=true;self.resultArrival=nil
   local browse=AuctionHouseFrame and AuctionHouseFrame.BrowseResultsFrame
   self.expiredResults=browse and browse.browseResults
  end
- if self.auctionOpen and (code=='voice-probe' or code=='search-editor' or code=='fill' or code=='fill-failed' or code=='helper-marker' or code=='results-down' or code=='results-jump' or code=='results-view' or code=='results-edit' or code=='results-empty' or code=='plan-quote' or code=='plan-confirm' or code=='view-native') then trace(code) end
+ if self.auctionOpen and (code=='voice-probe' or code=='search-editor' or code=='fill' or code=='fill-failed' or code=='helper-marker' or code=='results-down' or code=='results-jump' or code=='results-view' or code=='results-edit' or code=='results-empty' or code=='plan-quantity' or code=='plan-quote' or code=='plan-confirm' or code=='view-native') then trace(code) end
 end
 -- Personal diagnostic build only. Never ship a game-wide logging default.
 -- This client did not write taintLog to Config.wtf after /reload.
@@ -908,14 +1159,21 @@ SLASH_PADCHAT1='/padchat';SLASH_PADCHAT2='/pc'
 SlashCmdList.PADCHAT=function(text)
  if P.conflictingAddon then P:Print('Disable older ControllerKeyboard add-ons and restart WoW.');return end
  C_Timer.After(0,function()
-  if text=='release' then
+  if text=='resetwindows' then
+   if InCombatLockdown() then P:Print('Reset window positions outside combat.');return end
+   P:ResetWindows()
+  elseif text=='release' then
    if InCombatLockdown() then P:Print('Wait until combat ends, then type /pc release.');return end
    yieldControls()
    P:Print('PadChat released temporary controls. Your saved shortcuts are unchanged.')
   elseif text=='log off' or text=='log on' then
    local enabled=text=='log on'
    P.db.detailDisabled=not enabled
-   if not enabled then P.recentSteps=nil;P.db.blockSteps=nil end
+   if not enabled then
+    P.recentSteps=nil;P.db.blockSteps=nil;P.lastControllerReport=nil
+    P.bagFocusAt=nil;P.bagGuardAt=nil;P.buyStep=nil;P.buyStepAt=nil
+    P.db.lastBlockedMarketStage=nil;P.lastHouseStage=nil
+   end
    if setDetail(enabled) then P:Print(enabled and 'WoW detailed logging on.' or 'WoW detailed logging off.')
    else P:Print('Could not verify WoW logging. Use /console taintLog '..(enabled and '2' or '0')..' when safe.') end
   elseif text=='voice' then P:ShowVoiceOptions()
@@ -933,7 +1191,7 @@ SlashCmdList.PADCHAT=function(text)
     local key=P:ControllerBindingKey('PADRSTICK','PADLTRIGGER')
     P:Print('R3: %s. L2 + R3 (%s): %s. With overrides: %s. Last PadChat R3 edge: %s.',GetBindingAction('PADRSTICK',false,ctx) or '',key or 'unmapped',key and GetBindingAction(key,false,ctx) or 'unavailable',key and GetBindingAction(key,true,ctx) or 'unavailable',P.lastVoiceR3Edge or 'none')
    end
-   if P.auctionPaused then P:Print('Auction editing paused until reload. Chat available outside the Auction House.') end
+   if P.auctionPaused then P:Print('Auction editing paused. Close the Auction House. Reload outside combat if controls stay stuck.') end
    if P.lastBlockedFunction then P:Print('Last blocked function: %s.',P.lastBlockedFunction)
    elseif P.db and P.db.lastBlockedAction then P:Print('Previous session blocked function: %s.',P.db.lastBlockedAction) end
    P:Print('WoW D-pad guides: %s.',P.db.navPausedAfterBlock and 'paused after a controller block' or P.db.nativeNavOff and 'off' or P.navFault and 'paused' or P.navUnavailable and 'unavailable' or P.navUsed and 'used this session' or 'waiting for a supported panel')
@@ -943,11 +1201,16 @@ SlashCmdList.PADCHAT=function(text)
     and (where=='auction open' or where=='auction exit' or where=='other') then
     P:Print('Recorded %s (%s).',date('%Y-%m-%d %H:%M:%S',when),where)
    end
+   local stage=P.db and whisperStages[P.db.lastBlockedWhisperStage]
+   if stage then P:Print('Whisper step was %s.',stage) end
    local src=P.db and P.db.lastBlockedSource
-   if type(src)=='string' and #src<=384 and src:match('^[%a%d: ]+$') then P:Print('Source lines: %s',src) end
+   if type(src)=='string' and #src<=512 and src:match('^[%a%d_: ]+$') then P:Print('Source lines: %s',src) end
   elseif text=='clear' then P:SetText('')
   elseif text=='reply' then P:SelectLastVoiceWhisper()
   elseif text=='channel' then P:CycleVoiceChannel()
+  elseif text=='plan' then P:StudioAction('Shopping List')
+  elseif text=='wheel' then
+   if not P.auctionOpen and not P.bankOpen and not P:TradeActive() and not P:NativeMenuOpen() and not P.controllerHandoff then P:StudioAction('Wheel') end
   else PadChat_Toggle() end
  end)
 end
@@ -963,6 +1226,7 @@ SlashCmdList.PADCHATVOICE=function(text)
 end
 for _,event in ipairs({'ADDON_LOADED','PLAYER_LOGIN','PLAYER_LOGOUT','PLAYER_REGEN_DISABLED','PLAYER_REGEN_ENABLED','PLAYER_ENTERING_WORLD','GAME_PAD_ACTIVE_CHANGED','GAME_PAD_CONNECTED','GAME_PAD_DISCONNECTED','TRADE_SHOW','TRADE_CLOSED','DISPLAY_SIZE_CHANGED','UI_SCALE_CHANGED','AUCTION_HOUSE_SHOW','AUCTION_HOUSE_CLOSED','ADDON_ACTION_BLOCKED','ADDON_ACTION_FORBIDDEN'}) do owner:RegisterEvent(event) end
 owner:RegisterEvent('PLAYER_LEAVING_WORLD')
+pcall(owner.RegisterEvent,owner,'INPUT_DEVICE_INTERFACE_TRANSITION')
 for _,event in ipairs({'COMMODITY_PRICE_UPDATED','COMMODITY_PRICE_UNAVAILABLE','COMMODITY_PURCHASE_SUCCEEDED','COMMODITY_PURCHASE_FAILED'}) do
  owner:RegisterEvent(event)
 end
@@ -972,7 +1236,13 @@ owner:RegisterEvent('AUCTION_HOUSE_BROWSE_FAILURE')
 owner:RegisterEvent('COMMODITY_SEARCH_RESULTS_UPDATED')
 owner:RegisterEvent('ITEM_SEARCH_RESULTS_UPDATED')
 owner:RegisterEvent('REPLICATE_ITEM_LIST_UPDATE')
+owner:RegisterEvent('PLAYER_MONEY')
+owner:RegisterEvent('MERCHANT_SHOW')
+owner:RegisterEvent('MERCHANT_UPDATE')
+owner:RegisterEvent('MERCHANT_CLOSED')
 owner:RegisterEvent('OWNED_AUCTIONS_UPDATED')
+pcall(owner.RegisterEvent,owner,'AUCTION_CANCELED')
+pcall(owner.RegisterEvent,owner,'AUCTION_HOUSE_AUCTION_CREATED')
 owner:RegisterEvent('ITEM_KEY_ITEM_INFO_RECEIVED')
 owner:RegisterEvent('GLOBAL_MOUSE_DOWN');owner:RegisterEvent('GLOBAL_MOUSE_UP')
 -- Observe offers only. Never inspect the forbidden trade money frame,
@@ -983,8 +1253,8 @@ local function hideMarketHint()
  local f=P.marketHint
  if f then f:Hide() end
 end
-local function showMarketHint(bank,summary)
- if not P.db or not P.db.bindings or P.open or P.tvActionFailed or P.voiceCapture
+local function showMarketHint(bank,summary,run)
+ if not P.db or not P.db.bindings or P.open or P.tvActionFailed or P.voiceCapture or not bank and P.auctionPaused
   or InCombatLockdown() or P:StudioModal() then return end
  local keys=P:AuctionOpenKeys()
  if not keys and not summary then return end
@@ -994,54 +1264,149 @@ local function showMarketHint(bank,summary)
  local f=P[field]
  if not f then
   f=P.NewFrame('Frame',nil,UIParent)
-  f:Hide();f:EnableMouse(false);f:SetFrameStrata('DIALOG')
-  local duration=bank and 2.8 or 3
-  if bank then
-   f:SetSize(464,66);f:SetPoint('TOP',UIParent,'TOP',0,-46)
-  else
-   f:SetSize(464,104);f:SetPoint('CENTER',UIParent,'CENTER',0,0)
-  end
-  local edge=f:CreateTexture(nil,'BACKGROUND')
-  edge:SetAllPoints();edge:SetColorTexture(.76,.56,.24,.96)
-  local fill=f:CreateTexture(nil,'BORDER')
-  fill:SetPoint('TOPLEFT',f,'TOPLEFT',1,-1);fill:SetPoint('BOTTOMRIGHT',f,'BOTTOMRIGHT',-1,1)
-  fill:SetColorTexture(.025,.045,.08,.97)
-  local title=f:CreateFontString(nil,'OVERLAY','GameFontNormalLarge')
-  title:SetPoint('TOP',0,-10);f.title=title
-  f.text=f:CreateFontString(nil,'OVERLAY','GameFontHighlightLarge')
-  f.text:SetPoint('BOTTOM',0,bank and 10 or 15)
-  if not bank then
-   local font=title.GetFont and title:GetFont() or STANDARD_TEXT_FONT or 'Fonts\\FRIZQT__.TTF'
-   title:SetFont(font,24,'OUTLINE');title:SetTextColor(.55,1,.62)
-   f.text:SetFont(font,32,'OUTLINE');f.text:SetTextColor(.22,1,.36)
-  end
+  P:InitNotice(f);f:SetFrameStrata('DIALOG')
   f:SetScript('OnUpdate',function(self,dt)
    self.elapsed=self.elapsed+dt
+   local duration=self.duration
+   if self.progress and self.target and self.progressValue~=self.target then
+    local value=self.progressValue+(self.target-self.progressValue)*math.min(1,dt*12)
+    if math.abs(self.target-value)<.001 then value=self.target end
+    self.progressValue=value
+    if value>0 then self.progress:SetWidth(math.max(1,self.trackWidth*value));self.progress:Show() end
+   end
    if self.elapsed>=duration or P.open or bank and not P.bankOpen or not bank and not P.auctionOpen or P.tvActionFailed
     or P.voiceCapture or InCombatLockdown() then self:Hide();return end
    if self.elapsed>duration-.6 then self:SetAlpha((duration-self.elapsed)/.6) end
   end)
   P[field]=f
  end
- local prompt
- if bank then
-  prompt=keys and ('Press  |cffffdc78'..keys..'|r  to search')
+ local title,body,tone
+ f.duration=run and 5 or bank and 2.8 or 3
+ if run and run.count then
+  local stage=run.finished and (run.complete and 'In bags' or 'Check pickup') or 'Bank to bags'
+  title=stage..'   •   '..run.count..(run.count==1 and ' plan' or ' plans')..
+   (run.total and run.total>0 and ('   •   '..run.moved..' / '..run.total..' items') or '')
+  body=summary or 'Bank search'
+  tone=run.finished and (run.complete and 'ready' or 'check') or 'bank'
+ elseif bank then
+  local prompt=keys and ('Press  |cffffdc78'..keys..'|r  to search')
+  title=summary and (prompt or 'Bank') or 'Bank search'
+  body=summary or prompt
+  tone='bank'
  else
-  -- AuctionOpenKeys normally highlights each shortcut in gold.
-  prompt='Press  '..keys:gsub('|c%x%x%x%x%x%x%x%x',''):gsub('|r','')..'  to open'
+  title='Open PadChat'
+  body=keys:gsub('|c%x%x%x%x%x%x%x%x',''):gsub('|r','')
+  tone='market'
  end
- f.title:SetText(bank and ('PadChat   /   '..(prompt or 'Bank')) or 'PadChat   /   Auction House')
- f.text:SetText(bank and (summary or 'Bank search') or prompt)
- local width=math.max(f.text.GetStringWidth and f.text:GetStringWidth() or 0,f.title.GetStringWidth and f.title:GetStringWidth() or 0)
- width=math.max(464,math.ceil(width)+42)
- f:SetWidth(width)
- if not bank and UIParent.GetWidth and f.SetScale then
-  f:SetScale(math.min(1,UIParent:GetWidth()*.94/width))
+ local transfer=bank and run and run.total and run.total>0
+ f.elapsed=0;f:SetAlpha(1)
+ local width=P:ShowNotice(f,bank and 'bank' or 'market',tone,title,body,transfer)
+ if transfer then
+  if not f.track then
+   f.track=f:CreateTexture(nil,'ARTWORK')
+   f.track:SetPoint('BOTTOMLEFT',62,9);f.track:SetColorTexture(.13,.21,.28,1)
+   f.progress=f:CreateTexture(nil,'OVERLAY')
+   f.progress:SetPoint('BOTTOMLEFT',62,9)
+  end
+  f.trackWidth=width-93
+  f.track:SetSize(f.trackWidth,4);f.track:Show()
+  run.progressKey=run.progressKey or {}
+  if f.progressKey~=run.progressKey then f.progressValue=0 end
+  f.progressKey=run.progressKey;f.target=math.min(1,run.moved/run.total)
+  f.progress:SetSize(math.max(1,f.trackWidth*f.progressValue),4)
+  if f.progressValue==0 then f.progress:Hide() else f.progress:Show() end
+  if not run.finished then f.progress:SetColorTexture(.23,.83,1,1)
+  elseif run.complete then f.progress:SetColorTexture(.38,1,.61,1)
+  else f.progress:SetColorTexture(1,.74,.32,1) end
+ elseif f.track then
+  f.target=nil;f.progressKey=nil;f.track:Hide();f.progress:Hide()
  end
- f.elapsed=0;f:SetAlpha(1);f:Show()
 end
-function P:ShowBankHint(saved)
- showMarketHint(true,saved and self:BankValue() or nil)
+function P:ShowBankHint(saved,message,run)
+ showMarketHint(true,message or saved and self:BankValue() or nil,run)
+end
+-- This strip is a sibling of the bank. Follow its screen coordinates
+-- without adding a child, an anchor or an input handler to the game UI.
+do
+ local width,height=368,56
+ local function createStatus(p)
+  local f=p.NewFrame('Frame',nil,UIParent)
+  f:Hide();f:EnableMouse(false);f:SetFrameStrata('DIALOG');f:SetSize(width,height)
+  p:NoticeSkin(f,'bank',30)
+  f.title=f:CreateFontString(nil,'OVERLAY','GameFontNormalLarge')
+  f.detail=f:CreateFontString(nil,'OVERLAY','GameFontHighlight')
+  for i,line in ipairs({f.title,f.detail}) do
+   line:SetPoint('TOPLEFT',60,i==1 and -6 or -28);line:SetSize(width-82,22)
+   line:SetJustifyH('LEFT')
+   if line.SetWordWrap then line:SetWordWrap(false) end
+  end
+  f.detail:SetTextColor(.91,.93,.99)
+  return f
+ end
+ local function position(f,b)
+  local w=UIParent.GetWidth and UIParent:GetWidth() or 1024
+  local h=UIParent.GetHeight and UIParent:GetHeight() or 768
+  local scale=math.max(.1,math.min(1,(w-16)/width,(h-16)/height))
+  local sw,sh=width*scale,height*scale
+  local ratio=(b.GetEffectiveScale and b:GetEffectiveScale() or 1)/(UIParent.GetEffectiveScale and UIParent:GetEffectiveScale() or 1)
+  local x,y=12,h-90
+  local left,bottom,top,right=b.GetLeft and b:GetLeft(),b.GetBottom and b:GetBottom(),b.GetTop and b:GetTop(),b.GetRight and b:GetRight()
+  if left and bottom and top then
+   x=left*ratio+6
+   if bottom*ratio>=sh+14 then y=bottom*ratio-6
+   elseif top*ratio+sh+14<=h then y=top*ratio+sh+6
+   elseif right and right*ratio+sw+64<=w then x=right*ratio+54;y=bottom*ratio+sh+6
+   else y=h-8;x=w-sw-10 end
+  end
+  x=math.floor(math.max(8,math.min(w-sw-8,x)))
+  y=math.floor(math.max(sh+8,math.min(h-8,y)))
+  if f.left==x and f.top==y and f.scaleValue==scale then return end
+  f.left=x;f.top=y;f.scaleValue=scale
+  if f.SetScale then f:SetScale(scale) end
+  f:ClearAllPoints();f:SetPoint('TOPLEFT',UIParent,'BOTTOMLEFT',x/scale,y/scale)
+ end
+ function P:UpdateBankStatus()
+  local b,f=BankFrame,self.bankStatus
+  local character=Enum and Enum.BankType and Enum.BankType.Character
+  if not self.bankOpen or not self.db or not b or InCombatLockdown() or self.tvActionFailed
+   or b.IsForbidden and b:IsForbidden() or not b.IsVisible or not b:IsVisible()
+   or character and b.GetActiveBankType and b:GetActiveBankType()~=character then
+   if f then f:Hide() end
+   return
+  end
+  if not f then f=createStatus(self);self.bankStatus=f end
+  position(f,b)
+  local bank=self:BankSnapshot()
+  local pending=self.bankDelay and (self.bankRetries or 3)
+  local state,title,detail=self:BankSyncInfo(bank)
+  if self.bankPickup and self.bankPickup.expected then
+   state='scanning';title='Checking transfer...';detail='Waiting for bags and bank to agree'
+  elseif pending then
+   if pending==3 then state='scanning';title='Scanning bank...';detail='Checking your personal bank'
+   else state='retry';title=self.bankReason or 'Checking bank';detail='Retrying '..(3-pending)..' of 3   /   Keep the bank open' end
+  elseif self.bankRecovery then
+   state='waiting';title=self.bankReason or 'Waiting for bank';detail='Checking again   /   Keep the bank open'
+  elseif self.bankPickup then
+   state='scanning';title='Updating bank...';detail='Collecting planned materials'
+  elseif state~='synced' then
+   state='partial';title='Scan incomplete';detail=(self.bankReason or 'Try again')..'   /   Reopen bank'
+  end
+  if f.snapshot~=bank or f.state~=state or f.retry~=pending or f.last~=detail or f.reason~=self.bankReason then
+   f.reason=self.bankReason
+   f.snapshot=bank;f.state=state;f.retry=pending;f.last=detail
+   if state=='synced' then
+    local count,types=0,0
+    for _,qty in pairs(bank.items) do count=count+qty;types=types+1 end
+    title='Bank synced   •   '..count..(count==1 and ' item' or ' items')
+    detail=types..(types==1 and ' type' or ' types')..'   /   '..detail
+   end
+   self:NoticeSkin(f,'bank',30)
+   f.title:SetText(title);f.detail:SetText(detail)
+   local colour=state=='synced' and {.45,1,.67} or state~='partial' and {1,.82,.32} or {1,.49,.39}
+   f.title:SetTextColor(colour[1],colour[2],colour[3])
+  end
+  if not f:IsShown() then f:Show() end
+ end
 end
 -- Summarize public slot data only. Never read or write protected controls.
 local function tradeLabel(text)
@@ -1097,7 +1462,7 @@ local function tradeHint(event)
    message='Enchant slot cleared. Check the item before accepting.'
   elseif event=='PLAYER_TRADE_MONEY' or event=='REVIEW' then message='Check both sides of the trade before accepting.' end
  end
- local line='Enter gold in WoW. Use PadChat again to review.'
+ local line='Pick up coins in PadChat, then place them in WoW.'
  local goods,review='',''
  if event~='TRADE_SHOW' and GetTradeTargetItemInfo then
   local give,ours,left=tradeBasket(GetTradePlayerItemInfo,GetTradePlayerItemLink,P.tradeOurs)
@@ -1131,7 +1496,7 @@ local function tradeHint(event)
    if not fn then return end
    local ok,n=pcall(fn)
    if ok and not (issecretvalue and issecretvalue(n)) and type(n)=='number' and n>=0 and n<1e14 and n%1==0 then
-    return ('%dg  %ds  %dc'):format(math.floor(n/10000),math.floor(n/100)%100,n%100),n
+    return P.Coins(n,' '),n
    end
   end
   local give,outgoing=coins(GetPlayerTradeMoney)
@@ -1145,7 +1510,7 @@ local function tradeHint(event)
    if event=='REVIEW' and outgoing and incoming and (outgoing>0 or incoming>0) then
     local n=math.abs(outgoing-incoming)
     line=line..'\n'..(outgoing==incoming and 'No net gold change' or
-     (outgoing>incoming and 'You pay   ' or 'You gain   ')..('%dg  %ds  %dc'):format(math.floor(n/10000),math.floor(n/100)%100,n%100))
+     (outgoing>incoming and 'You pay   ' or 'You gain   ')..P.Coins(n,' '))
    end
    if P.tradeChangedAt and GetTime()-P.tradeChangedAt<4 then line='|cffffcb60Changed|r    '..line end
   end
@@ -1157,8 +1522,8 @@ local function tradeHint(event)
  end
  if P.enchantChanged then message='|cffffcb60Enchant changed|r   '..message end
  local name=P.lastTrader and P.lastTrader.name
- local title=name and #name<=48 and ('Trade with '..name..'\n') or ''
- P:VoiceChannelNotice(title..message..goods..'\n'..line,'trade')
+ local title=name and #name<=48 and ('Trade with '..name) or 'Trade'
+ P:VoiceChannelNotice(message..goods..'\n'..line,'trade',title)
  P.tradeHintToken=P.pttNoticeToken
  return true
 end
@@ -1168,6 +1533,7 @@ function P:ReviewTrade()
  return ok and shown
 end
 local function endTrade()
+ P:CloseTradeCoins()
  if P.tradeOpen then
   P.tradeReturning=true
   if P.lastTrader then P.lastTrader.untilTime=GetTime()+120 end
@@ -1182,8 +1548,11 @@ owner:RegisterEvent('TRADE_TARGET_ITEM_CHANGED');owner:RegisterEvent('TRADE_UPDA
 pcall(owner.RegisterEvent,owner,'TRADE_MONEY_CHANGED')
 pcall(owner.RegisterEvent,owner,'TRADE_ACCEPT_UPDATE')
 owner:RegisterEvent('TRADE_SKILL_SHOW');owner:RegisterEvent('TRADE_SKILL_LIST_UPDATE')
+pcall(owner.RegisterEvent,owner,'TRADE_SKILL_CLOSE')
+owner:RegisterEvent('PLAYER_STARTED_MOVING');owner:RegisterEvent('PLAYER_STOPPED_MOVING')
 owner:RegisterEvent('NEW_RECIPE_LEARNED')
 owner:RegisterEvent('BAG_UPDATE_DELAYED')
+pcall(owner.RegisterEvent,owner,'PLAYER_EQUIPMENT_CHANGED')
 owner:RegisterEvent('BANKFRAME_OPENED');owner:RegisterEvent('BANKFRAME_CLOSED')
 owner:RegisterEvent('PLAYERBANKSLOTS_CHANGED')
 pcall(owner.RegisterEvent,owner,'BANK_TABS_CHANGED')
@@ -1193,13 +1562,106 @@ owner:RegisterEvent('MAIL_SHOW');owner:RegisterEvent('MAIL_INBOX_UPDATE')
 pcall(owner.RegisterEvent,owner,'MAIL_SEND_INFO_UPDATE')
 if owner.RegisterUnitEvent then owner:RegisterUnitEvent('UNIT_SPELLCAST_SUCCEEDED','player')
 else owner:RegisterEvent('UNIT_SPELLCAST_SUCCEEDED') end
+local speakerEvents={CHAT_MSG_SAY='Say',CHAT_MSG_YELL='Yell',CHAT_MSG_CHANNEL='Channel',CHAT_MSG_PARTY='Party',
+ CHAT_MSG_PARTY_LEADER='Party',CHAT_MSG_RAID='Raid',CHAT_MSG_RAID_LEADER='Raid'}
+for event in pairs(speakerEvents) do owner:RegisterEvent(event) end
 handlePadEvent=function(_,event,addon,blockedFunction,spellID)
+ if event=='INPUT_DEVICE_INTERFACE_TRANSITION' then
+  if P.auctionOpen then P.auctionInputChanged=true end
+  if P.ObserveControllerStyle then P:ObserveControllerStyle(addon,blockedFunction) end
+  return
+ end
+ if (event=='PLAYER_LOGIN' or event=='PLAYER_ENTERING_WORLD') and P.ObserveControllerStyle then P:ObserveControllerStyle() end
+ if speakerEvents[event] then
+  -- The second argument is the sender. Do not read or record the message.
+  if P.db and not InCombatLockdown() and P.NoteSpeaker then pcall(P.NoteSpeaker,P,blockedFunction,speakerEvents[event]) end
+  return
+ end
+ if event=='PLAYER_LEAVING_WORLD' or event=='PLAYER_ENTERING_WORLD' then P.speakers=nil end
+ if event=='PLAYER_LEAVING_WORLD' or event=='PLAYER_REGEN_DISABLED' or event=='GAME_PAD_DISCONNECTED'
+  or event=='TRADE_SHOW' or event=='AUCTION_HOUSE_SHOW' then
+  P.tellHandoff=nil;P.menuTell=nil;P.recentTell=nil;P.nativeTellPrefix=nil
+  -- A fresh voice request can start after the transition. Don't carry an
+  -- earlier acknowledgement across a disconnect, combat or a new window.
+  P.voiceDeliveryEpoch=(P.voiceDeliveryEpoch or 0)+1
+ end
+ if event=='PLAYER_STARTED_MOVING' then
+  P.vendorMoving=true
+  if (P.open or P.wheelHold) and not atService() then
+   P.wheelHold=nil
+   if P.open then P:Close() end
+  end
+  if P.auctionOpen or P.bankOpen or P.tradeOpen or P.professionOpen or P:HasNumberOverride() then
+   P.panelMoving=true;P.bankPickup=nil;P.bankStart=nil;P.bankPressed=nil
+   if P.tradeOpen then P:CloseTradeCoins() end
+   resetSearchPress();cancelPanelPresses()
+   P.yieldBlockedPanel=true
+  end
+  return
+ elseif event=='PLAYER_STOPPED_MOVING' or event=='PLAYER_ENTERING_WORLD' or event=='PLAYER_LEAVING_WORLD' then
+  P.panelMoving=nil;P.vendorMoving=nil
+  if event=='PLAYER_STOPPED_MOVING' then return end
+ end
+ if event=='TRADE_SHOW' or event=='TRADE_CLOSED' then P.tradeSeen=nil end
+ -- A new interaction can arrive without MAIL_CLOSED. Finish once,
+ -- before a bank transfer can change the bag count, then discard the visit.
+ if event=='MAIL_CLOSED' or event=='BANKFRAME_OPENED' or event=='AUCTION_HOUSE_SHOW' then
+  if P.mailOpen and P.mailVisitStock and P.ReconcileMailBags then
+   pcall(P.ReconcileMailBags,P,event~='MAIL_CLOSED')
+  end
+  P.mailVisitStock=nil
+ elseif event=='PLAYER_LEAVING_WORLD' then P.mailVisitStock=nil end
+ if event=='BANKFRAME_OPENED' or event=='BANKFRAME_CLOSED' then P.bankSeen=nil end
+ if event=='TRADE_SKILL_SHOW' then P.professionOpen=true;P.professionSeen=nil end
+ if event=='TRADE_SKILL_CLOSE' or event=='PLAYER_LEAVING_WORLD' then
+  P.professionOpen=nil;P.professionSeen=nil;P.bookDue=nil
+  if event=='TRADE_SKILL_CLOSE' then
+   local f=P.searchField
+   if f and not f.auctionVisit and f.label=='Recipe search' then P:Close() end
+   P.yieldBlockedPanel=true
+   return
+  end
+ end
+ if P.tradeOpen then
+  -- The two acceptance flags normally arrive as 0 or 1. A partial update
+  -- cancels review, but cannot clear a previous acceptance.
+  local accepted=event=='TRADE_ACCEPT_UPDATE'
+  local locked=accepted and ((issecretvalue and (issecretvalue(addon) or issecretvalue(blockedFunction)))
+   or addon==1 or addon==true or blockedFunction==1 or blockedFunction==true)
+  if event=='PLAYER_REGEN_DISABLED' or event=='GAME_PAD_DISCONNECTED' or event=='ADDON_ACTION_BLOCKED'
+   or event=='ADDON_ACTION_FORBIDDEN' or event=='TRADE_SHOW' or event=='PLAYER_LEAVING_WORLD'
+   or locked or event=='AUCTION_HOUSE_SHOW' then
+   if locked then P.coinsAccepted=true end
+   P:CloseTradeCoins()
+  elseif accepted or event=='PLAYER_TRADE_MONEY' or event=='TRADE_PLAYER_ITEM_CHANGED' or event=='TRADE_TARGET_ITEM_CHANGED'
+   or event=='TRADE_MONEY_CHANGED' or event=='TRADE_UPDATE' or event=='PLAYER_MONEY' then
+   if accepted and (addon==0 or addon==false) and (blockedFunction==0 or blockedFunction==false) then P.coinsAccepted=nil end
+   P.tradeCoinRevision=(P.tradeCoinRevision or 0)+1
+   P:ResetTradeReview('Trade changed. Review the amount again.')
+  elseif P.coinBatch then
+   local press=P.coinBatch.press
+   local source=press and press.input or P.coinBatch.reviewInput
+   if event=='DISPLAY_SIZE_CHANGED' or event=='UI_SCALE_CHANGED'
+    or event=='GLOBAL_MOUSE_DOWN' and source and source~='mouse'
+    or event=='GAME_PAD_ACTIVE_CHANGED' and (addon==false and source=='pad' or addon==true and source=='mouse') then
+    P:ResetTradeReview('Input changed. Review the amount again.')
+   end
+  end
+ end
  if P.conflictingAddon then return end
  if event=='AUCTION_HOUSE_SHOW' or event=='AUCTION_HOUSE_CLOSED' or event=='PLAYER_LEAVING_WORLD' then
+  if event=='AUCTION_HOUSE_CLOSED' and P.auctionOpen then P.lastHouseStage=auctionStage()
+  elseif event~='AUCTION_HOUSE_CLOSED' then P.lastHouseStage=nil end
   P.houseGoneSince=nil;P.nextHouseCheck=nil
  end
- if P.tool and P.tool.addonWheel and (event=='GAME_PAD_DISCONNECTED' or event=='GAME_PAD_ACTIVE_CHANGED'
-  or event=='PLAYER_LEAVING_WORLD' or event=='PLAYER_REGEN_DISABLED') then
+ if event=='DISPLAY_SIZE_CHANGED' or event=='UI_SCALE_CHANGED' then
+  if P.tool then P.tool.listPress=nil end
+  if P.choicePress then P:CancelChoicePress() end
+ end
+ if P.tool and P.tool.wheel and (event=='GAME_PAD_DISCONNECTED' or event=='GAME_PAD_ACTIVE_CHANGED'
+  or event=='PLAYER_LEAVING_WORLD' or event=='PLAYER_REGEN_DISABLED'
+  or event=='UI_SCALE_CHANGED' or event=='DISPLAY_SIZE_CHANGED') then
+  if event~='GAME_PAD_ACTIVE_CHANGED' or addon~=false then P.tool.mouseWheelPress=nil end
   P.tool.aimed=nil;P.tool.waitForCenter=true
  end
  if P.addonNav and (event=='GAME_PAD_DISCONNECTED' or event=='PLAYER_REGEN_DISABLED'
@@ -1213,7 +1675,12 @@ handlePadEvent=function(_,event,addon,blockedFunction,spellID)
  if (P.bankOpen or P.bankBound) and (event=='GAME_PAD_DISCONNECTED' or event=='PLAYER_REGEN_DISABLED'
   or event=='PLAYER_REGEN_ENABLED' or event=='PLAYER_LEAVING_WORLD' or event=='AUCTION_HOUSE_SHOW'
   or event=='TRADE_SHOW' or event=='ADDON_ACTION_BLOCKED' or event=='ADDON_ACTION_FORBIDDEN'
-  or event=='GAME_PAD_ACTIVE_CHANGED' and addon==false) then P:EndBankAssist() end
+  or event=='GAME_PAD_ACTIVE_CHANGED' and addon==false) then
+  if event~='GAME_PAD_ACTIVE_CHANGED' and event~='GAME_PAD_DISCONNECTED' then
+   P.bankStart=nil;P.bankPickup=nil
+  end
+  P:EndBankAssist()
+ end
  if event=='BANKFRAME_OPENED' or event=='BANKFRAME_CLOSED' or event=='PLAYERBANKSLOTS_CHANGED' or event=='BANK_TABS_CHANGED' then
   pcall(P.BankEvent,P,event);return
  end
@@ -1222,9 +1689,24 @@ handlePadEvent=function(_,event,addon,blockedFunction,spellID)
   if P.RecordCraft then pcall(P.RecordCraft,P,addon,blockedFunction,spellID) end
   return
  end
+ if event=='MERCHANT_SHOW' or event=='MERCHANT_UPDATE' or event=='MERCHANT_CLOSED'
+  or P.vendorHere and (event=='PLAYER_MONEY' or event=='BAG_UPDATE_DELAYED')
+  or event=='PLAYER_LEAVING_WORLD' or event=='PLAYER_REGEN_DISABLED' then
+  pcall(P.VendorVisit,P,event)
+ end
+ if event=='MAIL_SHOW' then P.mailOpen=true;P.mailSeen=nil end
+ if event=='MAIL_CLOSED' or event=='PLAYER_LEAVING_WORLD' then P.mailOpen=nil;P.mailSeen=nil;P.invoiceView=nil end
+ if event=='BANKFRAME_CLOSED' or event=='MAIL_CLOSED' or event=='TRADE_CLOSED' or event=='TRADE_SKILL_CLOSE' then
+  P.checkCrossAt=GetTime()+.3;P.crossFollowup=true
+ end
  if event=='MAIL_SHOW' or event=='MAIL_INBOX_UPDATE' then
   if P.ReadSaleMail then pcall(P.ReadSaleMail,P) end
-  if P.ReadInboxStock then pcall(P.ReadInboxStock,P) end
+  if P.ReadInboxStock then pcall(P.ReadInboxStock,P,event=='MAIL_SHOW') end
+  return
+ end
+ if event=='AUCTION_HOUSE_CLOSED' or event=='PLAYER_LEAVING_WORLD' then P.sellPreview=nil end
+ if event=='AUCTION_HOUSE_AUCTION_CREATED' or event=='AUCTION_CANCELED' then
+  if P.DepositEvent then pcall(P.DepositEvent,P,event,addon) end
   return
  end
  if event=='OWNED_AUCTIONS_UPDATED' then
@@ -1233,6 +1715,7 @@ handlePadEvent=function(_,event,addon,blockedFunction,spellID)
  end
  -- A named block belonging to another addon need not discard a read-only
  -- price lookup. All order, controller and attribution handling still runs.
+ if P.flipScan and not pcall(P.VendorPriceEvent,P,event,addon) then P.flipScan=nil end
  if P.rankScan or P.priceScan then
   local block=event=='ADDON_ACTION_BLOCKED' or event=='ADDON_ACTION_FORBIDDEN'
   if not block or (issecretvalue and issecretvalue(addon)) or type(addon)~='string'
@@ -1270,28 +1753,44 @@ handlePadEvent=function(_,event,addon,blockedFunction,spellID)
  end
  if event=='AUCTION_HOUSE_SHOW' or event=='AUCTION_HOUSE_CLOSED' or event=='PLAYER_LEAVING_WORLD' then
   P.resultArrival=nil;P.hintedResults=nil;P.expiredResults=nil;P.marketReplaced=nil
-  if P.marketTab then P.marketTab:Hide() end
  end
  if event=='ADDON_ACTION_BLOCKED' or event=='ADDON_ACTION_FORBIDDEN' then
+  -- A warning can open between the down and up edges of a press. Forget
+  -- only our local gestures, even when another addon was named or logging
+  -- is off. Never dismiss the prompt or change Blizzard bindings here.
+  resetSearchPress()
+  cancelPanelPresses()
   -- The reported addon can change during a burst. Leave native routes
   -- alone until WoW is back in gameplay, independent of diagnostic logging.
   if not (issecretvalue and issecretvalue(blockedFunction)) and
    (blockedFunction=='SetPreferredGamepadInteractTarget()' or blockedFunction=='SetPreferredGamepadInteractTarget') then
-   P.controllerHandoff=true
+   P.controllerHandoff=true;P.handoffUntil=GetTime()+.5;P.yieldBlockedPanel=true
   end
   pcall(recordControllerBlock,addon,blockedFunction,event)
   if issecretvalue and issecretvalue(addon) or addon~=name then return end
  end
  if event=='GLOBAL_MOUSE_DOWN' or event=='GLOBAL_MOUSE_UP' then
-  if event=='GLOBAL_MOUSE_DOWN' then P:NoteInput(false) end
+  if event=='GLOBAL_MOUSE_DOWN' then
+   P:NoteInput(false)
+   if addon=='LeftButton' or addon=='RightButton' then panelMouseDown() end
+  end
   if event=='GLOBAL_MOUSE_DOWN' and P.physicalTyping and P.typeBox.IsMouseOver and not P.typeBox:IsMouseOver() then
    P:EndPhysicalTyping()
   end
   headerPress=nil;mousePress(event,addon);return
  end
  if event=='GAME_PAD_ACTIVE_CHANGED' then
-  if type(addon)=='boolean' then P:NoteInput(addon) end
-  if addon==true then P:EndPhysicalTyping() end
+  -- A connected pad can become active while the pointer is still reading
+  -- a recipe. Only an actual menu input should replace that preview.
+  -- Keep all native handoff and held-button cleanup below intact.
+  local panel=P.recipePanel
+  local hovering=addon==true and P.hintPad==false and P.open and P.tool and P.tool.book
+   and panel and panel:IsShown() and (P.recipeHover or panel.rank and panel.rank.hover)
+  -- A stick waking up must not interrupt a real edit. Bound button
+  -- presses still end typing, and device transitions still clear holds.
+  local typing=addon==true and P.physicalTyping and P.physicalTyping.edited and GetCurrentKeyBoardFocus()==P.typeBox
+  if type(addon)=='boolean' and not hovering and not typing then P:NoteInput(addon) end
+  if addon==true and not typing then P:EndPhysicalTyping() end
   -- The mouse-down that switched input may already have arrived. Keep
   -- that first click, but discard edges belonging to the previous device.
   if addon==false then crossBox,crossDown=nil,nil
@@ -1301,6 +1800,7 @@ handlePadEvent=function(_,event,addon,blockedFunction,spellID)
   or event=='GAME_PAD_DISCONNECTED' or event=='GAME_PAD_CONNECTED' or event=='PLAYER_REGEN_DISABLED'
   or event=='TRADE_SHOW' or event=='TRADE_CLOSED' then
   if event=='GAME_PAD_DISCONNECTED' then P:NoteInput(false) end
+  P.wheelHold=nil
   resetSearchPress()
   cancelPanelPresses()
  end
@@ -1321,6 +1821,7 @@ handlePadEvent=function(_,event,addon,blockedFunction,spellID)
  end
  if event=='TRADE_SHOW' then
   P.tradeOpen=true;P.lastTradeAmounts=nil;P.tradeChangedAt=nil
+  P.coinsAccepted=nil;P.coinShowUntil=GetTime()+2
   P.tradeOurs=nil;P.tradeTheirs=nil;P.tradeSlotChange=nil;P.tradeSlotUntil=nil
   P.lastEnchant=nil;P.lastEnchantItem=nil;P.enchantChanged=nil
   P:RememberTrader()
@@ -1352,7 +1853,10 @@ handlePadEvent=function(_,event,addon,blockedFunction,spellID)
  end
  if event=='TRADE_CLOSED' then endTrade();return end
  if event=='PLAYER_LEAVING_WORLD' then
-  P.whisperPreview=nil;P.resumeAfterFight=nil;P.disconnectedAt=nil
+  yieldControls()
+  P.whisperPreview=nil;P.inbox=nil;P.lastInboxSender=nil;P.recentPost=nil;P.leaderDraft=nil;P.sawPlayerBags=nil
+  if P.inboxBadge then P.inboxBadge:Hide() end
+  P.resumeAfterFight=nil;P.disconnectedAt=nil
   P.lastTrader=nil
   -- A zone transfer can skip AUCTION_HOUSE_CLOSED entirely.
   if P.auctionOpen or P.searchField and P.searchField.auctionVisit then
@@ -1368,6 +1872,12 @@ handlePadEvent=function(_,event,addon,blockedFunction,spellID)
  end
  if event=='ITEM_DATA_LOAD_RESULT' then
   local id,success=addon,blockedFunction
+  local menu=P.tool and P.tool.book and P.tool.book.bestMenu
+  if menu and menu.waiting and not (issecretvalue and issecretvalue(id)) and type(id)=='number'
+   and menu.waiting[id] then menu.waiting[id]=nil end
+  if P.recipePreview and not (issecretvalue and (issecretvalue(id) or issecretvalue(success))) and id then
+   P:RefreshRecipeInfo(id,success==true)
+  end
   if P.tool and P.tool.reportLoads then P:ReportItemLoaded(id,success);return end
   if P.tool and P.tool.loadingItems and not (issecretvalue and (issecretvalue(id) or issecretvalue(success)))
    and success and P.tool.loadingItems[id] then
@@ -1393,9 +1903,10 @@ handlePadEvent=function(_,event,addon,blockedFunction,spellID)
    end
   end
  end
- if event=='BAG_UPDATE_DELAYED' then
+ if event=='BAG_UPDATE_DELAYED' or event=='PLAYER_EQUIPMENT_CHANGED' then
+  if P.open and P.bagLinks and not InCombatLockdown() then P:CheckLinkedItems() end
   if P.tool and P.RefreshBagDetails then P:RefreshBagDetails() end
-  if P.tool and P.RefreshMaterialCounts then P:RefreshMaterialCounts() end
+  if event=='BAG_UPDATE_DELAYED' and P.tool and P.RefreshMaterialCounts then P:RefreshMaterialCounts() end
   return
  end
  if event=='MAIL_SEND_INFO_UPDATE' then
@@ -1421,6 +1932,8 @@ handlePadEvent=function(_,event,addon,blockedFunction,spellID)
   P:TraceCore('auction-event')
   local wasOpen=P.auctionOpen
   if event=='AUCTION_HOUSE_SHOW' and not wasOpen then
+   P.auctionIncident=nil
+   P.auctionCleanAt=nil
    P.ordered=nil;P.activeListings=nil
    if P.RecipeHouse then P.recipeRate,P.recipeRateAssumed=P:RecipeHouse() end
   elseif event=='AUCTION_HOUSE_CLOSED' then P.recipeRate,P.recipeRateAssumed=nil,nil end
@@ -1472,7 +1985,10 @@ handlePadEvent=function(_,event,addon,blockedFunction,spellID)
  if event=='GAME_PAD_ACTIVE_CHANGED' then
   -- This synchronous event also fires when the last input changes.
   -- Cancel stale presses, but leave keyboard, mouse and voice slots intact.
-  if P.auctionOpen then P.auctionInputChanged=true end
+  if P.auctionOpen then
+   P.auctionInputChanged=true
+   if P.AuctionControllerMode then P:AuctionControllerMode() end
+  end
   if P.auctionOpen or P.auctionClosedAt and GetTime()-P.auctionClosedAt<=3 then
    trace(addon==false and 'pad-inactive' or 'pad-active')
   end
@@ -1498,14 +2014,19 @@ handlePadEvent=function(_,event,addon,blockedFunction,spellID)
   P.nativeIsolation=action=='SetPreferredGamepadInteractTarget()' or action=='SetPreferredGamepadInteractTarget'
    or P.db.controllerBlockSeen==true
   if P.nativeIsolation then P.db.controllerBlockSeen=true;trace('native-isolation') end
+  -- A previous controller transition marked our core flag. Prefer a
+  -- separate Market draft even when Buy already has the mouse caret.
+  P.privateBuy=P.nativeIsolation and type(P.db.handoffFlags)=='string'
+   and P.db.handoffFlags:find('currentCoreBindingActive=self',1,true)~=nil
   if not P.db.detailDisabled then trace(setDetail(true) and 'detail-on' or 'detail-unverified') end
  elseif event=='PLAYER_LOGIN' then
-  trace('login');P:TraceCore('login');P.db.diagnosticBuild='0.2.4-beta.4'
+  trace('login');P:TraceCore('login');P.db.diagnosticBuild=diagnosticBuild
   local loaded=C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
   if loaded and (loaded('ControllerKeyboard') or loaded('ControllerKeyboardTouchpad')) then
    P.conflictingAddon=true;P:Print('Disable ControllerKeyboard and ControllerKeyboardTouchpad, then restart WoW to use PadChat.');return
   end
   P:BuildUI();P:InitPTT();bindOpen();P.bindingStartupComplete=true;P:InitMinimapButton();P:ControllerOnboarding()
+  if P.InitInbox then pcall(P.InitInbox,P) end
   P.checkConnectionAt=GetTime()+2
   if P.InitBattery then P:InitBattery() end
   if SendChatMessage then hooksecurefunc('SendChatMessage',sent) end
@@ -1513,9 +2034,13 @@ handlePadEvent=function(_,event,addon,blockedFunction,spellID)
   if P.db.voiceBlockedKeys and P.db.voiceBlockedKeys~='' then
    P:Print('Reserved shortcuts already in use. See Help > Voice diagnostics. Save and reload before using voice.')
   end
-  local key,pad=P:BindingDescription()
-  P:Print('Ready. %s / %s: keyboard. /padchat options: settings. Voice shortcuts require the companion.',key,pad)
+  local key,pad=P:OpeningLabels()
+  local shortcut=key and pad and (key..' or '..pad) or key or pad or '/pc'
+  if P:TapForWheel() then
+   P:Print('Tap %s for the wheel. Hold for the keyboard. %s also opens the keyboard.',pad,key or '/pc')
+  else P:Print('Ready. Open PadChat with %s. Options > Basics > Quick guide. Voice is optional.',shortcut) end
  elseif event=='PLAYER_REGEN_DISABLED' then
+  if P.InboxBadge then pcall(P.InboxBadge,P) end
   P.resumeAfterFight=P.open and not P.searchField and not P.inviteReady and not P.bagLinks and P:GetText():find('%S') and true or nil
   if P.resumeAfterFight then
    -- Keep the model (including selection and original recipient) in place.
@@ -1527,6 +2052,7 @@ handlePadEvent=function(_,event,addon,blockedFunction,spellID)
   if P.voiceOptionsFrame and P.voiceOptionsFrame:IsShown() then P.voiceOptionsFrame:Hide() end
  elseif event=='DISPLAY_SIZE_CHANGED' or event=='UI_SCALE_CHANGED' then P:RefitPanels()
  elseif event=='PLAYER_REGEN_ENABLED' then
+  if P.InboxBadge then pcall(P.InboxBadge,P) end
   if P.resumeAfterFight then
    P.resumeAfterFight=nil
    if not P.open and not P.auctionOpen and not P:TradeActive() and not P.tvActionFailed and P:GetText():find('%S') then
@@ -1589,17 +2115,22 @@ handlePadEvent=function(_,event,addon,blockedFunction,spellID)
   end
   local label=action and action:sub(1,96) or 'Unknown'
   local source,own=blockSource()
+  local stage=P.db and not P.db.detailDisabled and whisperStage() or nil
+  local marketStage=auctionStage()
   local scoped=not P.tvActionFailed and idleAuctionHandoff(label,source,own)
   if P.db then
    if P.db.detailDisabled then P.db.blockSteps=nil end
-   trace('blocked');P:TraceCore('blocked')
+   trace('blocked',P.tvActionFailed or (scoped and P.auctionPaused));P:TraceCore('blocked')
    -- One record per UI session survives a burst that fills blockedHistory.
    -- Save only fixed labels, booleans and the existing filtered locations.
    if not P.firstBlockRecorded and not P.db.detailDisabled then
     P.firstBlockRecorded=true
     local sampled,snapshot=pcall(panelSnapshot)
-    appendTrace('firstBlocks',{at=GetServerTime and GetServerTime() or 0,build='0.2.4-beta.4',
-     panel=sampled and snapshot or 'unavailable',action=label,source=source,auction=not not P.auctionOpen,keyboard=not not P.open,
+    appendTrace('firstBlocks',{at=GetServerTime and GetServerTime() or 0,build=diagnosticBuild,
+     panel=sampled and snapshot or 'unavailable',action=label,source=source,whisperStage=stage,auction=not not P.auctionOpen,keyboard=not not P.open,
+      bagFocusAge=ageInSession(P.bagFocusAt),bagGuardAge=ageInSession(P.bagGuardAt),
+      buyStep=P.buyStep,buyStepAge=ageInSession(P.buyStepAt),
+      marketStage=marketStage,
      private=not not P.browseKeys,overrides=not not P.keyboardBindingsActive,sending=not not P.directChatSending,
      route=P.auctionRoute,filled=not not P.auctionFilled,previous=P.previousAuctionRoute,
      previousFilled=not not P.previousAuctionFilled,switched=not not P.auctionInputChanged},12)
@@ -1613,16 +2144,20 @@ handlePadEvent=function(_,event,addon,blockedFunction,spellID)
     P.db.handoffFlags=ok and flags or 'unavailable'
     P.db.handoffIsolated=P.nativeIsolation==true
    end
-   appendTrace('blockedHistory',{at=GetServerTime and GetServerTime() or 0,action=label,source=source,
+   appendTrace('blockedHistory',{at=GetServerTime and GetServerTime() or 0,action=label,source=source,whisperStage=stage,marketStage=marketStage,
     sending=not not P.directChatSending,
     context=P.auctionOpen and 'auction open' or P.auctionClosedAt and GetTime()-P.auctionClosedAt<=3 and 'auction exit' or 'other',
-    paused=P.tvActionFailed==true,scope=scoped and 'auction' or nil,build='0.2.4-beta.4'},24)
+    paused=P.tvActionFailed==true,scope=scoped and 'auction' or nil,build=diagnosticBuild},24)
   end
   -- Later errors go to history without displacing the first cause of a pause.
   if P.tvActionFailed then return end
+  if scoped and P.auctionPaused then P.auctionCleanAt=nil;return end
   P.lastBlockedFunction=label
   if P.db then
+   P.db.lastBlockedWhisperStage=stage
+   P.db.lastBlockedMarketStage=marketStage
    P.db.lastBlockedAction=P.lastBlockedFunction
+   P.db.lastBlockedBuild=diagnosticBuild
    P.db.lastBlockedSource=source
    P.db.lastBlockedAt=GetServerTime and GetServerTime() or nil
    P.db.lastBlockedContext=P.auctionOpen and 'auction open'
@@ -1653,10 +2188,11 @@ handlePadEvent=function(_,event,addon,blockedFunction,spellID)
    -- warning, clear the companion slots, or rebuild bindings in dispatch.
    local first=not P.auctionPaused
    P.auctionPaused=true;P.navFault=true
+   if P.marketHint then P.marketHint:Hide() end
    P.openPrimaryDown=nil;P.openDevice=nil;P.openSearchBox=nil
    resetSearchPress()
    if first then
-    P:Print('WoW blocked controller focus. Auction editing paused until reload. Chat works outside the Auction House.')
+    P:Print('WoW blocked controller focus. Close the Auction House. If controls do not recover, reload outside combat. Chat remains available.')
    end
    return
   end

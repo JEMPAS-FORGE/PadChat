@@ -15,7 +15,7 @@ function P:InitMinimapButton()
  local b=self.NewFrame('Button','PadChatMinimapButton',Minimap);self.minimapButton=b
  b:SetSize(32,32);b:SetFrameStrata('MEDIUM')
  b:SetFrameLevel(math.max(8,(Minimap.GetFrameLevel and Minimap:GetFrameLevel() or 3)+5))
- b:EnableMouse(true);b:RegisterForClicks('LeftButtonUp','RightButtonUp');b:RegisterForDrag('LeftButton')
+ b:EnableMouse(true);b:RegisterForClicks('LeftButtonUp','RightButtonUp','MiddleButtonUp');b:RegisterForDrag('LeftButton')
  b:SetHighlightTexture('Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight')
  local bg=b:CreateTexture(nil,'BACKGROUND');bg:SetSize(23,23);bg:SetPoint('CENTER',0,0);bg:SetColorTexture(.08,.06,.03,1)
  -- PadChat's current Warcraft-themed branding distinguishes it from quest voice icons.
@@ -26,20 +26,23 @@ function P:InitMinimapButton()
  b:SetScript('OnClick',function(_,button)
   if self.minimapDragged then self.minimapDragged=false;return end
   self:NoteInput(false)
-  if button=='RightButton' then PadChat_Toggle() else self:ShowOptions() end
+  if button=='MiddleButton' then self:StudioAction('Shopping List')
+  elseif button=='RightButton' then PadChat_Toggle() else self:ShowOptions() end
  end)
  b:SetScript('OnEnter',function()
   if GameTooltip then GameTooltip:SetOwner(b,'ANCHOR_LEFT');GameTooltip:AddLine('PadChat')
    if self.batteryLabel then GameTooltip:AddLine('Controller battery: '..self.batteryLabel,1,.86,.51) end
    if self:PadHints() then
     local _,pad=self:BindingDescription(self:ControllerBindingMode())
-    GameTooltip:AddLine(pad=='None' and 'Choose an opening shortcut in Controls' or pad..'   Open or close PadChat',1,1,1)
+    local action=self:TapForWheel() and '   Tap for wheel, hold for keyboard' or '   Open or close PadChat'
+    GameTooltip:AddLine(pad=='None' and 'Choose an opening shortcut in Controls' or pad..action,1,1,1)
     GameTooltip:AddLine('Choose Options on the PadChat keyboard for settings',1,1,1)
    else
     GameTooltip:AddLine('Left-click for settings',1,1,1)
     GameTooltip:AddLine('Right-click to open or close PadChat',1,1,1)
-    local key=self.db.bindings.keyboard
-    if key and key~='NONE' then GameTooltip:AddLine(key:gsub('%-',' + ')..'   Open or close PadChat',1,1,1) end
+    GameTooltip:AddLine('Middle-click for Shopping List outside the Auction House',1,1,1)
+    local key=self:OpeningLabels()
+    if key then GameTooltip:AddLine(key..'   Open or close PadChat',1,1,1) end
     GameTooltip:AddLine('Drag to move around the minimap',1,1,1)
    end
    GameTooltip:Show() end
